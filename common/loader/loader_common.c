@@ -128,6 +128,7 @@ void fdt_fixup_all(u8 *fdt_blob)
 #ifdef CONFIG_SECURE_BOOT
 	fdt_fixup_secureboot_param(fdt_blob);
 #endif
+	fdt_fixup_wdten(fdt_blob);
 #ifdef CONFIG_NAND_BOOT
 	fdt_fixup_mtd(fdt_blob);
 #endif

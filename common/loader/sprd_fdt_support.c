@@ -85,6 +85,8 @@ extern AvbSlotVerifyData* avb_slot_data[2];
 #define LOGLEVEL_DATA_OFFSET	(9 * 1024)
 #define LOGLEVEL_DATA_LEN		32
 
+#define WDTEN_MAGIC			0xe551
+
 int fdt_fixup_verified_boot(void *fdt)
 {
 	int ret = 0;
@@ -953,6 +955,21 @@ int fdt_fixup_serialno(void *fdt)
 	buf[str_len] = '\0';
 	ret = fdt_chosen_bootargs_append(fdt, buf, 1);
 	return ret;
+}
+
+int fdt_fixup_wdten(void *fdt)
+{
+	unsigned int val_en;
+	char buf[32];
+
+#ifndef DEBUG
+	val_en = WDTEN_MAGIC;
+#else
+	val_en = 0;
+#endif
+	sprintf(buf, " androidboot.wdten=%x", val_en);
+
+	return fdt_chosen_bootargs_append(fdt, buf, 1);
 }
 
 int fdt_fixup_memleakon(void *fdt)
