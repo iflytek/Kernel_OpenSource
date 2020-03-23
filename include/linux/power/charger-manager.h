@@ -227,6 +227,7 @@ struct charger_jeita_table {
  * @jeita_disabled: disable jeita function when needs
  * @jeita_tab_array: Specify the jeita temperature table array, which is used to
  *	save the point of adjust the charging current according to the battery temperature.
+ * @temperature: the battery temperature
  */
 struct charger_desc {
 	const char *psy_name;
@@ -294,6 +295,8 @@ struct charger_desc {
 	u32 jeita_tab_size;
 	bool jeita_disabled;
 	struct charger_jeita_table *jeita_tab_array[CM_JEITA_MAX];
+
+	int temperature;
 };
 
 #define PSY_NAME_MAX	30
