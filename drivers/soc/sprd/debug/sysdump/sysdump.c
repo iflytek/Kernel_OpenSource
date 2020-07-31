@@ -113,7 +113,7 @@ struct minidump_info  minidump_info_g =	{
 	},
 	.section_info_total		=	{
 		.section_info		=	{
-			{"text", (unsigned long)_stext, (unsigned long)_etext, 0, 0, 0},
+//			{"text", (unsigned long)_stext, (unsigned long)_etext, 0, 0, 0},
 			{"data", (unsigned long)_sdata, (unsigned long)_edata, 0, 0, 0},
 			{"bss", (unsigned long)__bss_start, (unsigned long)__bss_stop, 0, 0, 0},
 			{"init", (unsigned long)__init_begin, (unsigned long)__init_end, 0, 0, 0},
@@ -121,8 +121,13 @@ struct minidump_info  minidump_info_g =	{
 			{"rodata", (unsigned long)__start_rodata, (unsigned long)__end_rodata, 0, 0, 0},
 			{"per_cpu", (unsigned long)__per_cpu_start, (unsigned long)__per_cpu_end, 0, 0, 0},
 			{"log_buf", 0, 0, 0, 0, 0},
+//			{"ylog_buf", 0, 0, 0, 0, 0},
 /*			{"pgd", 0, 0, 0, 0, 0}, */
 /*			{"pt_no_pgd", 0, 0, 0, 0, 0}, */
+#ifdef CONFIG_SPRD_NATIVE_HANG_MONITOR
+			{"nhang", 0, 0, 0, 0, 0},
+#endif
+			{"etbdata_uboot.bin", 0, 0, 0, 0, 0},
 			{"", 0, 0, 0, 0, 0},
 
 		},
@@ -131,6 +136,12 @@ struct minidump_info  minidump_info_g =	{
 	},
 	.compressed			=	1,
 };
+static int prepare_exception_info(struct pt_regs *regs,
+			struct task_struct *tsk, const char *reason);
+static char *ylog_buffer;
+#ifdef CONFIG_SPRD_NATIVE_HANG_MONITOR
+extern void get_native_hang_monitor_buffer(unsigned long *addr, unsigned long *size, unsigned long *start);
+#endif
 #endif /*	minidump code end	*/
 typedef char note_buf_t[SYSDUMP_NOTE_BYTES];
 
@@ -448,7 +459,7 @@ static inline void sprd_debug_save_context(void)
 	sprd_debug_save_core_reg(&per_cpu
 				 (sprd_debug_core_reg, smp_processor_id()));
 
-	pr_emerg("(%s) context saved(CPU:%d)\n", __func__, smp_processor_id());
+	pr_debug("(%s) context saved(CPU:%d)\n", __func__, smp_processor_id());
 	local_irq_restore(flags);
 
 	flush_cache_all();
@@ -522,11 +533,14 @@ void sysdump_enter(int enter_id, const char *reason, struct pt_regs *regs)
 	if (die_notify_flag) {
 		if (!user_mode(&pregs_die_g)) {
 			prepare_minidump_info(&pregs_die_g);
+			prepare_exception_info(&pregs_die_g, NULL, reason);
 		} else {
 			prepare_minidump_info(pregs);
+			prepare_exception_info(&pregs_die_g, NULL, reason);
 		}
 	} else {
 		prepare_minidump_info(pregs);
+		prepare_exception_info(&pregs_die_g, NULL, reason);
 	}
 #endif
 	if (sprd_sysdump_init) {
@@ -581,11 +595,16 @@ void sysdump_ipi(struct pt_regs *regs)
 {
 	int cpu = smp_processor_id();
 
-	if (sprd_sysdump_extra.enter_cpu != -1) {
+	/*do flush and save only in oops path */
+	if (oops_in_progress) {
 		memcpy((void *)&(sprd_sysdump_extra.cpu_context[cpu]),
 		       (void *)regs, sizeof(struct pt_regs));
-		crash_note_save_cpu(regs, cpu);
-		sprd_debug_save_context();
+		if (!user_mode(regs)) {
+			crash_note_save_cpu(regs, cpu);
+			sprd_debug_save_context();
+		} else {
+			flush_cache_all();
+		}
 	}
 	return;
 }
@@ -900,39 +919,53 @@ void prepare_minidump_reg_memory(struct pt_regs *regs)
 	for (i = 0; i < minidump_info_g.regs_info.num; i++) {
 #ifdef CONFIG_ARM
 		addr = regs->uregs[i] - minidump_info_g.regs_memory_info.per_reg_memory_size / 2;
-		printk("R%d: %08lx\n", i, regs->uregs[i]);
-		printk("addr: %08lx\n", addr);
+
+
+
+
+		pr_debug("R%d: %08lx\n", i, regs->uregs[i]);
+		pr_debug("addr: %08lx\n", addr);
+
 		if (addr < PAGE_OFFSET || addr > -256UL) {
 #endif
 #ifdef CONFIG_ARM64
 		if (REG_SP_INDEX == i) {
 			addr = regs->sp - minidump_info_g.regs_memory_info.per_reg_memory_size / 2;
-			printk("sp: %llx\n", regs->sp);
-			printk("addr: %lx\n", addr);
+
+			pr_debug("sp: %llx\n", regs->sp);
+			pr_debug("addr: %lx\n", addr);
 
 		} else if (REG_PC_INDEX == i) {
 			addr = regs->pc - minidump_info_g.regs_memory_info.per_reg_memory_size / 2;
-			printk("pc: %llx\n", regs->pc);
-			printk("addr: %lx\n", addr);
+			pr_debug("pc: %llx\n", regs->pc);
+			pr_debug("addr: %lx\n", addr);
 
 		} else {
 			addr = regs->regs[i] - minidump_info_g.regs_memory_info.per_reg_memory_size / 2;
-			printk("R%d: %llx\n", i, regs->regs[i]);
-			printk("addr: %lx\n", addr);
+			pr_debug("R%d: %llx\n", i, regs->regs[i]);
+			pr_debug("addr: %lx\n", addr);
+
 		}
 		if (addr < KIMAGE_VADDR || addr > -256UL) {
 
 #endif
 			minidump_info_g.regs_memory_info.reg_paddr[i] = 0;
-			printk("reg value invalid !!!\n");
+
+
+
+			pr_debug("reg value invalid !!!\n");
+
 		} else {
 			minidump_info_g.regs_memory_info.reg_paddr[i] = __pa(addr);
 			minidump_info_g.regs_memory_info.valid_reg_num++;
 		}
-		printk("reg[%d] paddr: %lx\n", i, minidump_info_g.regs_memory_info.reg_paddr[i]);
+
+		pr_debug("reg[%d] paddr: %lx\n",
+			 i, minidump_info_g.regs_memory_info.reg_paddr[i]);
 	}
 	minidump_info_g.regs_memory_info.size = minidump_info_g.regs_memory_info.valid_reg_num * minidump_info_g.regs_memory_info.per_reg_memory_size;
-	printk("size : %d \n", minidump_info_g.regs_memory_info.size);
+	pr_debug("size : %d\n", minidump_info_g.regs_memory_info.size);
+
 	set_fs(fs);
 	pr_emerg("%s out\n", __func__);
 	return;
@@ -940,33 +973,48 @@ void prepare_minidump_reg_memory(struct pt_regs *regs)
 void show_minidump_info(struct minidump_info *minidump_infop)
 {
 	int i;
-
-	printk("kernel_magic: %s  \n ", minidump_infop->kernel_magic);
-	printk("---     regs_info       ---  \n ");
-	printk("arch:              %d \n ", minidump_infop->regs_info.arch);
-	printk("num:               %d \n ", minidump_infop->regs_info.num);
-	printk("paddr:         %lx \n ", minidump_infop->regs_info.paddr);
-	printk("size:          %d \n ", minidump_infop->regs_info.size);
-	printk("---     regs_memory_info        ---  \n ");
+	pr_debug("kernel_magic: %s\n ", minidump_infop->kernel_magic);
+	pr_debug("---     regs_info       ---\n ");
+	pr_debug("arch:              %d\n ", minidump_infop->regs_info.arch);
+	pr_debug("num:               %d\n ", minidump_infop->regs_info.num);
+	pr_debug("paddr:         %lx\n ", minidump_infop->regs_info.paddr);
+	pr_debug("size:          %d\n ", minidump_infop->regs_info.size);
+	pr_debug("---     regs_memory_info        ---\n ");
 	for (i = 0; i < minidump_infop->regs_info.num; i++) {
-		printk("reg[%d] paddr:          %lx \n ", i, minidump_infop->regs_memory_info.reg_paddr[i]);
+		pr_debug("reg[%d] paddr:          %lx\n ",
+			i, minidump_infop->regs_memory_info.reg_paddr[i]);
 	}
-	printk("per_reg_memory_size:    %d \n ", minidump_infop->regs_memory_info.per_reg_memory_size);
-	printk("valid_reg_num:          %d \n ", minidump_infop->regs_memory_info.valid_reg_num);
-	printk("reg_memory_all_size:    %d \n ", minidump_infop->regs_memory_info.size);
-	printk("---     section_info_total        ---  \n ");
-	printk("Here are %d sections, Total size : %d \n", minidump_infop->section_info_total.total_num, minidump_infop->section_info_total.total_size);
-	printk("total_num:        %x \n ", minidump_infop->section_info_total.total_num);
-	printk("total_size        %x \n ", minidump_infop->section_info_total.total_size);
+	pr_debug("per_reg_memory_size:    %d\n ",
+		minidump_infop->regs_memory_info.per_reg_memory_size);
+	pr_debug("valid_reg_num:          %d\n ",
+		minidump_infop->regs_memory_info.valid_reg_num);
+	pr_debug("reg_memory_all_size:    %d\n ",
+		minidump_infop->regs_memory_info.size);
+	pr_debug("---     section_info_total        ---\n ");
+	pr_debug("Here are %d sections, Total size : %d\n",
+		minidump_infop->section_info_total.total_num,
+		minidump_infop->section_info_total.total_size);
+	pr_debug("total_num:        %x\n ",
+		minidump_infop->section_info_total.total_num);
+	pr_debug("total_size        %x\n ",
+		minidump_infop->section_info_total.total_size);
 	for (i = 0; i < minidump_infop->section_info_total.total_num; i++) {
-		printk("section_name:           %s \n ", minidump_infop->section_info_total.section_info[i].section_name);
-		printk("section_start_vaddr:    %lx \n ", minidump_infop->section_info_total.section_info[i].section_start_vaddr);
-		printk("section_end_vaddr:      %lx \n ", minidump_infop->section_info_total.section_info[i].section_end_vaddr);
-		printk("section_start_paddr:    %lx \n ", minidump_infop->section_info_total.section_info[i].section_start_paddr);
-		printk("section_end_paddr:      %lx \n ", minidump_infop->section_info_total.section_info[i].section_end_paddr);
-		printk("section_size:           %x \n ", minidump_infop->section_info_total.section_info[i].section_size);
+		pr_debug("section_name:           %s\n ",
+		minidump_infop->section_info_total.section_info[i].section_name);
+		pr_debug("section_start_vaddr:    %lx\n ",
+		minidump_infop->section_info_total.section_info[i].section_start_vaddr);
+		pr_debug("section_end_vaddr:      %lx\n ",
+		minidump_infop->section_info_total.section_info[i].section_end_vaddr);
+		pr_debug("section_start_paddr:    %lx\n ",
+		minidump_infop->section_info_total.section_info[i].section_start_paddr);
+		pr_debug("section_end_paddr:      %lx\n ",
+		minidump_infop->section_info_total.section_info[i].section_end_paddr);
+		pr_debug("section_size:           %x n ",
+		minidump_infop->section_info_total.section_info[i].section_size);
 	}
-	printk("minidump_data_size:     %x \n ", minidump_infop->minidump_data_size);
+	pr_debug("minidump_data_size:     %x\n ",
+		minidump_infop->minidump_data_size);
+
 	return;
 }
 #if 0
@@ -1132,6 +1180,38 @@ void section_info_log_buf(int section_index)
 	pr_emerg("%s out.\n", __func__);
 	return;
 }
+
+void section_info_ylog_buf(int section_index)
+{
+	int i = section_index;
+	long vaddr = (long)(ylog_buffer);;
+	pr_info("%s in. vaddr : 0x%lx  len :0x%x  section_index: %d\n",
+		__func__, vaddr, YLOG_BUF_SIZE, i);
+
+	minidump_info_g.section_info_total.section_info[i].section_start_vaddr = vaddr;
+	minidump_info_g.section_info_total.section_info[i].section_end_vaddr = vaddr + YLOG_BUF_SIZE;
+	minidump_info_g.section_info_total.section_info[i].section_start_paddr = __pa(minidump_info_g.section_info_total.section_info[i].section_start_vaddr);
+	minidump_info_g.section_info_total.section_info[i].section_end_paddr = __pa(minidump_info_g.section_info_total.section_info[i].section_end_vaddr);
+	minidump_info_g.section_info_total.section_info[i].section_size = YLOG_BUF_SIZE;
+}
+
+#ifdef CONFIG_SPRD_NATIVE_HANG_MONITOR
+void section_native_hang(int section_index)
+{
+	int i = section_index;
+	long vaddr, len, start;
+
+	get_native_hang_monitor_buffer(&vaddr, &len, &start);
+	pr_emerg("%s in. \n",  __func__);
+	minidump_info_g.section_info_total.section_info[i].section_start_vaddr = vaddr;
+	minidump_info_g.section_info_total.section_info[i].section_end_vaddr = vaddr + len;
+	minidump_info_g.section_info_total.section_info[i].section_start_paddr = __pa(minidump_info_g.section_info_total.section_info[i].section_start_vaddr);
+	minidump_info_g.section_info_total.section_info[i].section_end_paddr = __pa(minidump_info_g.section_info_total.section_info[i].section_end_vaddr);
+	minidump_info_g.section_info_total.section_info[i].section_size = len;
+	pr_emerg("%s out.\n", __func__);
+}
+#endif
+/*
 void section_info_pt(int section_index)
 {
 	int i = section_index;
@@ -1159,6 +1239,19 @@ void section_info_pt(int section_index)
 #endif
 	return;
 }
+*/
+void section_info_per_cpu(int section_index)
+{
+	int i = section_index;
+	long vaddr = (long)(__per_cpu_start)+(long)(__per_cpu_offset[0]);
+	int len = (__per_cpu_offset[1] - __per_cpu_offset[0])*CONFIG_NR_CPUS;
+	minidump_info_g.section_info_total.section_info[i].section_start_vaddr = vaddr;
+	minidump_info_g.section_info_total.section_info[i].section_end_vaddr = vaddr + len;
+	minidump_info_g.section_info_total.section_info[i].section_start_paddr = __pa(minidump_info_g.section_info_total.section_info[i].section_start_vaddr);
+	minidump_info_g.section_info_total.section_info[i].section_end_paddr = __pa(minidump_info_g.section_info_total.section_info[i].section_end_vaddr);
+	minidump_info_g.section_info_total.section_info[i].section_size = len;
+	return;
+}
 /*	init section_info_all_item : name,paddr,size 	return: total_size */
 void minidump_info_init(void)
 {
@@ -1176,10 +1269,19 @@ void minidump_info_init(void)
 		/*      when section name is log_buf */
 		if (!memcmp(minidump_info_g.section_info_total.section_info[i].section_name, "log_buf", strlen("log_buf"))) {
 			section_info_log_buf(i);
-		} else if (!memcmp(minidump_info_g.section_info_total.section_info[i].section_name, "pgd", strlen("pgd"))) {
+		} else if (!memcmp(minidump_info_g.section_info_total.section_info[i].section_name, "ylog_buf", strlen("ylog_buf"))) {
+			section_info_ylog_buf(i);
+		} else if (!memcmp(minidump_info_g.section_info_total.section_info[i].section_name, "per_cpu", strlen("per_cpu"))) {
+			section_info_per_cpu(i);
+/*		} else if (!memcmp(minidump_info_g.section_info_total.section_info[i].section_name, "pgd", strlen("pgd"))) {
 			section_info_pt(i);
 		} else if (!memcmp(minidump_info_g.section_info_total.section_info[i].section_name, "pt_no_pgd", strlen("pt_no_pgd"))) {
 			section_info_pt(i);
+*/
+#ifdef CONFIG_SPRD_NATIVE_HANG_MONITOR
+		} else if (!memcmp(minidump_info_g.section_info_total.section_info[i].section_name, "nhang", strlen("nhang"))) {
+			section_native_hang(i);
+#endif
 		} else {
 			minidump_info_g.section_info_total.section_info[i].section_start_paddr = __pa(minidump_info_g.section_info_total.section_info[i].section_start_vaddr);
 			minidump_info_g.section_info_total.section_info[i].section_end_paddr = __pa(minidump_info_g.section_info_total.section_info[i].section_end_vaddr);
@@ -1195,6 +1297,67 @@ void minidump_info_init(void)
 
 	return;
 }
+
+static int ylog_buffer_open(struct inode *inode, struct file *file)
+{
+	pr_info("open ylog_buffer ok !\n");
+	return 0;
+}
+
+static int ylog_buffer_map(struct file *filp, struct vm_area_struct *vma)
+{
+	unsigned long ylog_buffer_paddr;
+
+	if (vma->vm_end - vma->vm_start > YLOG_BUF_SIZE)
+		return -EINVAL;
+
+	ylog_buffer_paddr = virt_to_phys(ylog_buffer);
+	if (remap_pfn_range(vma,
+			vma->vm_start,
+			ylog_buffer_paddr >> PAGE_SHIFT, /*     get pfn */
+			vma->vm_end - vma->vm_start,
+			vma->vm_page_prot))
+		return -1;
+
+	pr_info("mmap ylog_buffer ok !\n");
+	return 0;
+}
+
+static const struct file_operations ylog_buffer_fops = {
+	.owner = THIS_MODULE,
+	.open = ylog_buffer_open,
+	.mmap = ylog_buffer_map,
+};
+
+static struct miscdevice misc_dev_ylog = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = DEVICE_NAME_YLOG,
+	.fops = &ylog_buffer_fops,
+};
+
+static int ylog_buffer_init(void)
+{
+	int ret;
+
+	ylog_buffer = kzalloc(YLOG_BUF_SIZE, GFP_KERNEL);
+	if (ylog_buffer == NULL) {
+		return -1;
+	}
+	pr_info("%s: ylog_buffer vaddr is %p\n", __func__, ylog_buffer);
+	sprintf(ylog_buffer, "%s", "This is ylog buffer. Now , it is nothing . ");
+	/*here, we can add something to head to check if data is ok */
+	SetPageReserved(virt_to_page(ylog_buffer));
+	ret = misc_register(&misc_dev_ylog);
+	return ret;
+}
+
+static void ylog_buffer_exit(void)
+{
+	misc_deregister(&misc_dev_ylog);
+	ClearPageReserved(virt_to_page(ylog_buffer));
+	kfree(ylog_buffer);
+}
+
 int minidump_init(void)
 {
 	struct proc_dir_entry *minidump_info_dir;
@@ -1206,6 +1369,7 @@ int minidump_init(void)
 	minidump_info = proc_create(MINIDUMP_INFO_PROC, S_IRUGO | S_IWUGO, minidump_info_dir, &minidump_proc_fops);
 	if (!minidump_info)
 		return -ENOMEM;
+	ylog_buffer_init();
 #if 0
 	/*	dump_reboot_notifier for get infomation when reboot */
 	if (register_reboot_notifier(&dump_reboot_notifier) != 0) {
@@ -1224,6 +1388,181 @@ int minidump_init(void)
 	pr_emerg("%s out.\n", __func__);
 	return 0;
 }
+
+void show_exception_info(void)
+{
+
+	pr_debug("kernel_magic:             %s\n ",
+		minidump_info_g.exception_info.kernel_magic);
+	pr_debug("exception_serialno:  %s\n ",
+		minidump_info_g.exception_info.exception_serialno);
+	pr_debug("exception_kernel_version: %s\n ",
+		minidump_info_g.exception_info.exception_kernel_version);
+	pr_debug("exception_reboot_reason:  %s\n ",
+		minidump_info_g.exception_info.exception_reboot_reason);
+	pr_debug("exception_panic_reason:   %s\n ",
+		minidump_info_g.exception_info.exception_panic_reason);
+	pr_debug("exception_time:           %s\n ",
+		minidump_info_g.exception_info.exception_time);
+	pr_debug("exception_file_info:      %s\n ",
+		minidump_info_g.exception_info.exception_file_info);
+	pr_debug("exception_task_id:        %d\n ",
+		minidump_info_g.exception_info.exception_task_id);
+	pr_debug("exception_task_family:      %s\n ",
+		minidump_info_g.exception_info.exception_task_family);
+	pr_debug("exception_stack_info:     %s\n ",
+		minidump_info_g.exception_info.exception_stack_info);
+}
+
+void get_file_line_info(struct pt_regs *regs)
+{
+	struct bug_entry *bug;
+	const char *file = NULL;
+	unsigned int line = 0;
+
+	if (!regs || !is_valid_bugaddr(regs->reg_pc)) {
+		snprintf(minidump_info_g.exception_info.exception_file_info,
+			EXCEPTION_INFO_SIZE_SHORT, "not-bugon");
+		pr_debug("no regs  or not a bugon,do nothing\n");
+
+		return;
+	}
+
+	bug = find_bug(regs->reg_pc);
+	if (!bug) {
+		pr_debug("not a bugon, no  bug info ,do nothing\n");
+		snprintf(minidump_info_g.exception_info.exception_file_info,
+			EXCEPTION_INFO_SIZE_SHORT, "not-bugon");
+		return;
+	}
+#ifdef CONFIG_DEBUG_BUGVERBOSE
+#ifndef CONFIG_GENERIC_BUG_RELATIVE_POINTERS
+	file = bug->file;
+#else
+	file = (const char *)bug + bug->file_disp;
+#endif
+	line = bug->line;
+#endif
+	if (file) {
+		snprintf(minidump_info_g.exception_info.exception_file_info,
+			EXCEPTION_INFO_SIZE_SHORT, "[%s:%d]", file, line);
+	} else {
+		snprintf(minidump_info_g.exception_info.exception_file_info,
+			EXCEPTION_INFO_SIZE_SHORT, "not-bugon");
+		pr_debug("no file info ,do nothing\n");
+	}
+}
+
+void get_exception_stack_info(struct pt_regs *regs)
+{
+	unsigned long stack_entries[MAX_STACK_TRACE_DEPTH];
+	char symbol[96];
+	int sz;
+	int off, plen;
+	struct stack_trace trace;
+	int i;
+	struct task_struct *tsk, *cur;
+
+	cur = current;
+	tsk = cur;
+	if (!virt_addr_valid(tsk))
+		return;
+
+	/* Current panic user tasks */
+	sz = 0;
+	do {
+		if (!tsk) {
+			pr_err("No tsk info\n");
+			break;
+		}
+		sz += snprintf(
+			minidump_info_g.exception_info.exception_task_family + sz,
+			EXCEPTION_INFO_SIZE_SHORT - sz,
+			"[%s, %d]", tsk->comm, tsk->pid);
+		tsk = tsk->real_parent;
+	} while (tsk && (tsk->pid != 0) && (tsk->pid != 1));
+
+	/* Grab kernel task stack trace */
+	trace.nr_entries = 0;
+	trace.max_entries = MAX_STACK_TRACE_DEPTH;
+	trace.entries = stack_entries;
+	trace.skip = 0;
+	save_stack_trace_tsk(cur, &trace);
+	for (i = 0; i < trace.nr_entries; i++) {
+		off = strlen(minidump_info_g.exception_info.exception_stack_info);
+		plen = EXCEPTION_INFO_SIZE_LONG - ALIGN(off, 8);
+		if (plen > 16) {
+			sz = snprintf(symbol, 96, "[<%p>] %pS\n",
+					(void *)stack_entries[i],
+					(void *)stack_entries[i]);
+			if (ALIGN(sz, 8) - sz) {
+				memset_io(symbol + sz - 1, ' ', ALIGN(sz, 8) - sz);
+				memset_io(symbol + ALIGN(sz, 8) - 1, '\n', 1);
+			}
+			if (ALIGN(sz, 8) <= plen)
+				memcpy(
+				minidump_info_g.exception_info.exception_stack_info + ALIGN(off, 8),
+				symbol, ALIGN(sz, 8));
+		}
+	}
+}
+
+static int prepare_exception_info(struct pt_regs *regs,
+			struct task_struct *tsk, const char *reason)
+{
+	struct timex txc;
+	struct rtc_time tm;
+
+	if (!tsk)
+		tsk = current;
+	memset(&minidump_info_g.exception_info, 0,
+		sizeof(minidump_info_g.exception_info));
+	memcpy(minidump_info_g.exception_info.kernel_magic, KERNEL_MAGIC, 4);
+
+	/*      exception_kernel_version        */
+	memcpy(minidump_info_g.exception_info.exception_kernel_version,
+		linux_banner,
+		strlen(linux_banner));
+
+	if (reason != NULL)
+		memcpy(minidump_info_g.exception_info.exception_panic_reason,
+			reason,
+			strlen(reason));
+	/*      exception_reboot_reason  update in uboot */
+
+	/*      exception_time          */
+	do_gettimeofday(&(txc.time));
+	txc.time.tv_sec -= sys_tz.tz_minuteswest * 60;
+	rtc_time_to_tm(txc.time.tv_sec, &tm);
+	snprintf(minidump_info_g.exception_info.exception_time,
+		EXCEPTION_INFO_SIZE_SHORT,
+		"%04d-%02d-%02d:%02d:%02d:%02d",
+		tm.tm_year + 1900,
+		tm.tm_mon + 1,
+		tm.tm_mday,
+		tm.tm_hour,
+		tm.tm_min,
+		tm.tm_sec);
+
+	/*      exception_file & exception_line         */
+	get_file_line_info(regs);
+	/*      exception_task_id       */
+	minidump_info_g.exception_info.exception_task_id = tsk->pid;
+	/*      exception_stack         */
+	get_exception_stack_info(regs);
+	show_exception_info();
+	return 0;
+}
+#ifdef CONFIG_SPRD_HANG_DEBUG
+void prepare_dump_info_for_wdh(struct pt_regs *regs, const char *reason)
+{
+	/* 1    prepare minidump info */
+	prepare_minidump_info(regs);
+	prepare_exception_info(regs, NULL, reason);
+}
+EXPORT_SYMBOL(prepare_dump_info_for_wdh);
+#endif /*	CONFIG_SPRD_HANG_DEBUG end*/
+
 #endif  /*	minidump code end	*/
 int sysdump_sysctl_init(void)
 {
@@ -1281,6 +1620,9 @@ void sysdump_sysctl_exit(void)
 			crypto_free_shash(desc->tfm);
 		kfree(desc);
 	}
+#ifdef CONFIG_SPRD_MINI_SYSDUMP
+	ylog_buffer_exit();
+#endif
 }
 
 late_initcall_sync(sysdump_sysctl_init);
