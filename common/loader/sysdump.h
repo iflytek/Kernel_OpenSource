@@ -20,10 +20,12 @@
 
 #define SYSDUMP_CORE_NAME_FMT 	"sysdump.core.%02d"
 #define SYSDUMP_FOLDER_NAME "ylog/sysdump"
+#define SYSDUMP_DUMPINFO_NAME "dump_report.txt"
 #define SYSDUMP_AUTO_TEST "ylog/ap/sysdump/sysdump_auto_test.txt"
 #define NR_KCORE_MEM		80
 #define SYSDUMP_MAGIC		"SPRD_SYSDUMP_119"
 #define MAX_NUM_DUMP_MEM 40
+#define DUMPINFO_FILE_SIZE (4 * 1024)
 
 #define SPRD_SYSDUMP_MAGIC    RAMDISK_ADR
 
@@ -723,9 +725,9 @@ typedef struct smp_header{
 
 /* sysdump2.0 start*/
 #define BIT(x)                          (1 << x)
-#define IS_FIRST_BOOT(x)	(x & BIT(0) ? 0: 1)   /* x & BIT(0) = 1  means not first boot . first boot the value must be 0 .*/
-#define IS_BOOT_FROM_DUMP(x)	(x & BIT(3) ? 1: 0)   /* x & BIT(3) = 1  means boot from dump. Not boot from the value must be 0 .*/
-#define FIRST_BOOT		BIT(0)
+#define IS_ORIG_STATUS(x)	x & BIT(0) ? 0: 1   /* x & BIT(0) = 1  means not orig status . or the value must be 0 .*/
+#define IS_BOOT_FROM_DUMP(x)	x & BIT(3) ? 1: 0   /* x & BIT(3) = 1  means boot from dump. Not boot from the value must be 0 .*/
+#define ORIG_STATUS		BIT(0)
 #define AP_FULL_DUMP_ENABLE	BIT(1)
 #define AP_MINI_DUMP_ENABLE	BIT(2)
 #define BOOT_FROM_DUMP_STATUS	BIT(3)
@@ -734,6 +736,11 @@ typedef struct smp_header{
 #define DUMP_FILE_NAME_SIZE 60 /* sysdump file name size max */
 #define ERROR_FNISH	0xff
 #define CHECKSUM_DATA_LEN 0x1000
+#define MALLOC_LIMIT (512 * 1024)
+/*	need smaller than MALLOC_LIMIT,	avoid "Deflate need more space to compress left 512 bytes " error */
+#define SRC_DATA_MAX (500 * 1024)
+
+
 typedef  int (*CHECK_FUNC) (void);
 
 /*	check result all (des)*/

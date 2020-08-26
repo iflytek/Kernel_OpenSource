@@ -38,7 +38,6 @@
 #include <chipram_env.h>
 #include "crashlog.h"
 #endif
-
 #include <sprd_led.h>
 
 
@@ -84,15 +83,18 @@ CHECK_FUNC apdump_check_func_list[CHECK_FUNC_MAX] = {
 };
 
 int is_partition_ok = 1;
+struct dumpdb_header check_header_g;
 /*	sysdump2.0 end */
 #ifdef CONFIG_X86
 extern ddr_info_t* get_ddr_range(void);
 #endif
 
-#ifdef CONFIG_ARM7_RAM_ACTIVE
+#if defined (CONFIG_ARM7_RAM_ACTIVE) && !defined (CONFIG_SPRD_SP_UART)
 extern void pmic_arm7_RAM_active(void);
 #endif
 
+/*	for etb */
+#define ETBDATA "etbdata_uboot.bin"
 #ifdef CONFIG_ETB_DUMP
 extern unsigned char etb_dump_mem[SZ_32K];
 extern u32 etb_buf_size;
@@ -110,24 +112,14 @@ extern void lcd_enable(void);
 #define lcd_enable(void)
 #endif
 #define DUMP_LOG_TAG	"sprd_dump"
+
+#ifdef DEBUG
 #define dump_logd(fmt, args...)  do { printf("(%s): ", DUMP_LOG_TAG); debugf(fmt, ##args); } while (0)
-#define dump_loge(fmt, args...)  do { printf("(%s): ", DUMP_LOG_TAG); errorf(fmt, ##args); } while (0)
-
-#ifdef CONFIG_SYSDUMP_LED
-
-#define sysdump_led_init()				sprd_led_init()
-#define sysdump_led_disable(type)			sprd_led_disable(type)
-#define sysdump_led_set_brightness(type, brightness)	sprd_led_set_brightness(type, brightness)
-#define sysdump_led_pattern_clear(type)			sprd_led_pattern_clear(type)
-#define sysdump_led_pattern_set(type, brightness)	sprd_led_pattern_set(type, brightness)
 #else
-
-#define sysdump_led_init()
-#define sysdump_led_disable(type)
-#define sysdump_led_set_brightness(type, brightness)
-#define sysdump_led_pattern_clear(type)
-#define sysdump_led_pattern_set(type, brightness)
+#define dump_logd(fmt, args...)
 #endif
+#define dump_loge(fmt, args...)  do { printf("(%s): ", DUMP_LOG_TAG); errorf(fmt, ##args); } while (0)
+#define dump_loga(fmt, args...)  do { printf("(%s): ", DUMP_LOG_TAG); printf("(%s): ", __func__); printf(fmt, ##args); } while (0)
 char *sd_fs[] = {
 	"FAT32",
 	"EXFAT",
@@ -159,9 +151,164 @@ char *rstmode[] = {
 	"sprd disk",				//CMD_SPRDISK_MODE,
 };
 
+char *fastboot_subcmd[] = {
+	"full-enable",			//CMD_FULL_ENABLE
+	"full-disable",			//CMD_FULL_DISABLE
+	"mini-enable",			//CMD_MINI_ENABLE
+	"mini-disable",			//CMD_MINI_DISABLE
+	"status",			//CMD_STATUS
+	"dataoutput",			//CMD_DATAOUTPUT
+};
+typedef enum {
+	CMD_FULL_ENABLE=0,
+	CMD_FULL_DISABLE,
+	CMD_MINI_ENABLE,
+	CMD_MINI_DISABLE,
+	CMD_STATUS,			//value = 4
+	CMD_DATAOUTPUT,
+	/*this is not a cmd ,beyond CMD_MAX_MODE means overflow*/
+	CMD_MAX_NUM
+}fastboot_subcmd_enum_type;
+int fulldump_enable_status;
+int minidump_enable_status;
 #define GET_RST_MODE(x) rstmode[(x) < CMD_MAX_MODE ? (x) : CMD_UNDEFINED_MODE]
 #define GET_FS(x) sd_fs[(x) < FS_INVALID ? (x) : FS_INVALID]
 
+/*	Function for sysdump operation with fastboot . start	*/
+int convert_command(const char *command)
+{
+	int i = 0;
+
+	/*	parse sub-command	*/
+	for (i = 0;i < CMD_MAX_NUM; i++) {
+		if(!strcmp(fastboot_subcmd[i], command))
+			break;
+	}
+
+	return i;
+}
+int sysdump_setdump_command(const char *command)
+{
+	struct dumpdb_header header_g;
+	int cmd;
+
+	cmd = convert_command(command);
+	if (cmd == CMD_MAX_NUM) {
+		dump_loge("invalid cmd:%d \n",cmd);
+		return -1;
+	}
+	dump_logd("in -------------cmd:%d \n",cmd);
+	if (common_raw_read(SYSDUMPDB_PARTITION_NAME, (uint64_t)(sizeof(header_g)), (uint64_t)0,(char *)&header_g)){
+		dump_loge("%s: read header from %s error.do nothing \n", SYSDUMPDB_LOG_TAG, SYSDUMPDB_PARTITION_NAME);
+		return -1;
+	}
+
+	dump_logd("orig dump_flag:  (0x%x)\n", header_g.dump_flag);
+	switch (cmd) {
+	case CMD_FULL_ENABLE:
+		header_g.dump_flag |= AP_FULL_DUMP_ENABLE;
+		header_g.dump_flag |= ORIG_STATUS;
+		dump_logd("CMD_FULL_ENABLE: update dump_flag:  (0x%x)\n", header_g.dump_flag);
+		break;
+	case CMD_FULL_DISABLE:
+		header_g.dump_flag &= (~AP_FULL_DUMP_ENABLE);
+		header_g.dump_flag |= ORIG_STATUS;
+		dump_logd("CMD_FULL_DISABLE: update dump_flag:  (0x%x)\n", header_g.dump_flag);
+		break;
+	case CMD_MINI_ENABLE:
+		header_g.dump_flag |= AP_MINI_DUMP_ENABLE;
+		header_g.dump_flag |= ORIG_STATUS;
+		dump_logd("CMD_MINI_ENABLE: update dump_flag:  (0x%x)\n", header_g.dump_flag);
+		break;
+	case CMD_MINI_DISABLE:
+		header_g.dump_flag &= (~AP_MINI_DUMP_ENABLE);
+		header_g.dump_flag |= ORIG_STATUS;
+		dump_logd("CMD_MINI_DISABLE: update dump_flag:  (0x%x)\n", header_g.dump_flag);
+		break;
+	default:
+		dump_loge(" invalid command.\n");
+		return -1;
+	}
+
+	/*	updadte dump flag data */
+	if (sysdumpdb_write(SYSDUMPDB_PARTITION_NAME, sizeof(struct dumpdb_header), sizeof(struct dumpdb_header), 0, (char*)&header_g)) {
+		dump_loge(" update dump flag  %s error.\n", SYSDUMPDB_PARTITION_NAME);
+		return -1;
+	}
+	dump_logd("update dump_flag:  (0x%x)\n", header_g.dump_flag);
+	return 0 ;
+}
+
+int sysdump_getdump_command(const char *command, int *fulldump_enable_status, int *minidump_enable_status)
+{
+	struct dumpdb_header header_g;
+	int cmd;
+
+	cmd = convert_command(command);
+	if(cmd == CMD_MAX_NUM) {
+		dump_loge("invalid cmd:%d \n",cmd);
+		return -1;
+	}
+	dump_logd("in -------------cmd:%d \n",cmd);
+	if (common_raw_read(SYSDUMPDB_PARTITION_NAME, (uint64_t)(sizeof(header_g)), (uint64_t)0,(char *)&header_g)){
+		dump_loge("%s: read header from %s error.do nothing \n", SYSDUMPDB_LOG_TAG, SYSDUMPDB_PARTITION_NAME);
+		return -1;
+	}
+
+	dump_logd("orig dump_flag:  (0x%x)\n", header_g.dump_flag);
+	switch (cmd) {
+	case CMD_STATUS:
+		dump_logd("CMD_STATUS:\n");
+		*fulldump_enable_status = !!(header_g.dump_flag & AP_FULL_DUMP_ENABLE);
+		*minidump_enable_status = !!(header_g.dump_flag & AP_MINI_DUMP_ENABLE);
+		break;
+	case CMD_DATAOUTPUT:
+		/*	TODO:	 */
+		dump_loge(" invalid command.\n");
+		return -1;
+	default:
+		dump_loge(" invalid command.\n");
+		return -1;
+	}
+
+	return 0 ;
+}
+/*	Function for sysdump operation with fastboot . end	*/
+#ifdef CONFIG_SYSDUMP_LED
+
+void led_sysdump_start(void)
+{
+	sprd_led_init();
+	sprd_led_pattern_set(Red, BRIGHTNESS_MAX);
+}
+void led_dump2pc_wait_usb(void)
+{
+	sprd_led_pattern_set(Blue, BRIGHTNESS_MAX);
+}
+void led_dump2pc_usb_insert_ok(void)
+{
+	sprd_led_pattern_clear(Blue);
+	sprd_led_set_brightness(Blue, BRIGHTNESS_MAX);
+}
+void led_sysdump_complete(void)
+{
+	sprd_led_pattern_clear(Red);
+	sprd_led_set_brightness(Red, BRIGHTNESS_MAX);
+
+	sprd_led_set_brightness(Blue, 0);
+}
+void led_sysdump_reboot(void)
+{
+	sprd_led_set_brightness(Red, 0);
+}
+
+#else
+void led_sysdump_start(void)		{};
+void led_dump2pc_wait_usb(void)		{};
+void led_dump2pc_usb_insert_ok(void)	{};
+void led_sysdump_complete(void)		{};
+void led_sysdump_reboot(void)		{};
+#endif
 void display_writing_sysdump(void)
 {
 	dump_logd("%s\n", __FUNCTION__);
@@ -207,15 +354,36 @@ void display_sysdump_header(void)
 	lcd_splash(LOGO_PART);
 	lcd_enable();
 #endif
-
-	sysdump_led_init();
-	sysdump_led_pattern_set(Red, BRIGHTNESS_MAX);
+	led_sysdump_start();
 	/* display on screen */
 	display_writing_sysdump();
 #define CONSOLE_COLOR_RED (0x1f<<11)
 #define CONSOLE_COLOR_GREEN 0x07e0
 	sysdump_lcd_printf("\nReset mode: %s\n\n",GET_RST_MODE(check_dump_status_result.reset_mode));
-
+}
+int check_header_magic_app(struct dumpdb_header *header_g)
+{
+	/*	check header magic	*/
+	if(memcmp(APP_MAGIC, header_g->app_magic, strlen(APP_MAGIC))){
+		/*	no magic means , app does no save infomation for minidump ,do nothing	*/
+		dump_loge("no app magic  .do nothing\n");
+		sysdump_lcd_printf("no valid address, no info display \n");
+		return -1;
+	} else {
+		return 0;
+	}
+}
+int check_header_magic_kernel(struct minidump_info *minidump_infop)
+{
+	/*	check minidump info data kernel  magic ,make sure it is valid	*/
+	if(memcmp(KERNEL_MAGIC, minidump_infop->kernel_magic, strlen(KERNEL_MAGIC))){
+		/*	no magic means ddr data is corruption  ,do nothing	*/
+		dump_loge("no  kerenl magic ,minidump indo is no valid .do nothing \n");
+		sysdump_lcd_printf("no valid data, no info display \n");
+		return -1;
+	} else {
+		return 0;
+	}
 }
 static void wait_for_keypress(void)
 {
@@ -1523,10 +1691,29 @@ int sysdumpdb_write(char *part_name, uint32_t size, uint32_t updsize, uint32_t o
 
 
 }
+
+int update_exception_info(struct minidump_info *minidump_infop, int rst_mode)
+{
+	memcpy(minidump_infop->exception_info.exception_reboot_reason, GET_RST_MODE(rst_mode), strlen(GET_RST_MODE(rst_mode)));
+	sprintf(minidump_infop->exception_info.exception_serialno, "ro.boot.serialno=%s", get_product_sn());
+	if(rst_mode == CMD_UNKNOW_REBOOT_MODE) {
+		memcpy(minidump_infop->exception_info.exception_panic_reason, GET_RST_MODE(rst_mode), strlen(GET_RST_MODE(rst_mode)));
+		memcpy(minidump_infop->exception_info.exception_kernel_version, GET_RST_MODE(rst_mode), strlen(GET_RST_MODE(rst_mode)));
+		memcpy(minidump_infop->exception_info.exception_file_info, GET_RST_MODE(rst_mode), strlen(GET_RST_MODE(rst_mode)));
+		memcpy(minidump_infop->exception_info.exception_task_id, GET_RST_MODE(rst_mode), strlen(GET_RST_MODE(rst_mode)));
+		memcpy(minidump_infop->exception_info.exception_task_family, GET_RST_MODE(rst_mode), strlen(GET_RST_MODE(rst_mode)));
+		memcpy(minidump_infop->exception_info.exception_stack_info, GET_RST_MODE(rst_mode), strlen(GET_RST_MODE(rst_mode)));
+		strcpy(minidump_infop->exception_info.exception_time, dump_input_contents_info.infop->time);
+
+	}
+
+
+}
 #ifdef CONFIG_SPRD_MINI_SYSDUMP
 void show_minidump_info(struct minidump_info *minidump_infop)
 {
-	int i;
+	int i, l, n;
+	char *p = minidump_infop->exception_info.exception_stack_info;
 
 	dump_logd("kernel_magic: %s  \n ", minidump_infop->kernel_magic);
 
@@ -1559,6 +1746,28 @@ void show_minidump_info(struct minidump_info *minidump_infop)
 
 	dump_logd("minidump_data_size:     %x \n ", minidump_infop->minidump_data_size);
 
+	debugf("\n-------------------------		exception_info	----------------------------- \n ");
+	debugf(" struct minidump_info size : 0x%xlx \n ", sizeof(struct minidump_info));
+	debugf("kernel_magic:             %s  \n ", minidump_infop->exception_info.kernel_magic);
+	debugf("exception_serialno:  %s  \n ", minidump_infop->exception_info.exception_serialno);
+	debugf("exception_kernel_version: %s  \n ", minidump_infop->exception_info.exception_kernel_version);
+	debugf("exception_reboot_reason:  %s  \n ", minidump_infop->exception_info.exception_reboot_reason);
+	debugf("exception_panic_reason:   %s  \n ", minidump_infop->exception_info.exception_panic_reason);
+	debugf("exception_time:           %s  \n ", minidump_infop->exception_info.exception_time);
+	debugf("exception_file_info:      %s  \n ", minidump_infop->exception_info.exception_file_info);
+	debugf("exception_task_id:        %d  \n ", minidump_infop->exception_info.exception_task_id);
+	debugf("exception_task_family:      %s  \n ", minidump_infop->exception_info.exception_task_family);
+
+	/*	debugf exception stack info	*/
+	l = strlen(p);
+	n = (l - (l % 1024)) / 1024;
+	debugf("exception_stack_info:     \n");
+	for(i = 0; i < n; i++)
+	{
+		printf("%1024.1024s", p + i*1024);
+	}
+	printf("%s", p + n * 1024);
+	/*	debugf exception stack info end		*/
 
 	return;
 }
@@ -1577,6 +1786,7 @@ int compress_data(void *des, unsigned long *outlen, unsigned char  *src, unsigne
 	return ret;
 
 }
+
 int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 {
 
@@ -1592,9 +1802,10 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 	char *minidump_elfhdr_addr;
 	int minidump_elfhdr_size;
 	void* compressed_buf = NULL;
-	unsigned long malloc_limit = 1 * 1024 *1024;
+	unsigned long malloc_limit = MALLOC_LIMIT;
 	unsigned long fix_len = 0;
 	unsigned long compressed_size = 0;
+	unsigned long src_data_max = SRC_DATA_MAX; /*  12K  smaller than compress buf len */
 	int compress_counter;
 	int step_size = 0;
 
@@ -1611,11 +1822,12 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 		return -1;
 	}
 
+	update_exception_info(minidump_infop, rst_mode);
 	show_minidump_info(minidump_infop);
 
 	compressed_buf = (void*)malloc(malloc_limit);
 	if(NULL == compressed_buf){
-		dump_logd("%s: %s malloc compress buf error , want size 0x%lx \n", SYSDUMPDB_LOG_TAG, __FUNCTION__);
+		dump_logd("%s: %s malloc compress buf error , want size 0x%lx \n", SYSDUMPDB_LOG_TAG, __FUNCTION__, malloc_limit);
 		return -1;
 	}
 	/*  struct pt_regs  */
@@ -1635,17 +1847,17 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 		dump_logd("%s: need compress-----total  data size  : 0x%x  offset : 0x%x  \n", __FUNCTION__, size, offset);
 		/*	if the data length more than malloc_limit ,we need compresse step by step 	*/
 		compress_counter = step_size =0;  /* record circle num as src data index  */
-		while(size > malloc_limit){
+		while(size > src_data_max){
 			fix_len = malloc_limit; /*	we compress malloc_limit data every time , src data pointor need have a offset too .*/
 			dump_logd("%s: need compress step by step -----step-%d  \n", __FUNCTION__, compress_counter);
-			dump_logd("%s:  compress step-%d src addr : %p \n", __FUNCTION__, compress_counter, (char*)addr + compress_counter * malloc_limit);
-			if(compress_data(compressed_buf, &fix_len, (char*)addr + compress_counter * malloc_limit, malloc_limit)){
+			dump_logd("%s:  compress step-%d src addr : %p \n", __FUNCTION__, compress_counter, (char*)addr + compress_counter * src_data_max);
+			if(compress_data(compressed_buf, &fix_len, (char*)addr + compress_counter * src_data_max, src_data_max)){
 				free(compressed_buf);
 				return -1;
 			}
 			/*	after compressed, we record circle number , rest data length, and compressed output length */
 			compress_counter++; /*	circle number	*/
-			size -= malloc_limit; /*	rest data length	*/
+			size -= src_data_max; /*	rest data length	*/
 			dump_logd("%s:  write step-%d data compressed len :0x%x  offset : 0x%x \n", __FUNCTION__, compress_counter, fix_len, offset);
 			if (sysdumpdb_write(SYSDUMPDB_PARTITION_NAME, fix_len, fix_len, offset, (char*)compressed_buf)) {
 				if(minidump_infop->compressed)
@@ -1656,9 +1868,9 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 			offset += fix_len;
 			step_size += fix_len;
 		}
-		dump_logd("%s: need compress-----last compress data size  : 0x%x   offset : 0x%x data location : %p\n", __FUNCTION__, size, offset, (char*)addr + compress_counter * malloc_limit);
+		dump_logd("%s: need compress-----last compress data size  : 0x%x   offset : 0x%x data location : %p\n", __FUNCTION__, size, offset, (char*)addr + compress_counter * src_data_max);
 		compressed_size = malloc_limit;
-		if(compress_data(compressed_buf, &compressed_size, (void*)addr + compress_counter * malloc_limit, size)){
+		if(compress_data(compressed_buf, &compressed_size, (void*)addr + compress_counter * src_data_max, size)){
 			free(compressed_buf);
 			return -1;
 		}
@@ -1703,17 +1915,17 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 			dump_logd("%s: need compress-----total  data size  : 0x%x  offset : 0x%x  \n", __FUNCTION__, size, offset);
 			/*	if the data length more than malloc_limit ,we need compresse step by step 	*/
 			compress_counter = step_size = 0;  /* record circle num as src data index  */
-			while(size > malloc_limit){
+			while(size > src_data_max){
 				fix_len = malloc_limit; /*	we compress malloc_limit data every time , src data pointor need have a offset too .*/
 				dump_logd("%s: need compress step by step -----step-%d  \n", __FUNCTION__, compress_counter);
-				dump_logd("%s:  compress step-%d src addr : %p \n", __FUNCTION__, compress_counter, (char*)addr + compress_counter * malloc_limit);
-				if(compress_data(compressed_buf, &fix_len, (char*)addr + compress_counter * malloc_limit, malloc_limit)){
+				dump_logd("%s:  compress step-%d src addr : %p \n", __FUNCTION__, compress_counter, (char*)addr + compress_counter * src_data_max);
+				if(compress_data(compressed_buf, &fix_len, (char*)addr + compress_counter * src_data_max, src_data_max)){
 					free(compressed_buf);
 					return -1;
 				}
 				/*	after compressed, we record circle number , rest data length, and compressed output length */
 				compress_counter++; /*	circle number	*/
-				size -= malloc_limit; /*	rest data length	*/
+				size -= src_data_max; /*	rest data length	*/
 				dump_logd("%s:  write step-%d data compressed len :0x%x  offset : 0x%x \n", __FUNCTION__, compress_counter, fix_len, offset);
 				if (sysdumpdb_write(SYSDUMPDB_PARTITION_NAME, fix_len, fix_len, offset, (char*)compressed_buf)) {
 					if(minidump_infop->compressed)
@@ -1724,9 +1936,9 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 				offset += fix_len;
 				step_size += fix_len;
 			}
-			dump_logd("%s: need compress-----last compress data size  : 0x%x   offset : 0x%x data location : %p\n", __FUNCTION__, size, offset, (char*)addr + compress_counter * malloc_limit);
+			dump_logd("%s: need compress-----last compress data size  : 0x%x   offset : 0x%x data location : %p\n", __FUNCTION__, size, offset, (char*)addr + compress_counter * src_data_max);
 			compressed_size = malloc_limit;
-			if(compress_data(compressed_buf, &compressed_size, (void*)addr + compress_counter * malloc_limit, size)){
+			if(compress_data(compressed_buf, &compressed_size, (void*)addr + compress_counter * src_data_max, size)){
 				free(compressed_buf);
 				return -1;
 			}
@@ -1765,17 +1977,17 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 			dump_logd("%s: need compress-----total  data size  : 0x%x  offset : 0x%x  \n", __FUNCTION__, size, offset);
 			/*	if the data length more than malloc_limit ,we need compresse step by step 	*/
 			compress_counter = step_size = 0;  /* record circle num as src data index  */
-			while(size > malloc_limit){
+			while(size > src_data_max){
 				fix_len = malloc_limit; /*	we compress malloc_limit data every time , src data pointor need have a offset too .*/
 				dump_logd("%s: need compress step by step -----step-%d  \n", __FUNCTION__, compress_counter);
-				dump_logd("%s:  compress step-%d src addr : %p \n", __FUNCTION__, compress_counter, (char*)addr + compress_counter * malloc_limit);
-				if(compress_data(compressed_buf, &fix_len, (char*)addr + compress_counter * malloc_limit, malloc_limit)){
+				dump_logd("%s:  compress step-%d src addr : %p \n", __FUNCTION__, compress_counter, (char*)addr + compress_counter * src_data_max);
+				if(compress_data(compressed_buf, &fix_len, (char*)addr + compress_counter * src_data_max, src_data_max)){
 					free(compressed_buf);
 					return -1;
 				}
 				/*	after compressed, we record circle number , rest data length, and compressed output length */
 				compress_counter++; /*	circle number	*/
-				size -= malloc_limit; /*	rest data length	*/
+				size -= src_data_max; /*	rest data length	*/
 				dump_logd("%s:  write step-%d data compressed len :0x%x  offset : 0x%x \n", __FUNCTION__, compress_counter, fix_len, offset);
 				if (sysdumpdb_write(SYSDUMPDB_PARTITION_NAME, fix_len, fix_len, offset, (char*)compressed_buf)) {
 					if(minidump_infop->compressed)
@@ -1786,9 +1998,9 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 				offset += fix_len;
 				step_size += fix_len;
 			}
-			dump_logd("%s: need compress-----last compress data size  : 0x%x   offset : 0x%x data location : %p\n", __FUNCTION__, size, offset, (char*)addr + compress_counter * malloc_limit);
+			dump_logd("%s: need compress-----last compress data size  : 0x%x   offset : 0x%x data location : %p\n", __FUNCTION__, size, offset, (char*)addr + compress_counter * src_data_max);
 			compressed_size = malloc_limit;
-			if(compress_data(compressed_buf, &compressed_size, (void*)addr + compress_counter * malloc_limit, size)){
+			if(compress_data(compressed_buf, &compressed_size, (void*)addr + compress_counter * src_data_max, size)){
 				free(compressed_buf);
 				return -1;
 			}
@@ -1831,17 +2043,17 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 		dump_logd("%s: need compress-----total  data size  : 0x%x  offset : 0x%x  \n", __FUNCTION__, size, offset);
 		/*	if the data length more than malloc_limit ,we need compresse step by step 	*/
 		compress_counter = step_size = 0;  /* record circle num as src data index  */
-		while(size > malloc_limit){
+		while(size > src_data_max){
 			fix_len = malloc_limit; /*	we compress malloc_limit data every time , src data pointor need have a offset too .*/
 			dump_logd("%s: need compress step by step -----step-%d  \n", __FUNCTION__, compress_counter);
-			dump_logd("%s:  compress step-%d src addr : %p \n", __FUNCTION__, compress_counter, (char*)addr + compress_counter * malloc_limit);
-			if(compress_data(compressed_buf, &fix_len, (char*)addr + compress_counter * malloc_limit, malloc_limit)){
+			dump_logd("%s:  compress step-%d src addr : %p \n", __FUNCTION__, compress_counter, (char*)addr + compress_counter * src_data_max);
+			if(compress_data(compressed_buf, &fix_len, (char*)addr + compress_counter * src_data_max, src_data_max)){
 				free(compressed_buf);
 				return -1;
 			}
 			/*	after compressed, we record circle number , rest data length, and compressed output length */
 			compress_counter++; /*	circle number	*/
-			size -= malloc_limit; /*	rest data length	*/
+			size -= src_data_max; /*	rest data length	*/
 			dump_logd("%s:  write step-%d data compressed len :0x%x  offset : 0x%x \n", __FUNCTION__, compress_counter, fix_len, offset);
 			if (sysdumpdb_write(SYSDUMPDB_PARTITION_NAME, fix_len, fix_len, offset, (char*)compressed_buf)) {
 				if(minidump_infop->compressed)
@@ -1852,9 +2064,9 @@ int handle_minidump(struct dumpdb_header *header_g, int rst_mode)
 			offset += fix_len;
 			step_size += fix_len;
 		}
-		dump_logd("%s: need compress-----last compress data size  : 0x%x   offset : 0x%x data location : %p\n", __FUNCTION__, size, offset, (char*)addr + compress_counter * malloc_limit);
+		dump_logd("%s: need compress-----last compress data size  : 0x%x   offset : 0x%x data location : %p\n", __FUNCTION__, size, offset, (char*)addr + compress_counter * src_data_max);
 		compressed_size = malloc_limit;
-		if(compress_data(compressed_buf, &compressed_size, (void*)addr + compress_counter * malloc_limit, size)){
+		if(compress_data(compressed_buf, &compressed_size, (void*)addr + compress_counter * src_data_max, size)){
 			free(compressed_buf);
 			return -1;
 		}
@@ -1903,6 +2115,38 @@ int update_header(struct dumpdb_header *header_g)
 	return 0;
 
 }
+int save_etb_dump_to_minidump(struct dumpdb_header *header_g)
+{
+	int i;
+	struct minidump_info *minidump_infop;
+	char etb_data[20] = "etb data is null";
+	dump_logd("%s: %s in \n", SYSDUMPDB_LOG_TAG, __FUNCTION__);
+	dump_logd("%s: minidump_info paddr : 0x%x\n", __FUNCTION__, header_g->minidump_info_desc.paddr);
+	/*      get minidump info data  */
+	minidump_infop = (struct minidump_info *)(header_g->minidump_info_desc.paddr);
+
+
+	for(i=0;i<minidump_infop->section_info_total.total_num;i++){
+		if(!(memcmp(ETBDATA, minidump_infop->section_info_total.section_info[i].section_name, strlen(ETBDATA)))){
+#ifdef CONFIG_ETB_DUMP
+			dump_logd ("\n Start to dump ETB trace data to minidump\n");
+			sprd_etb_hw_dis();
+			sprd_etb_dump();
+			minidump_infop->section_info_total.section_info[i].section_start_paddr = &etb_dump_mem[0];
+			minidump_infop->section_info_total.section_info[i].section_size = etb_buf_size * 4;
+			dump_logd ("\n Dump ETB data to minidump finished\n");
+#else
+			dump_logd(" no etb data to save!!! \n");
+			minidump_infop->section_info_total.section_info[i].section_start_paddr = &etb_data;
+			minidump_infop->section_info_total.section_info[i].section_size = 20;
+#endif
+			return 0;
+		}
+	}
+
+	dump_logd ("\n Dump ETB data to minidump failed!!!\n");
+	return 0;
+}
 int save_sysdumpdb(int rst_mode)
 {
 	int ret = 0;
@@ -1910,13 +2154,13 @@ int save_sysdumpdb(int rst_mode)
 
 	if ((rst_mode == CMD_WATCHDOG_REBOOT) || (rst_mode == CMD_AP_WATCHDOG_REBOOT) || (rst_mode == CMD_UNKNOW_REBOOT_MODE) || \
 			(rst_mode == CMD_PANIC_REBOOT) || (rst_mode == CMD_SPECIAL_MODE) || (rst_mode == CMD_VMM_PANIC_MODE) || (rst_mode == CMD_TOS_PANIC_MODE)) {
-		dump_logd("%s:  save_sysdumpdb start ...... \n", SYSDUMPDB_LOG_TAG);
+		dump_loga(" save_sysdumpdb start ...... \n");
 	} else {
 		dump_loge("%s:  Not exception mode .do nothing \n", SYSDUMPDB_LOG_TAG);
 		return -1;
 	}
 
-	if (common_raw_read(SYSDUMPDB_PARTITION_NAME, (uint64_t)(sizeof(header_g)), (uint64_t)0,(char *)&header_g)){
+	if (common_raw_read(SYSDUMPDB_PARTITION_NAME, (uint64_t)(sizeof(struct dumpdb_header)), (uint64_t)0,(char *)&header_g)){
 		dump_loge("%s: read header from %s error.do nothing \n", SYSDUMPDB_LOG_TAG, SYSDUMPDB_PARTITION_NAME);
 		return -1;
 	}
@@ -1926,6 +2170,14 @@ int save_sysdumpdb(int rst_mode)
 		dump_loge("%s: no  magic  .do nothing \n",SYSDUMPDB_LOG_TAG);
 		return -1;
 	}
+
+	/* add here for minidump accsess iram */
+#ifdef CONFIG_ARM7_RAM_ACTIVE
+	pmic_arm7_RAM_active();
+#endif
+
+	/*      save etb dump   */
+	save_etb_dump_to_minidump(&header_g);
 
 	/*	handle minidump	*/
 	if (handle_minidump(&header_g, rst_mode)){
@@ -1938,7 +2190,7 @@ int save_sysdumpdb(int rst_mode)
 		dump_loge("%s: update_header  fail . \n",SYSDUMPDB_LOG_TAG);
 		return -1;
 	}
-	dump_logd("%s: %s ok \n", SYSDUMPDB_LOG_TAG, __FUNCTION__);
+	dump_loga("%s: %s ok \n", SYSDUMPDB_LOG_TAG, __FUNCTION__);
 	return ret;
 }
 #endif
@@ -1951,24 +2203,24 @@ int sysdump_initusb(void)
 		mdelay(1);
 		now++;
 		if(now > DUMP_USB_ENUM_MS) {
-			printf("USB SERIAL CONFIGED failed \n");
+			dump_loge("USB SERIAL CONFIGED failed \n");
 			return -1;
 		}
 	}
-	printf("USB SERIAL CONFIGED\n");
+	dump_loga("USB SERIAL CONFIGED\n");
 
 	now = 0;
 	while(!usb_is_port_open()) {
 		mdelay(1);
 		now++;
 		if(now > DUMP_USB_IO_MS) {
-			printf("USB SERIAL PORT OPEN failed \n");
+			dump_loge("USB SERIAL PORT OPEN failed \n");
 			return -1;
 		}
 	}
 
 	gs_open();
-	printf("USB SERIAL PORT OPENED\n");
+	dump_loga("USB SERIAL PORT OPENED\n");
 	return 0;
 }
 
@@ -1981,12 +2233,12 @@ int get_handshake_value(uint8_t *buf, int len)
 	while (got < len) {
 		if (usb_is_trans_done(0)) {
 			if (usb_trans_status)
-				printf("func: %s line %d usb trans with error %d\n", __func__, __LINE__, usb_trans_status);
+				dump_loge("func: %s line %d usb trans with error %d\n", __func__, __LINE__, usb_trans_status);
 
 			gs_read(buf, &count);
 
 			if (usb_trans_status)
-				printf("func: %s line %d usb trans with error %d\n", __func__, __LINE__, usb_trans_status);
+				dump_loge("func: %s line %d usb trans with error %d\n", __func__, __LINE__, usb_trans_status);
 
 			got+=count;
 		}
@@ -1995,7 +2247,7 @@ int get_handshake_value(uint8_t *buf, int len)
 			break;
 	}
 
-	printf("caliberate:what got from host total %d is \n", got);
+	dump_loga("caliberate:what got from host total %d is \n", got);
 	return 1;
 }
 static int usb_sysdump_handler(void)
@@ -2021,8 +2273,7 @@ static int usb_sysdump_handler(void)
 	if(usb_status_old == 0 && usb_status_new == 1) {
 		dump_logd("sysdump: usb cable is inserted\n");
 		sysdump_lcd_printf("usb cable is inserted...\n");
-		sysdump_led_pattern_clear(Blue);
-		sysdump_led_set_brightness(Blue, BRIGHTNESS_MAX);
+		led_dump2pc_usb_insert_ok();
 		dcache_disable();
 
 		if(sysdump_initusb()) {
@@ -2047,7 +2298,7 @@ static int usb_sysdump_handler(void)
 		if ((handshake_buf[0] == 0x74) && (handshake_buf[1] == 0x0A)) {
 			gs_close();
 			dump_logd(" handshake is ok from pc tools to sysdump\n");
-			sysdump_lcd_printf("\nhandshake is ok from pc tools to sysdump!!!.\nNow start do memory dump");
+			sysdump_lcd_printf("\nhandshake is ok from pc tools to sysdump!!!.\nNow start do memory dump\n");
 			return 1;
 		} else {
 			gs_close();
@@ -2248,40 +2499,39 @@ int check_path_valid(void)
 int check_dump_enable_status(void)
 {
 	int ret = 0;
-	struct dumpdb_header header_g;
 
+	/* get time value for later use */
+	get_current_time();
 	dump_logd("%s in -------------\n", __FUNCTION__);
-	if (common_raw_read(SYSDUMPDB_PARTITION_NAME, (uint64_t)(sizeof(header_g)), (uint64_t)0,(char *)&header_g)){
+	if (common_raw_read(SYSDUMPDB_PARTITION_NAME, (uint64_t)(sizeof(struct dumpdb_header)), (uint64_t)0,(char *)&check_header_g)){
 		dump_loge("%s: read header from %s error.do nothing \n", SYSDUMPDB_LOG_TAG, SYSDUMPDB_PARTITION_NAME);
 		is_partition_ok = 0;
 		return -1;
 	}
-	if(IS_FIRST_BOOT(header_g.dump_flag) || (check_dump_status_result.reset_mode == CMD_RECOVERY_MODE)) {
-		header_g.dump_flag = 0;
-		dump_logd("dump status is orig:  (0x%x)\n", header_g.dump_flag);
+	if((IS_ORIG_STATUS(check_header_g.dump_flag)) || (check_dump_status_result.reset_mode == CMD_RECOVERY_MODE)) {
+		check_header_g.dump_flag = 0;
+		dump_logd("dump status is orig:  (0x%x)\n", check_header_g.dump_flag);
 #ifdef DEBUG
-		header_g.dump_flag |= AP_FULL_DUMP_ENABLE;
-		dump_logd("Debug mode , set ap full dump enable default . (0x%x) \n", header_g.dump_flag);
+		check_header_g.dump_flag |= AP_FULL_DUMP_ENABLE;
+		dump_logd("Debug mode , set ap full dump enable default . (0x%x) \n", check_header_g.dump_flag);
 #else
-		header_g.dump_flag &= (~AP_FULL_DUMP_ENABLE);
-		dump_logd("user mode , set ap full dump disenable default .  (0x%x)\n", header_g.dump_flag);
+		check_header_g.dump_flag &= (~AP_FULL_DUMP_ENABLE);
+		dump_logd("user mode , set ap full dump disenable default .  (0x%x)\n", check_header_g.dump_flag);
 #endif
-		header_g.dump_flag |= AP_MINI_DUMP_ENABLE;
-		dump_logd("Always set ap mini dump enable default .  (0x%x) \n", header_g.dump_flag);
-		/*	set FIRST_BOOT as '1'  */
-		header_g.dump_flag |= FIRST_BOOT;
+		check_header_g.dump_flag |= AP_MINI_DUMP_ENABLE;
+		dump_logd("Always set ap mini dump enable default .  (0x%x) \n", check_header_g.dump_flag);
 		/*	updadte dump flag data */
-		if (sysdumpdb_write(SYSDUMPDB_PARTITION_NAME, sizeof(struct dumpdb_header), sizeof(struct dumpdb_header), 0, (char*)&header_g)) {
+		if (sysdumpdb_write(SYSDUMPDB_PARTITION_NAME, sizeof(struct dumpdb_header), sizeof(struct dumpdb_header), 0, (char*)&check_header_g)) {
 			dump_loge(" update dump flag  %s error.\n", SYSDUMPDB_PARTITION_NAME);
 			return -1;
 		}
-		check_dump_status_result.full_dump_enable = !!(header_g.dump_flag & AP_FULL_DUMP_ENABLE);
-		check_dump_status_result.mini_dump_enable = !!(header_g.dump_flag & AP_MINI_DUMP_ENABLE);
+		check_dump_status_result.full_dump_enable = !!(check_header_g.dump_flag & AP_FULL_DUMP_ENABLE);
+		check_dump_status_result.mini_dump_enable = !!(check_header_g.dump_flag & AP_MINI_DUMP_ENABLE);
 
 	} else {
-		dump_logd("...Status Changed... , read saved status (0x%x)\n", header_g.dump_flag);
-		check_dump_status_result.full_dump_enable = !!(header_g.dump_flag & AP_FULL_DUMP_ENABLE);
-		check_dump_status_result.mini_dump_enable = !!(header_g.dump_flag & AP_MINI_DUMP_ENABLE);
+		dump_logd("...Status Changed... , read saved status (0x%x)\n", check_header_g.dump_flag);
+		check_dump_status_result.full_dump_enable = !!(check_header_g.dump_flag & AP_FULL_DUMP_ENABLE);
+		check_dump_status_result.mini_dump_enable = !!(check_header_g.dump_flag & AP_MINI_DUMP_ENABLE);
 
 	}
 
@@ -2299,22 +2549,22 @@ int check_dump_enable_status(void)
 void show_check_enable_status_result(void)
 {
 
-	dump_logd("------------------	%s 	------------------ .\n", __FUNCTION__);
-	dump_logd("full_dump_enable : %d .\n", check_dump_status_result.full_dump_enable);
-	dump_logd("mini_dump_enable : %d .\n", check_dump_status_result.mini_dump_enable);
-	dump_logd("full_dump_allow  : %d .\n", check_dump_status_result.full_dump_allow);
-	dump_logd("mini_dump_allow  : %d .\n", check_dump_status_result.mini_dump_allow);
-	dump_logd("reset_mode       : (%x)-(%s) .\n", check_dump_status_result.reset_mode,GET_RST_MODE(check_dump_status_result.reset_mode));
+	dump_loga("------------------	%s 	------------------ .\n", __FUNCTION__);
+	dump_loga("full_dump_enable : %d .\n", check_dump_status_result.full_dump_enable);
+	dump_loga("mini_dump_enable : %d .\n", check_dump_status_result.mini_dump_enable);
+	dump_loga("full_dump_allow  : %d .\n", check_dump_status_result.full_dump_allow);
+	dump_loga("mini_dump_allow  : %d .\n", check_dump_status_result.mini_dump_allow);
+	dump_loga("reset_mode       : (%x)-(%s) .\n", check_dump_status_result.reset_mode,GET_RST_MODE(check_dump_status_result.reset_mode));
 	return;
 }
 void show_check_path_status_result(void)
 {
 
-	dump_logd("------------------	%s 	------------------ .\n", __FUNCTION__);
-	dump_logd("path_sdcard      : %d .\n", check_dump_status_result.path_sdcard);
-	dump_logd("fs_type          : (%d) .\n", check_dump_status_result.fs_type);
-	dump_logd("fs_type          : (%d)-(%s) .\n", check_dump_status_result.fs_type, GET_FS(check_dump_status_result.fs_type));
-	dump_logd("path_pc          : %d .\n", check_dump_status_result.path_pc);
+	dump_loga("------------------	%s 	------------------ .\n", __FUNCTION__);
+	dump_loga("path_sdcard      : %d .\n", check_dump_status_result.path_sdcard);
+	dump_loga("fs_type          : (%d) .\n", check_dump_status_result.fs_type);
+	dump_loga("fs_type          : (%d)-(%s) .\n", check_dump_status_result.fs_type, GET_FS(check_dump_status_result.fs_type));
+	dump_loga("path_pc          : %d .\n", check_dump_status_result.path_pc);
 	return;
 }
 void prepare_dump_mem_info(void)
@@ -2570,15 +2820,18 @@ void get_current_time(void)
 
 int save_dumpinfo_to_file(void)
 {
-	char txt_info[2000] = {0};
+	char *txt_info = NULL;
 	int s_length =0;
 	char *string;
 	int fs_type = check_dump_status_result.fs_type;
 	char fnbuf[72] = {0}, *path;
 	int i;
+	struct minidump_info *minidump_infop = (struct minidump_info *)(check_header_g.minidump_info_desc.paddr);
 
-	if(check_dump_status_result.dump_to_pc_flag != 1){
-		sprintf(fnbuf,SYSDUMP_FOLDER_NAME"/1/%s.txt",dump_input_contents_info.infop->time);
+	txt_info = malloc(DUMPINFO_FILE_SIZE);
+	if(txt_info == NULL){
+		dump_logd("malloc error , want size 0x%lx \n", DUMPINFO_FILE_SIZE);
+		return -1;
 	}
 
 	string = txt_info;
@@ -2602,30 +2855,118 @@ int save_dumpinfo_to_file(void)
 
 	/* record linux memory & reserved memory & dump memory to txt file */
 	for(i = 0; i < linux_mem_num_g; i++) {
+		if(s_length > DUMPINFO_FILE_SIZE) {
+			dump_logd("over size -- txt_info is 0x%x and s_length is 0x%x\n", DUMPINFO_FILE_SIZE, s_length);
+			free(txt_info);
+			return -1;
+		}
 		s_length += sprintf(string + s_length, "linux memory %d: "LLX"-"LLX"\n", i + 1,
 				linux_memory[i].addr, linux_memory[i].addr + linux_memory[i].size);
 	}
 
 	for(i = 0; i < reserved_mem_num_g; i++) {
+		if(s_length > DUMPINFO_FILE_SIZE) {
+			dump_logd("over size -- txt_info is 0x%x and s_length is 0x%x\n", DUMPINFO_FILE_SIZE, s_length);
+			free(txt_info);
+			return -1;
+		}
 		s_length += sprintf(string + s_length, "reserved memory %d: "LLX"-"LLX"\n", i + 1,
 				reserved_memory[i].addr, reserved_memory[i].addr + reserved_memory[i].size);
 	}
 
 	for(i = 0; i < dump_input_contents_info.sprd_dump_mem_num; i++) {
+		if(s_length > DUMPINFO_FILE_SIZE) {
+			dump_logd("over size -- txt_info is 0x%x and s_length is 0x%x\n", DUMPINFO_FILE_SIZE, s_length);
+			free(txt_info);
+			return -1;
+		}
 		s_length += sprintf(string + s_length, "sprd dump memory %d: "LLX"-"LLX"\n", i + 1,
 				dump_input_contents_info.sprd_dump_mem[i].paddr, dump_input_contents_info.sprd_dump_mem[i].paddr + dump_input_contents_info.sprd_dump_mem[i].size -1);
 	}
+
+	s_length += sprintf(string + s_length, "\n===========	[exception_time: %s]	===========\n ",dump_input_contents_info.infop->time);
+	if(s_length > DUMPINFO_FILE_SIZE) {
+		dump_logd("over size -- txt_info is 0x%x and s_length is 0x%x\n", DUMPINFO_FILE_SIZE, s_length);
+		free(txt_info);
+		return -1;
+	}
+	/*	check header magic	*/
+	if(check_header_magic_app(&check_header_g)){
+		s_length += sprintf(string + s_length, "\nno valid address, no info display \n ",dump_input_contents_info.infop->time);
+	} else {
+		/*	get minidump info data  */
+		minidump_infop = (struct minidump_info *)(check_header_g.minidump_info_desc.paddr);
+		/*	check minidump info data kernel  magic ,make sure it is valid	*/
+		if(check_header_magic_kernel(minidump_infop)){
+			s_length += sprintf(string + s_length, "\nno valid data, no info display \n ",dump_input_contents_info.infop->time);
+		} else {
+
+			s_length += sprintf(string + s_length, "[exception_serialno]: %s\n ", minidump_infop->exception_info.exception_serialno);
+			s_length += sprintf(string + s_length, "[exception_kernel_version]: %s\n ", minidump_infop->exception_info.exception_kernel_version);
+			s_length += sprintf(string + s_length, "[exception_reboot_reason]: %s\n ", minidump_infop->exception_info.exception_reboot_reason);
+			s_length += sprintf(string + s_length, "[exception_panic_reason]: %s\n ", minidump_infop->exception_info.exception_panic_reason);
+			s_length += sprintf(string + s_length, "[exception_time]: %s\n ", minidump_infop->exception_info.exception_time);
+			s_length += sprintf(string + s_length, "[exception_file_info]: %s\n ", minidump_infop->exception_info.exception_file_info);
+			s_length += sprintf(string + s_length, "[exception_task_id]: %d\n ", minidump_infop->exception_info.exception_task_id);
+			s_length += sprintf(string + s_length, "[exception_task_family]: %s\n ", minidump_infop->exception_info.exception_task_family);
+			s_length += sprintf(string + s_length, "[exception_stack_info]: %s\n ", minidump_infop->exception_info.exception_stack_info);
+		}
+	}
+
 	dump_logd("txt_info is 0x%x and s_length is 0x%x\n", strlen(txt_info),s_length);
 	if(check_dump_status_result.dump_to_pc_flag != 1){
+		sprintf(fnbuf,SYSDUMP_FOLDER_NAME"/1/%s", SYSDUMP_DUMPINFO_NAME);
 		write_mem_to_mmc(path, fnbuf, fs_type, (char *)(txt_info), s_length);
 	} else {
-		sprintf(fnbuf, "%s.txt", dump_input_contents_info.infop->time);
+		sprintf(fnbuf, "%s", SYSDUMP_DUMPINFO_NAME);
 		send_mem_to_pc(dumpbuf_pc, fnbuf, &pkt_header, (char *)(txt_info), (uint64_t)s_length);
 	}
 
+	free(txt_info);
 	return 0;
 }
 
+int save_extend_bufs(void)
+{
+	int fs_type = check_dump_status_result.fs_type;
+	char fnbuf[72] = {0}, *path;
+	int i;
+	int size = 0;
+	char *addr = NULL;
+	struct minidump_info *minidump_infop = (struct minidump_info *)(check_header_g.minidump_info_desc.paddr);
+
+	/*	check header magic	*/
+	if (check_header_magic_app(&check_header_g)) {
+		dump_logd("no valid address, no save_extend_bufs \n ");
+		return -1;
+	} else {
+		/*	get minidump info data  */
+		minidump_infop = (struct minidump_info *)(check_header_g.minidump_info_desc.paddr);
+		/*	check minidump info data kernel  magic ,make sure it is valid	*/
+		if (check_header_magic_kernel(minidump_infop)) {
+			dump_logd("no valid data, save_extend_bufs \n ");
+			return -1;
+		} else {
+			for (i = 0;i < minidump_infop->section_info_total.total_num;i++){
+				dump_logd("section_info[%d].section_name: %s \n", i, minidump_infop->section_info_total.section_info[i].section_name);
+				if (!strcmp(minidump_infop->section_info_total.section_info[i].section_name,"ylog_buf")) {
+					size = minidump_infop->section_info_total.section_info[i].section_size;
+					addr = minidump_infop->section_info_total.section_info[i].section_start_paddr;
+					if(check_dump_status_result.dump_to_pc_flag != 1){
+						sprintf(fnbuf, SYSDUMP_FOLDER_NAME"/1/%s", minidump_infop->section_info_total.section_info[i].section_name);
+						write_mem_to_mmc(path, fnbuf, fs_type, (char *)(addr), size);
+					} else {
+						sprintf(fnbuf, "%s", minidump_infop->section_info_total.section_info[i].section_name);
+						send_mem_to_pc(dumpbuf_pc, fnbuf, &pkt_header, (char *)(addr), (uint64_t)size);
+					}
+				}
+			}
+			dump_logd(" no extend section found \n");
+
+		}
+	}
+	return 0;
+}
 int save_elfheader_to_file(void)
 {
 	int fs_type = check_dump_status_result.fs_type;
@@ -2735,6 +3076,42 @@ int save_reset_mode_after_dump(void)
 
 	return 0;
 }
+
+void display_sysdump_info(int rst_mode)
+{
+	int i, l, n;
+	struct minidump_info *minidump_infop;
+
+	/*	check header magic	*/
+	if(check_header_magic_app(&check_header_g)){
+		sysdump_lcd_printf("no valid address, no info display \n");
+		return -1;
+	}
+	/*	get minidump info data  */
+	minidump_infop = (struct minidump_info *)(check_header_g.minidump_info_desc.paddr);
+	/*	check minidump info data kernel  magic ,make sure it is valid	*/
+	if(check_header_magic_kernel(minidump_infop)){
+		sysdump_lcd_printf("no valid data, no info display \n");
+		return -1;
+	}
+
+	update_exception_info(minidump_infop, rst_mode);
+	sysdump_lcd_printf("exception_file_info:\n%s\n ", minidump_infop->exception_info.exception_file_info);
+	sysdump_lcd_printf("exception_panic_reason:\n%s\n ", minidump_infop->exception_info.exception_panic_reason);
+
+	/*      printf exception stack info to lcd    */
+	char *p = minidump_infop->exception_info.exception_stack_info;
+	l = strlen(p);
+	n = (l - (l % 1024)) / 1024;
+	sysdump_lcd_printf("exception_stack_info:\n");
+	for(i = 0; i < n; i++)
+	{
+		sysdump_lcd_printf("%1024.1024s", p + i*1024);
+	}
+	sysdump_lcd_printf("%s\n", p + n * 1024);
+	/*      printf exception stack info to lcd end         */
+
+}
 void write_sysdump_before_boot(int rst_mode)
 {
 	struct sysdump_info *infop = NULL;
@@ -2755,7 +3132,7 @@ void write_sysdump_before_boot(int rst_mode)
 	/*	init check itmes and call all check func	*/
 	check_dump_status_result.reset_mode = rst_mode;
 	check_dump_status_result.sprd_sysdump_magic = SPRD_SYSDUMP_MAGIC;
-	dump_logd("Check dump info ......\n");
+	dump_loga("Check dump info ......\n");
 	for (i = 0;  i < CHECK_FUNC_MAX; i++) {
 		/*func pointer NULL will break */
 		if (!apdump_check_func_list[i])
@@ -2774,18 +3151,23 @@ void write_sysdump_before_boot(int rst_mode)
 	}
 	show_check_enable_status_result();
 
-	/* To be compatible with no partition version, when partition exsit, update sysdump_flag ,use new status from partiton */
-	/*when is_partition_ok true and boot mode not CMD_UNDEFINED_MODE , we need update  boot mode if boot from dump */
-	if(is_partition_ok)
-		update_reset_mode_from_dump();
-	if(is_partition_ok)
-		sysdump_flag = check_dump_status_result.full_dump_enable;
-
-
 	if(is_partition_ok) {
+		/* To be compatible with no partition version, when partition exsit, update sysdump_flag ,use new status from partiton */
+		/*when is_partition_ok true and boot mode not CMD_UNDEFINED_MODE , we need update  boot mode if boot from dump */
+		update_reset_mode_from_dump();
+		sysdump_flag = check_dump_status_result.full_dump_enable;
+#ifdef CONFIG_SPRD_MINI_SYSDUMP
+		/*	if partition_ok ,do minidump frist */
+		if(!check_dump_status_result.mini_dump_allow) {
+			dump_loga("is_partition_ok : %d , mini_dump_allow : %d .  !!!\n", is_partition_ok, check_dump_status_result.mini_dump_allow);
+			dump_loga("NO need minidump !!!\n");
+		} else {
+			save_sysdumpdb(rst_mode);
+		}
+#endif
 		if(!check_dump_status_result.full_dump_allow) {
-			dump_logd("is_partition_ok : %d , full_dump_allow : %d .  !!!\n", is_partition_ok, check_dump_status_result.full_dump_allow);
-			dump_logd("NO need full  dump memory !!!\n");
+			dump_loga("is_partition_ok : %d , full_dump_allow : %d .  !!!\n", is_partition_ok, check_dump_status_result.full_dump_allow);
+			dump_loga("NO need full  dump memory !!!\n");
 			return;
 		}
 	} else {
@@ -2793,14 +3175,15 @@ void write_sysdump_before_boot(int rst_mode)
 			check_dump_status_result.reset_mode = CMD_NORMAL_MODE;
 
 		if(!is_fulldump_reset_allow()) {
-			dump_logd("sysdump_flag : %d  .  !!!\n", sysdump_flag);
-			dump_logd("NO need full dump memory !!!\n");
+			dump_loga("sysdump_flag : %d  .  !!!\n", sysdump_flag);
+			dump_loga("NO need full dump memory !!!\n");
 			return;
 		}
 	}
-	dump_logd("Now enter in sysdump!!!\n");
+	dump_loga("Now enter in sysdump!!!\n");
 	enter_sysdump_flag = 1;
 	display_sysdump_header();
+	display_sysdump_info(rst_mode);
 	if(ERROR_FNISH == init_dt_info())
 		goto FINISH;
 
@@ -2811,7 +3194,7 @@ retry_dump_to_pc:
 	if(check_dump_status_result.dump_to_pc_flag != 1){
 		/*	sdcard invalid , goto finish ,if path_pc ok ,will try dump to pc */
 		if (!check_dump_status_result.path_sdcard) {
-			dump_logd("ERROR: init_mmc_fat,fs_type=%d.\n", check_dump_status_result.fs_type);
+			dump_loge("ERROR: init_mmc_fat,fs_type=%d.\n", check_dump_status_result.fs_type);
 			sysdump_lcd_printf("\ninit_mmc_fat failed, Please check SD Card!!!.\n");
 			check_dump_status_result.dump_to_sd_fail = 1;
 			goto FINISH;
@@ -2819,13 +3202,13 @@ retry_dump_to_pc:
 	} else {
 		/*	path_pc invalid , goto finish, do minidump */
 		if (!check_dump_status_result.path_pc) {
-			dump_logd("ERROR: init usb driver or serial failed  .\n");
+			dump_loge("ERROR: init usb driver or serial failed  .\n");
 			sysdump_lcd_printf("\ninit usb driver or serial failed !! abort dump to pc.\n");
 			goto FINISH;
 		}
 		sysdump_lcd_printf("\nDump to PC start..\ncheck usb cable's status or check key volumn up pressed to abort\n",GET_RST_MODE(rst_mode));
 		do {
-			dump_logd("check usb cable's status  !!!\n");
+			dump_loga("check usb cable's status  !!!\n");
 			ret = usb_sysdump_handler();
 			if (ret == -1) {
 				goto FINISH;
@@ -2855,8 +3238,8 @@ retry_dump_to_pc:
 #ifdef CONFIG_X86
 	x86_dump_info_crash_data();
 #endif
-	get_current_time();
 	save_dumpinfo_to_file();
+	save_extend_bufs();
 	save_elfheader_to_file();
 	checksum_elfheader();
 
@@ -2870,40 +3253,40 @@ retry_dump_to_pc:
 	save_etb_to_file();
 #endif
 
+#if 0
 #ifdef CONFIG_NAND_BOOT
 	sysdump_lcd_printf("\nBegin to dump nand flash:\n");
 	mtd_dump(check_dump_status_result.fs_type);
 #endif
+#endif
 	if(check_dump_status_result.dump_to_pc_flag == 1){
 		send_to_pc_finish(dumpbuf_pc,&pkt_header);
-		sysdump_led_pattern_clear(Blue);
 	}
 	dump_logd("\nwriting done.\nPress any key to continue...\n");
 	sysdump_lcd_printf("\nWriting done.\nPress any key (Exp power key) to continue...");
-	sysdump_led_pattern_clear(Red);
-	sysdump_led_set_brightness(Red, BRIGHTNESS_MAX);
+	led_sysdump_complete();
 	wait_for_keypress();
 FINISH:
 	if(check_dump_status_result.dump_to_sd_fail == 1){
 		check_dump_status_result.dump_to_sd_fail = 0;
-#ifdef CONFIG_SPRD_MINI_SYSDUMP
-		/*	do minidump frist, otherwise ,if do not insert cable , device will be power off */
-		save_sysdumpdb(rst_mode);
-#endif
-		dump_logd ("sysdump to sdcard fail ,  save minidump first, and we try to do dump to pc now  !!!\n");
-		sysdump_lcd_printf("sysdump to sdcard fail , save minidump first, and we try to do dump to pc now  !!");
+		dump_loge ("sysdump to sdcard fail , we try to do dump to pc now  !!!\n");
+		sysdump_lcd_printf("sysdump to sdcard fail , we try to do dump to pc now  !!");
 		check_dump_status_result.dump_to_pc_flag = 1;
-		sysdump_led_pattern_set(Blue, BRIGHTNESS_MAX);
+		led_dump2pc_wait_usb();
 		goto retry_dump_to_pc;
 	}
+	led_sysdump_reboot();
+	/* uninit sd crad */
+//	sprd_mmc_exit(1);
 #if (defined CONFIG_X86) && (defined CONFIG_MOBILEVISOR)
 	reset_to_normal(CMD_NORMAL_MODE);
 #endif
-	dump_logd ("sysdump  finish or happen abnormally , reboot (reset_cpu)!!!\n");
+	dump_loga ("sysdump  finish or happen abnormally!!!\n");
 	if(is_partition_ok) {
 		/* indicate sysdump process in partition and record reset mode */
 		save_reset_mode_after_dump();
 		reboot_devices(CMD_NORMAL_MODE);
+		dump_loga ("sysdump reboot (reset_cpu)!!!\n");
 	}
 	return;
 }
