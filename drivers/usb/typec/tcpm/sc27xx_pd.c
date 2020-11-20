@@ -439,8 +439,13 @@ static int sc27xx_pd_send_hardreset(struct sc27xx_pd *pd)
 	if (ret < 0)
 		return ret;
 
-	dev_warn(pd->dev, "IRQ: PD send hardreset\n");
-	extcon_set_state_sync(pd->edev, EXTCON_CHG_USB_PD, true);
+	dev_err(pd->dev, "PD send hardreset\n");
+	if (extcon_get_state(pd->edev, EXTCON_CHG_USB_PD) == true)
+		extcon_set_state_sync(pd->edev, EXTCON_CHG_USB_PD, false);
+	else if (extcon_get_state(pd->edev, EXTCON_CHG_USB_PD) == false)
+		extcon_set_state_sync(pd->edev, EXTCON_CHG_USB_PD, true);
+	else
+		dev_err(pd->dev, "set state sync error\n");
 
 	return 0;
 }
@@ -900,7 +905,7 @@ static irqreturn_t sc27xx_pd_irq(int irq, void *dev_id)
 		goto done;
 
 	if (status & SC27XX_PD_HARD_RST_FLAG) {
-		dev_warn(pd->dev, "IRQ: PD received hardreset");
+		dev_err(pd->dev, "IRQ: PD received hardreset");
 		ret = sc27xx_pd_reset(pd);
 		if (ret < 0) {
 			dev_err(pd->dev, "cannot PD reset, ret=%d\n", ret);
@@ -913,7 +918,12 @@ static irqreturn_t sc27xx_pd_irq(int irq, void *dev_id)
 		if (ret < 0)
 			goto done;
 
-		extcon_set_state_sync(pd->edev, EXTCON_CHG_USB_PD, true);
+		if (extcon_get_state(pd->edev, EXTCON_CHG_USB_PD) == true)
+			extcon_set_state_sync(pd->edev, EXTCON_CHG_USB_PD, false);
+		else if (extcon_get_state(pd->edev, EXTCON_CHG_USB_PD) == false)
+			extcon_set_state_sync(pd->edev, EXTCON_CHG_USB_PD, true);
+		else
+			dev_err(pd->dev, "irq set state sync error\n");
 
 		tcpm_pd_hard_reset(pd->tcpm_port);
 	}
