@@ -323,6 +323,8 @@ static irqreturn_t sc27xx_typec_interrupt(int irq, void *data)
 
 	sc->state &= sc->var_data->state_mask;
 
+	dev_info(sc->dev, "[%s]event(%d)\n", __func__, event);
+
 	if (event & SC27XX_ATTACH_INT) {
 		ret = sc27xx_typec_connect(sc, sc->state);
 		if (ret)

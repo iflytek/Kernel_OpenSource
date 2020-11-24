@@ -23,6 +23,7 @@
 #include <linux/slab.h>
 #include <linux/usb/otg.h>
 #include <linux/usb/phy.h>
+#include <linux/usb/sprd_usbm.h>
 #include <linux/power/sc2730-usb-charger.h>
 #include <dt-bindings/soc/sprd,roc1-mask.h>
 #include <dt-bindings/soc/sprd,roc1-regs.h>
@@ -52,12 +53,15 @@ static inline void sprd_hsphy_reset_core(struct sprd_hsphy *phy)
 {
 	u32 reg, msk;
 
+	dev_info(phy->phy.dev, "[%s]enter sprd_usbm_ssphy_get_onoff(%d)\n", __func__, sprd_usbm_ssphy_get_onoff());
+
 	/* Reset PHY */
 	reg = msk = MASK_AON_APB_OTG_PHY_SOFT_RST |
 			MASK_AON_APB_OTG_UTMI_SOFT_RST;
 
-	regmap_update_bits(phy->hsphy_glb, REG_AON_APB_APB_RST1,
-		msk, reg);
+	if (!sprd_usbm_ssphy_get_onoff())
+		regmap_update_bits(phy->hsphy_glb, REG_AON_APB_APB_RST1,
+			msk, reg);
 
 	/* USB PHY reset need to delay 20ms~30ms */
 	usleep_range(20000, 30000);
@@ -78,6 +82,8 @@ static int sprd_hostphy_set(struct usb_phy *x, int on)
 	struct sprd_hsphy *phy = container_of(x, struct sprd_hsphy, phy);
 	u32 reg, msk;
 	int ret = 0;
+
+	dev_info(x->dev, "[%s]enter on(%d)\n", __func__, on);
 
 	if (on) {
 		/* set USB connector type is A-type*/
@@ -157,6 +163,8 @@ static int sprd_hsphy_init(struct usb_phy *x)
 	struct sprd_hsphy *phy = container_of(x, struct sprd_hsphy, phy);
 	int ret = 0, reg, msk;
 
+	dev_info(x->dev, "[%s]enter\n", __func__);
+
 	if (atomic_read(&phy->inited)) {
 		dev_dbg(x->dev, "%s is already inited!\n", __func__);
 		return 0;
@@ -169,6 +177,14 @@ static int sprd_hsphy_init(struct usb_phy *x)
 		if (ret)
 			return ret;
 	}
+
+	sprd_usbm_hsphy_set_onoff(1);
+
+	/* select the AON-SYS USB controller */
+	msk = MASK_AON_APB_USB20_CTRL_MUX_REG;
+	ret |= regmap_update_bits(phy->hsphy_glb, REG_AON_APB_AON_SOC_USB_CTRL,
+								msk, 0);
+
 	/* enable otg utmi and analog */
 	reg = msk = MASK_AON_APB_OTG_UTMI_EB;
 	ret |= regmap_update_bits(phy->hsphy_glb, REG_AON_APB_APB_EB1,
@@ -250,38 +266,44 @@ static void sprd_hsphy_shutdown(struct usb_phy *x)
 	struct sprd_hsphy *phy = container_of(x, struct sprd_hsphy, phy);
 	u32 reg, msk;
 
+	dev_info(x->dev, "[%s]enter sprd_usbm_event_is_active(%d), sprd_usbm_ssphy_get_onoff(%d)\n",
+				__func__, sprd_usbm_event_is_active(), sprd_usbm_ssphy_get_onoff());
+
 	if (!atomic_read(&phy->inited)) {
 		dev_dbg(x->dev, "%s is already shut down\n", __func__);
 		return;
 	}
 
-	/* usb vbus */
-	msk = MASK_AON_APB_OTG_VBUS_VALID_PHYREG;
-	regmap_update_bits(phy->hsphy_glb, REG_AON_APB_OTG_PHY_TEST, msk, 0);
-	msk = MASK_ANLG_PHY_G3_ANALOG_USB20_USB20_VBUSVLDEXT;
-	regmap_update_bits(phy->ana_g3,
-		REG_ANLG_PHY_G3_ANALOG_USB20_USB20_UTMI_CTL1, msk, 0);
+	sprd_usbm_hsphy_set_onoff(0);
 
-	/* usb power down */
-	reg = msk = MASK_PMU_APB_USB2_PHY_PWRON_REG;
-	regmap_update_bits(phy->pmu_apb,
-		REG_PMU_APB_ANALOG_PHY_PWRON_CFG, msk, 0);
+	if (!sprd_usbm_ssphy_get_onoff()) {
+		/* usb vbus */
+		msk = MASK_AON_APB_OTG_VBUS_VALID_PHYREG;
+		regmap_update_bits(phy->hsphy_glb, REG_AON_APB_OTG_PHY_TEST, msk, 0);
+		msk = MASK_ANLG_PHY_G3_ANALOG_USB20_USB20_VBUSVLDEXT;
+		regmap_update_bits(phy->ana_g3,
+			REG_ANLG_PHY_G3_ANALOG_USB20_USB20_UTMI_CTL1, msk, 0);
 
-	reg = msk = MASK_PMU_APB_USB2_PHY_PD_REG;
-	regmap_update_bits(phy->pmu_apb,
-		REG_PMU_APB_ANALOG_PHY_PD_CFG, msk, reg);
+		/* usb power down */
+		reg = msk = MASK_PMU_APB_USB2_PHY_PWRON_REG;
+		regmap_update_bits(phy->pmu_apb,
+			REG_PMU_APB_ANALOG_PHY_PWRON_CFG, msk, 0);
 
-	/* disable otg utmi and analog */
-	reg = msk = MASK_AON_APB_OTG_UTMI_EB;
-	regmap_update_bits(phy->hsphy_glb, REG_AON_APB_APB_EB1, msk, 0);
+		reg = msk = MASK_PMU_APB_USB2_PHY_PD_REG;
+		regmap_update_bits(phy->pmu_apb,
+			REG_PMU_APB_ANALOG_PHY_PD_CFG, msk, reg);
 
-	/* usb cgm ref */
-	reg = msk = MASK_AON_APB_CGM_OTG_REF_EN | MASK_AON_APB_CGM_DPHY_REF_EN;
-	regmap_update_bits(phy->hsphy_glb, REG_AON_APB_CGM_REG1, msk, 0);
+		/* disable otg utmi and analog */
+		reg = msk = MASK_AON_APB_OTG_UTMI_EB;
+		regmap_update_bits(phy->hsphy_glb, REG_AON_APB_APB_EB1, msk, 0);
 
-	if (phy->vdd)
-		regulator_disable(phy->vdd);
+		/* usb cgm ref */
+		reg = msk = MASK_AON_APB_CGM_OTG_REF_EN | MASK_AON_APB_CGM_DPHY_REF_EN;
+		regmap_update_bits(phy->hsphy_glb, REG_AON_APB_CGM_REG1, msk, 0);
 
+		if (phy->vdd)
+			regulator_disable(phy->vdd);
+	}
 	atomic_set(&phy->inited, 0);
 	atomic_set(&phy->reset, 0);
 }
@@ -289,6 +311,8 @@ static void sprd_hsphy_shutdown(struct usb_phy *x)
 static int sprd_hsphy_post_init(struct usb_phy *x)
 {
 	struct sprd_hsphy *phy = container_of(x, struct sprd_hsphy, phy);
+
+	dev_info(x->dev, "[%s]enter\n", __func__);
 
 	regulator_disable(phy->vdd);
 
@@ -342,6 +366,8 @@ static int sprd_hsphy_vbus_notify(struct notifier_block *nb,
 	struct usb_phy *usb_phy = container_of(nb, struct usb_phy, vbus_nb);
 	struct sprd_hsphy *phy = container_of(usb_phy, struct sprd_hsphy, phy);
 
+	dev_info(usb_phy->dev, "[%s]enter phy->is_host(%d) event(%ld)\n", __func__, (int)phy->is_host, event);
+
 	if (phy->is_host) {
 		dev_info(phy->dev, "USB PHY is host mode\n");
 		return 0;
@@ -372,6 +398,8 @@ static int sprd_hsphy_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	int ret, reg, msk;
 	struct usb_otg *otg;
+
+	dev_info(&pdev->dev, "[%s]enter\n", __func__);
 
 	phy = devm_kzalloc(dev, sizeof(*phy), GFP_KERNEL);
 	if (!phy)
@@ -447,28 +475,25 @@ static int sprd_hsphy_probe(struct platform_device *pdev)
 		return PTR_ERR(phy->pmu_apb);
 	}
 
-	/* select the AON-SYS USB controller */
-	msk = MASK_AON_APB_USB20_CTRL_MUX_REG;
-	ret |= regmap_update_bits(phy->hsphy_glb, REG_AON_APB_AON_SOC_USB_CTRL,
-				 msk, 0);
+	if (!sprd_usbm_ssphy_get_onoff()) {
+		/* enable otg utmi and analog */
+		reg = msk = MASK_AON_APB_OTG_UTMI_EB | MASK_AON_APB_ANA_EB;
+		ret |= regmap_update_bits(phy->hsphy_glb, REG_AON_APB_APB_EB1,
+					msk, reg);
 
-	/* enable otg utmi and analog */
-	reg = msk = MASK_AON_APB_OTG_UTMI_EB | MASK_AON_APB_ANA_EB;
-	ret |= regmap_update_bits(phy->hsphy_glb, REG_AON_APB_APB_EB1,
-				 msk, reg);
+		reg = msk = MASK_AON_APB_CGM_OTG_REF_EN | MASK_AON_APB_CGM_DPHY_REF_EN;
+		ret |= regmap_update_bits(phy->hsphy_glb, REG_AON_APB_CGM_REG1,
+					msk, reg);
 
-	reg = msk = MASK_AON_APB_CGM_OTG_REF_EN | MASK_AON_APB_CGM_DPHY_REF_EN;
-	ret |= regmap_update_bits(phy->hsphy_glb, REG_AON_APB_CGM_REG1,
-				 msk, reg);
+		/* usb power down */
+		reg = msk = MASK_PMU_APB_USB2_PHY_PWRON_REG;
+		ret |= regmap_update_bits(phy->pmu_apb,
+			REG_PMU_APB_ANALOG_PHY_PWRON_CFG, msk, 0);
 
-	/* usb power down */
-	reg = msk = MASK_PMU_APB_USB2_PHY_PWRON_REG;
-	ret |= regmap_update_bits(phy->pmu_apb,
-		REG_PMU_APB_ANALOG_PHY_PWRON_CFG, msk, 0);
-
-	reg = msk = MASK_PMU_APB_USB2_PHY_PD_REG;
-	ret |= regmap_update_bits(phy->pmu_apb,
-		REG_PMU_APB_ANALOG_PHY_PD_CFG, msk, reg);
+		reg = msk = MASK_PMU_APB_USB2_PHY_PD_REG;
+		ret |= regmap_update_bits(phy->pmu_apb,
+			REG_PMU_APB_ANALOG_PHY_PD_CFG, msk, reg);
+	}
 
 	if (ret)
 		return ret;

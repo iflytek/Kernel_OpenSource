@@ -35,6 +35,7 @@
 #include <linux/mfd/syscon.h>
 #include <linux/regmap.h>
 #include <linux/soc/sprd/hwfeature.h>
+#include <linux/usb/sprd_usbm.h>
 
 #include "musb_core.h"
 #include "sprd_musbhsdma.h"
@@ -47,6 +48,11 @@ MODULE_DESCRIPTION(DRIVER_INFO);
 MODULE_LICENSE("GPL v2");
 
 #define MUSB_RECOVER_TIMEOUT 100
+struct sprd_musb_data {
+	char *single_chipid;
+	bool is_slave;
+};
+
 struct sprd_glue {
 	struct device		*dev;
 	struct platform_device		*musb;
@@ -70,7 +76,9 @@ struct sprd_glue {
 	struct notifier_block		hot_plug_nb;
 	struct notifier_block		vbus_nb;
 	struct notifier_block		id_nb;
+	struct notifier_block		audio_nb;
 
+	const struct sprd_musb_data	*data;
 	bool		bus_active;
 	bool		vbus_active;
 	bool		charging_mode;
@@ -82,7 +90,16 @@ struct sprd_glue {
 	bool		suspending;
 };
 
-static const char roc1_chipid_single[] = "UD710-AA";
+static const struct sprd_musb_data roc1_data = {
+#if IS_ENABLED(CONFIG_SPRD_USBM)
+	.single_chipid = "UD710-AA",
+	.is_slave = true,
+#else
+	.single_chipid = "UD710-AA",
+	.is_slave = false,
+#endif
+};
+
 static int boot_charging;
 
 static u64 sprd_device_dma_mask = DMA_BIT_MASK(BITS_PER_LONG);
@@ -196,7 +213,8 @@ static int sprd_musb_init(struct musb *musb)
 
 	musb->phy = glue->phy;
 	musb->xceiv = glue->xceiv;
-	sprd_musb_enable(musb);
+	if (!(glue->data && glue->data->is_slave))
+		sprd_musb_enable(musb);
 
 	musb->isr = sprd_musb_interrupt;
 
@@ -506,6 +524,11 @@ static int musb_sprd_vbus_notifier(struct notifier_block *nb,
 	struct sprd_glue *glue = container_of(nb, struct sprd_glue, vbus_nb);
 	unsigned long flags;
 
+	if (glue->data && glue->data->is_slave) {
+		dev_info(glue->dev, "%s, event(%ld) ignored\n", __func__, event);
+		return 0;
+	}
+
 	if (event) {
 		spin_lock_irqsave(&glue->lock, flags);
 		if (glue->vbus_active == 1 || glue->dr_mode == USB_DR_MODE_HOST) {
@@ -547,6 +570,11 @@ static int musb_sprd_id_notifier(struct notifier_block *nb,
 	struct sprd_glue *glue = container_of(nb, struct sprd_glue, id_nb);
 	unsigned long flags;
 
+	if (glue->data && glue->data->is_slave) {
+		dev_info(glue->dev, "%s, event(%ld) ignored\n", __func__, event);
+		return 0;
+	}
+
 	if (event) {
 		spin_lock_irqsave(&glue->lock, flags);
 		if (glue->vbus_active == 1 || glue->dr_mode == USB_DR_MODE_PERIPHERAL) {
@@ -577,6 +605,49 @@ static int musb_sprd_id_notifier(struct notifier_block *nb,
 		spin_unlock_irqrestore(&glue->lock, flags);
 		dev_info(glue->dev,
 			"host disconnect detected from ID GPIO.\n");
+	}
+
+	return 0;
+}
+
+/* realize the notifier_call func */
+static int musb_sprd_audio_notifier(struct notifier_block *nb,
+				unsigned long event, void *data)
+
+{
+	struct sprd_glue *glue = container_of(nb, struct sprd_glue, audio_nb);
+	unsigned long flags;
+
+	dev_info(glue->dev, "%s, event(%ld)\n", __func__, event);
+
+	if (event) {
+		spin_lock_irqsave(&glue->lock, flags);
+		if (glue->vbus_active == 1 || glue->dr_mode == USB_DR_MODE_PERIPHERAL) {
+			spin_unlock_irqrestore(&glue->lock, flags);
+			dev_info(glue->dev, "ignore host connection detected from audio.\n");
+			return 0;
+		}
+
+		glue->vbus_active = 1;
+		glue->wq_mode = USB_DR_MODE_HOST;
+		queue_work(system_unbound_wq, &glue->work);
+		spin_unlock_irqrestore(&glue->lock, flags);
+		dev_info(glue->dev,
+			"host connection detected from audio.\n");
+	} else {
+		spin_lock_irqsave(&glue->lock, flags);
+		if (glue->vbus_active == 0 || glue->dr_mode == USB_DR_MODE_PERIPHERAL) {
+			spin_unlock_irqrestore(&glue->lock, flags);
+			dev_info(glue->dev, "ignore host disconnect detected from audio.\n");
+			return 0;
+		}
+
+		glue->vbus_active = 0;
+		glue->wq_mode = USB_DR_MODE_HOST;
+		queue_work(system_unbound_wq, &glue->work);
+		spin_unlock_irqrestore(&glue->lock, flags);
+		dev_info(glue->dev,
+			"host disconnect detected from audio.\n");
 	}
 
 	return 0;
@@ -711,7 +782,7 @@ static void sprd_musb_work(struct work_struct *work)
 
 	if (IS_ENABLED(CONFIG_USB_MUSB_DUAL_ROLE) &&
 		(glue->wq_mode == USB_DR_MODE_HOST) &&
-		!musb->gadget_driver)
+		!musb->gadget_driver && glue->vbus_active)
 		musb_host_start(musb);
 
 	glue->dr_mode = glue->wq_mode;
@@ -985,7 +1056,15 @@ static int musb_sprd_probe(struct platform_device *pdev)
 	struct sprd_glue *glue;
 	u32 buf[2];
 	int ret;
-	const char *single_chipid;
+	const struct sprd_musb_data *data;
+
+	dev_info(&pdev->dev, "[%s]enter\n", __func__);
+
+	data = of_device_get_match_data(&pdev->dev);
+	if (!data) {
+		dev_err(&pdev->dev, "No matching driver data found\n");
+		return -EINVAL;
+	}
 
 	glue = devm_kzalloc(&pdev->dev, sizeof(*glue), GFP_KERNEL);
 	if (!glue)
@@ -1045,6 +1124,7 @@ static int musb_sprd_probe(struct platform_device *pdev)
 			glue->usb_pub_slp_poll_mask = buf[1];
 		}
 	}
+	glue->data = data;
 
 	wakeup_source_init(&glue->wake_lock, "musb-sprd");
 	wakeup_source_init(&glue->pd_wake_lock, "musb-sprd-pd");
@@ -1054,10 +1134,9 @@ static int musb_sprd_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, glue);
 
-	single_chipid = of_device_get_match_data(&pdev->dev);
-	if (single_chipid && sprd_kproperty_chipid(single_chipid)) {
+	if (data && data->single_chipid && sprd_kproperty_chipid(data->single_chipid)) {
 		pdata.config = &sprd_musb_hdrc_config_single;
-		dev_info(&pdev->dev, "chip id is %s\n", single_chipid);
+		dev_info(&pdev->dev, "chip id is %s\n", data->single_chipid);
 	} else {
 		pdata.config = &sprd_musb_hdrc_config;
 	}
@@ -1125,13 +1204,23 @@ static int musb_sprd_probe(struct platform_device *pdev)
 		}
 	}
 
+	glue->audio_nb.notifier_call = musb_sprd_audio_notifier;
+	ret = register_sprd_usbm_notifier(&glue->audio_nb, SPRD_USBM_EVENT_HOST_MUSB);
+	if (ret) {
+		dev_err(glue->dev, "failed to register usb event\n");
+		goto err_extcon_vbus;
+	}
+
 	ret = sysfs_create_groups(&glue->dev->kobj, musb_sprd_groups);
 	if (ret)
 		dev_warn(glue->dev, "failed to create musb attributes\n");
 
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);
-	musb_sprd_detect_cable(glue);
+	if (!(glue->data && glue->data->is_slave))
+		musb_sprd_detect_cable(glue);
+
+	dev_info(&pdev->dev, "[%s]done\n", __func__);
 
 	return 0;
 
@@ -1373,7 +1462,7 @@ static const struct dev_pm_ops musb_sprd_pm_ops = {
 static const struct of_device_id usb_ids[] = {
 	{ .compatible = "sprd,sharkl3-musb" },
 	{ .compatible = "sprd,sharkl5-musb" },
-	{ .compatible = "sprd,roc1-musb", .data = roc1_chipid_single },
+	{ .compatible = "sprd,roc1-musb", .data = &roc1_data },
 	{}
 };
 
