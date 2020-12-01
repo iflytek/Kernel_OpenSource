@@ -7,6 +7,7 @@ obj-y				+= modem/
 obj-y				+= domain/
 obj-$(CONFIG_SPRD_DEBUG)	+= debug/
 obj-$(CONFIG_SPRD_SYSDUMP)      += debug/sysdump/
+obj-$(CONFIG_SPRD_HANG_DEBUG)   += debug/hang_debug/
 obj-y				+= performance/
 obj-y				+= pub/
 obj-y				+= autotest/
