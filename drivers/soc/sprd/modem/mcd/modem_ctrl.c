@@ -143,6 +143,9 @@ static irqreturn_t cppanictriger_handler(int irq, void *dev_id)
 	if (!mcd_dev || !mcd_dev->init || !mcd_dev->init->enable_cp_event)
 		return IRQ_NONE;
 
+	trace_printk("timeout, stop ftrace\n");
+	tracing_off();
+
 	mcd_dev->init->modem_status = MDM_CP_CRASH;
 	atomic_notifier_call_chain(&modem_ctrl_chain, MDM_CP_CRASH, NULL);
 	send_event_msg(&mcd_dev->dev->kobj);
@@ -297,6 +300,9 @@ static void modem_ctrl_send_cmd_to_cp(int cmd)
 	} else if (cmd == MDM_CTRL_CRASH_MODEM) {
 		dev_info(mcd_dev->dev, "crash send to cp.\n");
 		gpiodesc = mcd_dev->init->gpio_crash;
+
+		trace_printk("timeout, stop ftrace\n");
+		tracing_off();
 	} else {
 		return;
 	}
