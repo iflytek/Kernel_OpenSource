@@ -451,6 +451,17 @@ static int sc2703_charger_hw_init(struct sc2703_charger_info *info)
 		return ret;
 	}
 
+	/* Configure press detect debounce duration of long-key-detection */
+	ret = regmap_update_bits(info->regmap, SC2703_DEBOUNCE_TRIM_3,
+				 SC2703_DEB_TIME_PRESS_MASK,
+				 SC2703_DEB_TIME_PRESS_30MS <<
+				 SC2703_DEB_TIME_PRESS_SHIFT);
+	if (ret) {
+		dev_err(info->dev,
+			 "Failed to configure debounce time:%d\n", ret);
+		return ret;
+	}
+
 	/* Enable charge buck */
 	ret = regmap_update_bits(info->regmap, SC2703_CHG_BUCK_SWITCH,
 				 SC2703_CHG_REG_MASK_ALL,
