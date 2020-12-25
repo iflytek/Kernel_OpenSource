@@ -270,6 +270,7 @@ struct cpudvfs_archdata {
 	u32 pmic_type_sum; /* the total number of different pmics*/
 	bool parse_done;
 	bool module_eb;
+	bool sync_idle_voltage;
 	u32 module_eb_reg;
 	u32 module_eb_bit;
 	bool i2c_used[DVFS_CLUSTER_MAX];
