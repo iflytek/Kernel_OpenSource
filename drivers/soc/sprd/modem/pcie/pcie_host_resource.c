@@ -349,16 +349,6 @@ static void sprd_pcie_resource_event_process(enum sprd_pcie_event event,
 	struct sprd_pcie_res *res = data;
 
 	if (event == SPRD_PCIE_EVENT_WAKEUP) {
-		/*
-		 * scan pcie may caused wakeup signal,
-		 * but It is not a expect siggnal.
-		 */
-		if (res->pcie_configured) {
-			pr_info("pcie res: unexpect wakeup, state=%d.",
-				res->state);
-			return;
-		}
-
 		/* ep wakeup rc, power up for wake up. */
 		sprd_pms_power_up(res->pms);
 		sprd_pms_request_wakelock_period(res->pms, 500);
