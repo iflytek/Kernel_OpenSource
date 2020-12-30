@@ -861,7 +861,7 @@ static bool is_full_charged(struct charger_manager *cm)
 	struct power_supply *fuel_gauge;
 	bool is_full = false;
 	int ret = 0;
-	int uV, uA;
+	int uV, uA = -1;
 
 	/* If there is no battery, it cannot be charged */
 	if (!is_batt_present(cm))
@@ -894,14 +894,14 @@ static bool is_full_charged(struct charger_manager *cm)
 			goto out;
 
 		if (desc->first_fullbatt_uA > 0 && uV >= desc->fullbatt_uV &&
-		    uA > desc->fullbatt_uA && uA <= desc->first_fullbatt_uA) {
+		    uA > desc->fullbatt_uA && uA <= desc->first_fullbatt_uA && uA >= 0) {
 			if (++desc->first_trigger_cnt > 1)
 				cm->desc->force_set_full = true;
 		} else {
 			desc->first_trigger_cnt = 0;
 		}
 
-		if (uV >= desc->fullbatt_uV && uA <= desc->fullbatt_uA && uA > 0) {
+		if (uV >= desc->fullbatt_uV && uA <= desc->fullbatt_uA && uA >= 0) {
 			if (++desc->trigger_cnt > 1) {
 				if (cm->desc->cap >= CM_CAP_FULL_PERCENT) {
 					if (desc->trigger_cnt == 2)
@@ -4232,7 +4232,7 @@ static void cm_batt_works(struct work_struct *work)
 		 * it will be mandatory to display 100%,
 		 * but the background is still charging.
 		 */
-		if (cm->desc->cap >= 995 &&
+		if (cm->desc->cap >= 986 &&
 		    cm->desc->trickle_time >= cm->desc->trickle_time_out &&
 		    cm->desc->trickle_time_out > 0 &&
 		    bat_uA > 0)
