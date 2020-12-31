@@ -161,6 +161,8 @@ struct sprd_adi_variant_data sharkl3_data = {
 	.wdt_clk = SC2721_CLK_EN,
 };
 
+static struct sprd_adi *sadi_debug;
+
 static int sprd_adi_check_paddr(struct sprd_adi *sadi, u32 paddr)
 {
 	if (paddr < sadi->slave_pbase || paddr >
@@ -500,6 +502,23 @@ static void sprd_adi_hw_init(struct sprd_adi *sadi)
 	}
 }
 
+int sprd_adi_write_for_poweroff(u32 reg, u32 val)
+{
+	u32 pmic_addr;
+	int ret;
+
+	/*
+	 * Get the physical register address need to write and convert
+	 * the physical address to virtual address. Since we need
+	 * virtual register address to write.
+	 */
+	pmic_addr = reg + sadi_debug->slave_pbase;
+
+	ret = sprd_adi_write(sadi_debug, pmic_addr, val);
+
+	return ret;
+}
+
 static int sprd_adi_probe(struct platform_device *pdev)
 {
 	struct device_node *np = pdev->dev.of_node;
@@ -586,6 +605,8 @@ static int sprd_adi_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "can not register restart handler\n");
 		goto put_ctlr;
 	}
+
+	sadi_debug = sadi;
 
 	return 0;
 
