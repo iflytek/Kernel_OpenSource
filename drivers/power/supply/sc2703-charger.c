@@ -50,6 +50,7 @@
 
 #define SC2703_FAST_CHARGER_DETECT_MS	1000
 #define SC2703_PD_HARD_RESET_MS		500
+#define SC2703_PD_RECONNECT_MS		3000
 #define SC2703_INPUT_CUR_MASK		GENMASK(7, 0)
 
 struct sc2703_charger_info {
@@ -981,14 +982,23 @@ static int sc2703_charger_usb_change(struct notifier_block *nb,
 	struct sc2703_charger_info *info =
 		container_of(nb, struct sc2703_charger_info, usb_notify);
 
+	dev_info(info->dev, "limit = %ld\n", limit);
 	if (!info->pd_hard_reset) {
 		info->limit = limit;
 
 		schedule_work(&info->work);
 	} else {
 		info->pd_hard_reset = false;
-		dev_info(info->dev, "USB PD hard reset, ignore vbus off\n");
-		cancel_delayed_work_sync(&info->pd_hard_reset_work);
+		if (info->usb_phy->chg_state == USB_CHARGER_PRESENT) {
+			dev_info(info->dev, "The adapter is not PD adapter.\n");
+			info->limit = limit;
+			schedule_work(&info->work);
+		} else {
+			dev_info(info->dev, "USB PD hard reset, ignore vbus off\n");
+			cancel_delayed_work_sync(&info->pd_hard_reset_work);
+			schedule_delayed_work(&info->pd_hard_reset_work,
+					      msecs_to_jiffies(SC2703_PD_RECONNECT_MS));
+		}
 	}
 	return NOTIFY_OK;
 }
@@ -1033,6 +1043,15 @@ static void sc2703_charger_pd_hard_reset_work(struct work_struct *work)
 	struct sc2703_charger_info *info = container_of(dwork,
 			struct sc2703_charger_info, pd_hard_reset_work);
 
+	if (!info->pd_hard_reset) {
+		if (info->usb_phy->chg_state == USB_CHARGER_PRESENT)
+			return;
+
+		dev_info(info->dev, "Not USB PD hard reset, charger out\n");
+
+		info->limit = 0;
+		schedule_work(&info->work);
+	}
 	info->pd_hard_reset = false;
 }
 
