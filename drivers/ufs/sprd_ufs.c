@@ -1384,14 +1384,6 @@ int ufs_lu_reconstruct(struct lu_specific_cfg_tbl *lu_cfg, struct lu_common_cfg_
 		return ret;
 	}
 
-	/*Enable boot from Boot LU A*/
-	val[3] = BOOT_LU_A_ENABLE;
-	ret = write_attribute(B_BOOT_LUNEN, val, 0);
-	if (UFS_SUCCESS != ret) {
-		errorf("Write Attribute bBootLunEn to enable boot from boot LU A fail!ret=%d\n",ret);
-		return ret;
-	}
-
 	ret = get_descriptor_data((void **)(&cfg_desc), CONFIGURATION_DESC, 0);
 	if (UFS_SUCCESS != ret) {
 		errorf("UFS get config desc fail!ret=%d\n", ret);
@@ -1729,6 +1721,7 @@ int ufs_update_native(void)
 	struct ufs_dev_desc_tbl *main_desc;
 	struct ufs_geo_desc_tbl *geo_desc;
 	struct ufs_unit_desc_tbl *unit_desc;
+	uint8_t val[4] = {0, 0, 0, 0};
 
 	ufs_info.prdt_entry_size = PRDT_BUFFER_SIZE;
 	ufs_info.max_prdt_cap =  TOTAL_PRDT_CAP;
@@ -1785,6 +1778,14 @@ int ufs_update_native(void)
 	ret = ufs_lu_reconstruct(factory_lu_tbl, &lu_common_tbl);
 	if (UFS_SUCCESS != ret)
 		return -1;
+
+	/*Enable boot from Boot LU A*/
+	val[3] = BOOT_LU_A_ENABLE;
+	ret = write_attribute(B_BOOT_LUNEN, val, 0);
+	if (UFS_SUCCESS != ret) {
+		errorf("Write Attribute bBootLunEn to enable boot from boot LU A fail!ret=%d\n",ret);
+		return ret;
+	}
 	return 0;
 }
 
