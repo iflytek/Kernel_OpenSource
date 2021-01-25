@@ -80,6 +80,11 @@ static void sprd_mpm_print_awake(struct sprd_mpm_data *mpm)
 
 	if (len)
 		pr_info("mpm: %s\n", mpm->awake_info);
+	else {
+		/* if pms list is empty, the wakelock_cnt must be 0. */
+		if (mpm->wakelock_cnt)
+			panic("pcie res: wakelock_cnt err!");
+	}
 
 }
 
@@ -528,14 +533,21 @@ static void sprd_pms_do_down(struct sprd_pms *pms, bool immediately)
 static void sprd_pms_stay_awake(struct sprd_pms *pms)
 {
 	struct sprd_mpm_data *mpm = (struct sprd_mpm_data *)pms->data;
+	unsigned long flags;
+	bool do_awake = false;
 
 	pr_debug("pms: %s stay awake.\n", pms->name);
 
+	spin_lock_irqsave(&pms->awake_lock, flags);
 	pms->awake_cnt++;
 	if (!pms->awake) {
 		pms->awake = true;
-		sprd_mpm_stay_awake(mpm);
+		do_awake = true;
 	}
+	spin_unlock_irqrestore(&pms->awake_lock, flags);
+
+	if (do_awake)
+		sprd_mpm_stay_awake(mpm);
 }
 
 /**
@@ -545,13 +557,20 @@ static void sprd_pms_stay_awake(struct sprd_pms *pms)
 static void sprd_pms_relax(struct sprd_pms *pms)
 {
 	struct sprd_mpm_data *mpm = (struct sprd_mpm_data *)pms->data;
+	unsigned long flags;
+	bool do_relax = false;
 
 	pr_debug("pms: %s relax awake.\n", pms->name);
 
+	spin_lock_irqsave(&pms->awake_lock, flags);
 	if (pms->awake) {
 		pms->awake = false;
-		sprd_mpm_relax(mpm);
+		do_relax = true;
 	}
+	spin_unlock_irqrestore(&pms->awake_lock, flags);
+
+	if (do_relax)
+		sprd_mpm_relax(mpm);
 }
 
 /**
@@ -569,7 +588,7 @@ static void sprd_pms_relax_wakelock_timer(unsigned long data)
 	spin_lock_irqsave(&pms->expires_lock, flags);
 	/*
 	 * if jiffies < pms->expires, mpm called has been canceled,
-	 * don't call sprd_pms_down.
+	 * don't call sprd_pms_relex.
 	 */
 	if (pms->expires && time_after_eq(jiffies, pms->expires)) {
 		pms->expires = 0;
@@ -709,8 +728,7 @@ int sprd_mpm_destroy(unsigned int dst)
 				 temp,
 				 &mpm->pms_list,
 				 entry) {
-		sprd_pms_cancel_timer(pms);
-		list_del(&pms->entry);
+		sprd_pms_destroy(pms);
 	}
 	spin_unlock_irqrestore(&mpm->mpm_lock, flags);
 
@@ -744,7 +762,9 @@ struct sprd_pms *sprd_pms_create(unsigned int dst,
 	pms->name = name;
 	pms->data = (void *)mpm;
 
+	spin_lock_init(&pms->active_lock);
 	spin_lock_init(&pms->expires_lock);
+	spin_lock_init(&pms->awake_lock);
 	setup_timer(&pms->wake_timer,
 		    sprd_pms_relax_wakelock_timer, (unsigned long)pms);
 
@@ -762,6 +782,7 @@ void sprd_pms_destroy(struct sprd_pms *pms)
 
 	if (pms) {
 		sprd_pms_cancel_timer(pms);
+		sprd_pms_relax(pms);
 		mpm = (struct sprd_mpm_data *)pms->data;
 		spin_lock_irqsave(&mpm->mpm_lock, flags);
 		list_del(&pms->entry);
