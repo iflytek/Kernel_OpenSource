@@ -11,7 +11,6 @@
  * GNU General Public License for more details.
  */
 
-#include <cabc/cabc_definition.h>
 #include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/of_address.h>
@@ -37,6 +36,12 @@
 				+ XFBC8888_PAYLOAD_SIZE(w, h))
 
 #define SLP_BRIGHTNESS_THRESHOLD 0x20
+#define CABC_MODE_UI			(1 << 2)
+#define CABC_MODE_GAME			(1 << 3)
+#define CABC_MODE_VIDEO			(1 << 4)
+#define CABC_MODE_IMAGE			(1 << 5)
+#define CABC_MODE_CAMERA		(1 << 6)
+#define CABC_MODE_FULL_FRAME		(1 << 7)
 
 struct layer_reg {
 	u32 addr[4];
@@ -179,6 +184,7 @@ struct enhance_module {
 	u32 slp_en: 1;
 	u32 gamma_en: 1;
 	u32 blp_en: 1;
+	u32 cabc_en: 1;
 };
 
 struct scale_cfg {
@@ -259,6 +265,16 @@ struct dpu_cfg1 {
 	u8 awqos_high;
 };
 
+struct cabc_para {
+	u32 cabc_hist[16];
+	u16 gain;
+	u16 bl_fix;
+	u16 cur_bl;
+	u8 video_mode;
+	bool is_VSP_working;
+
+};
+
 static struct dpu_cfg1 qos_cfg = {
 	.arqos_threshold = 0x4,
 	.arqos_low = 0x1,
@@ -290,11 +306,6 @@ static bool evt_stop;
 static int frame_no;
 static bool cabc_bl_set;
 static int cabc_disable = CABC_DISABLED;
-static int cabc_step0 = 2;
-static int cabc_step1 = 5;
-static int cabc_step2 = 30;
-static int cabc_scene_change_thr = 80;
-static int cabc_min_backlight = 102;
 static int cabc_bl_set_delay;
 static struct cabc_para cabc_para;
 static struct backlight_device *backlight;
@@ -309,13 +320,7 @@ static bool sprd_corner_support;
 static int sprd_corner_radius;
 module_param(wb_xfbc_en, int, 0644);
 module_param(max_vsync_count, int, 0644);
-module_param(cabc_disable, int, 0644);
-module_param(cabc_step0, int, 0644);
-module_param(cabc_step1, int, 0644);
-module_param(cabc_step2, int, 0644);
-module_param(cabc_scene_change_thr, int, 0644);
 module_param(cabc_bl_set_delay, int, 0644);
-module_param(cabc_min_backlight, int, 0644);
 
 static void dpu_sr_config(struct dpu_context *ctx);
 static void dpu_enhance_reload(struct dpu_context *ctx);
@@ -468,12 +473,6 @@ static u32 dpu_isr(struct dpu_context *ctx)
 		/* write back feature */
 		if ((vsync_count == max_vsync_count) && wb_en)
 			work_now(&ctx->wb_work);
-
-		/* cabc work */
-		if ((cabc_disable != CABC_DISABLED) && (vsync_count >= 9) &&
-		    (vsync_count % 2 == 0) && (vsync_count < 151)) {
-			schedule_work(&ctx->cabc_work);
-		}
 
 		/* cabc update backlight */
 		if (cabc_bl_set)
@@ -637,11 +636,10 @@ static void dpu_cabc_work_func(struct work_struct *data)
 
 static void dpu_cabc_bl_update_func(struct work_struct *data)
 {
-	static int cur_brightness, last_brightness;
-
-	msleep(cabc_bl_set_delay);
-	if (cabc_disable == CABC_WORKING) {
-		if (backlight) {
+	if (backlight) {
+		static int cur_brightness, last_brightness;
+		msleep(cabc_bl_set_delay);
+		if (cabc_disable == CABC_WORKING) {
 			if (last_brightness !=
 				backlight->props.brightness) {
 				cur_brightness =
@@ -650,19 +648,18 @@ static void dpu_cabc_bl_update_func(struct work_struct *data)
 			}
 
 			backlight->props.brightness =
-			  (int)cabc_para.bl_fix;
+			(int)cabc_para.bl_fix;
 			last_brightness = backlight->props.brightness;
 
 			backlight_update_status(backlight);
-		}
-	} else {
-		if (backlight &&
-		    last_brightness == backlight->props.brightness) {
-			backlight->props.brightness = cur_brightness;
-			backlight_update_status(backlight);
+		} else {
+			if (backlight &&
+				last_brightness == backlight->props.brightness) {
+				backlight->props.brightness = cur_brightness;
+				backlight_update_status(backlight);
+			}
 		}
 	}
-
 	cabc_bl_set = false;
 }
 
@@ -941,7 +938,6 @@ static int dpu_init(struct dpu_context *ctx)
 	size = (ctx->vm.vactive << 16) | ctx->vm.hactive;
 	reg->panel_size = size;
 	reg->blend_size = size;
-	init_cabc(ctx->vm.vactive, ctx->vm.hactive);
 
 	reg->dpu_cfg0 = 0;
 	reg->dpu_cfg1 =
@@ -1331,8 +1327,6 @@ static void dpu_flip(struct dpu_context *ctx,
 	 */
 	if (ctx->if_type == SPRD_DISPC_IF_EDPI)
 		dpu_wait_stop_done(ctx);
-	if (cabc_disable != CABC_DISABLED)
-		dpu_cabc_trigger(ctx);
 
 	/* reset the bgcolor to black */
 	reg->bg_color = 0;
@@ -1659,6 +1653,33 @@ static void dpu_enhance_set(struct dpu_context *ctx, u32 id, void *param)
 		reg->dpu_enhance_cfg |= BIT(1);
 		pr_info("enhance epf set\n");
 		break;
+	case ENHANCE_CFG_ID_CABC_MODE:
+		p = param;
+
+		if (*p & CABC_MODE_UI)
+			cabc_para.video_mode = 0;
+		else if (*p & CABC_MODE_FULL_FRAME)
+			cabc_para.video_mode = 1;
+		else if (*p & CABC_MODE_VIDEO)
+			cabc_para.video_mode = 2;
+		pr_info("enhance CABC mode: 0x%x\n", *p);
+		return;
+	case ENHANCE_CFG_ID_CABC_GAIN:
+		p = param;
+		cabc_para.gain = *p;
+		return;
+	case ENHANCE_CFG_ID_CABC_BL_FIX:
+		p = param;
+		cabc_para.bl_fix = *p;
+		return;
+	case ENHANCE_CFG_ID_CABC_RUN:
+		if (cabc_disable != CABC_DISABLED)
+			schedule_work(&ctx->cabc_work);
+		return;
+	case ENHANCE_CFG_ID_CABC_DISABLE:
+		p = param;
+		cabc_disable = *p;
+		return;
 	default:
 		break;
 	}
@@ -1686,6 +1707,7 @@ static void dpu_enhance_get(struct dpu_context *ctx, u32 id, void *param)
 	struct epf_cfg *ep;
 	struct slp_cfg *slp;
 	struct gamma_lut *gamma;
+	u16 *p16;
 	u32 *p32;
 	int i, val;
 
@@ -1782,6 +1804,29 @@ static void dpu_enhance_get(struct dpu_context *ctx, u32 id, void *param)
 		}
 		dpu_run(ctx);
 		pr_info("enhance gamma get\n");
+		break;
+	case ENHANCE_CFG_ID_CABC_HIST:
+		p32 = param;
+		for (i = 0; i < 16; i++) {
+			*p32++ = reg->cabc_hist[i];
+			udelay(1);
+		}
+		break;
+	case ENHANCE_CFG_ID_CABC_CUR_BL:
+		p16 = param;
+		*p16 = cabc_para.cur_bl;
+		break;
+	case ENHANCE_CFG_ID_VSYNC_COUNT:
+		p32 = param;
+		*p32 = vsync_count;
+		break;
+	case ENHANCE_CFG_ID_FRAME_NO:
+		p32 = param;
+		*p32 = frame_no;
+		break;
+	case ENHANCE_CFG_ID_CABC_DISABLE:
+		p32 = param;
+		*p32 = cabc_disable;
 		break;
 	default:
 		break;
@@ -1910,12 +1955,11 @@ static int dpu_cabc_trigger(struct dpu_context *ctx)
 {
 	struct dpu_reg *reg = (struct dpu_reg *)ctx->base;
 	struct cm_cfg cm;
-	int i;
 	struct device_node *backlight_node;
 	static unsigned long vsp_pmu_addr;
 
 	if (cabc_disable) {
-		if (cabc_disable == CABC_STOPPING) {
+		if ((cabc_disable == CABC_STOPPING) && backlight) {
 			memset(&cabc_para, 0, sizeof(cabc_para));
 			memcpy(&cm, &cm_copy, sizeof(struct cm_cfg));
 			reg->cm_coef01_00 = (cm.coef01 << 16) | cm.coef00;
@@ -1975,10 +2019,6 @@ static int dpu_cabc_trigger(struct dpu_context *ctx)
 
 		frame_no++;
 	} else {
-		for (i = 0; i < 16; i++) {
-			cabc_para.cabc_hist[i] = reg->cabc_hist[i];
-			udelay(1);
-		}
 
 		if (frame_no == 1)
 			 cabc_para.cur_bl = backlight->props.brightness;
@@ -1987,10 +2027,6 @@ static int dpu_cabc_trigger(struct dpu_context *ctx)
 			cabc_para.is_VSP_working = false;
 		else
 			cabc_para.is_VSP_working = true;
-
-		step_set(cabc_step0, cabc_step1, cabc_step2,
-			cabc_scene_change_thr, cabc_min_backlight);
-		cabc_trigger(&cabc_para, frame_no);
 
 		memcpy(&cm, &cm_copy, sizeof(struct cm_cfg));
 		if (cm.coef00 == 0 && cm.coef11 == 0 &&
@@ -2007,8 +2043,8 @@ static int dpu_cabc_trigger(struct dpu_context *ctx)
 		reg->cm_coef13_12 = (cm.coef13 << 16) | cm.coef12;
 		reg->cm_coef21_20 = (cm.coef21 << 16) | cm.coef20;
 		reg->cm_coef23_22 = (cm.coef23 << 16) | cm.coef22;
-
-		cabc_bl_set = true;
+		if (backlight)
+			cabc_bl_set = true;
 
 		if (frame_no == 1)
 			frame_no++;

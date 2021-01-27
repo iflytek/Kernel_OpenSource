@@ -11,10 +11,23 @@
  *GNU General Public License for more details.
  */
 
-#include "cabc_definition.h"
-#include"cabc_global.h"
+#ifndef _SPRD_BL_H_
+#define _SPRD_BL_H_
 
-void compensation_gain(u8 bl, u16 *gain)
-{
-	*gain = g_backlight_compensation_table[bl];
-}
+struct sprd_backlight {
+	/* pwm backlight parameters */
+	struct pwm_device *pwm;
+	u32 max_level;
+	u32 min_level;
+	u32 dft_level;
+	u32 scale;
+
+	/* cabc backlight parameters */
+	bool cabc_en;
+	u32 cabc_level;
+	u32 cabc_refer_level;
+};
+
+int sprd_cabc_backlight_update(struct backlight_device *bd);
+
+#endif
