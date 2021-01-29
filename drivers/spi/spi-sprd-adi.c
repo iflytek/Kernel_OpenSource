@@ -504,17 +504,49 @@ static void sprd_adi_hw_init(struct sprd_adi *sadi)
 
 int sprd_adi_write_for_poweroff(u32 reg, u32 val)
 {
-	u32 pmic_addr;
+	u32 timeout = ADI_FIFO_DRAIN_TIMEOUT;
+	unsigned long vreg;
+	//u32 pmic_addr;
 	int ret;
+	u32 tval;
 
 	/*
 	 * Get the physical register address need to write and convert
 	 * the physical address to virtual address. Since we need
 	 * virtual register address to write.
 	 */
-	pmic_addr = reg + sadi_debug->slave_pbase;
+	vreg = reg + sadi_debug->slave_vbase;
 
-	ret = sprd_adi_write(sadi_debug, pmic_addr, val);
+	/* set adi clock 101K, clcok source 26M, 26M / 0xff = 101k. */
+	tval = readl_relaxed(sadi_debug->base + REG_ADI_GSSI_CFG1);
+	tval = (tval & 0xfffffc03) | (0xff << 2);
+	writel_relaxed(tval, sadi_debug->base + REG_ADI_GSSI_CFG1);
+
+	//ret = sprd_adi_write(sadi_debug, pmic_addr, val);
+	ret = sprd_adi_drain_fifo(sadi_debug);
+	if (ret < 0)
+		goto out;
+
+	/*
+	 * we should wait for write fifo is empty before writing data to PMIC
+	 * registers.
+	 */
+	do {
+		if (!sprd_adi_fifo_is_full(sadi_debug)) {
+			/* write pd reg until poweroff successful. */
+			while (1) {
+				writel_relaxed(val, (void __iomem *)vreg);
+			}
+		}
+		cpu_relax();
+	} while (--timeout);
+
+	if (timeout == 0) {
+		dev_err(sadi_debug->dev, "write fifo is full\n");
+		ret = -EBUSY;
+	}
+
+out:
 
 	return ret;
 }
