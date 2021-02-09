@@ -14239,13 +14239,24 @@ CONFIG_SPRD_VSP
 	[function] The VSP is a video CODEC accelerator.
 CONFIG_SPRD_WATCHDOG
 	[arch] all
-	[plat] orca,roc1,sharkl5,sharkl5_32
+	[plat] orca,sharkl5,sharkl5_32
 	[missing plat] sharkl3
 	[field] menu,code
 	[subsys] core
 	[must] user
 	[missing plat description] none
 	[function] Spreadtrum watchdog driver.
+CONFIG_SPRD_WATCHDOG_FIQ
+	[arch] all
+	[plat] roc1
+	[missing plat] pike2,sharkl3,sharkl3_32,sharkl5,sharkl5Pro,sharkl5_32,sharkle32
+	[field] make,code,menu
+	[subsys] core
+	[must] user
+	[missing plat description] missing
+	pike2,sharkl3,sharkl3_32,sharkl5,sharkl5Pro,sharkl5_32,sharkle32 because the hardware is
+	defferent
+	[function] support watchdog fig mode
 CONFIG_SPRD_WATCHDOG_SYS
 	[arch] all
 	[plat] all
@@ -16162,7 +16173,7 @@ CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED
 	[function]
 CONFIG_WATCHDOG_PRETIMEOUT_DEFAULT_GOV_PANIC
 	[arch] all
-	[plat] orca,roc1,sharkl5,sharkl5_32
+	[plat] orca,sharkl5,sharkl5_32
 	[missing plat] sharkl3
 	[field] menu,code
 	[subsys] core
@@ -16171,7 +16182,7 @@ CONFIG_WATCHDOG_PRETIMEOUT_DEFAULT_GOV_PANIC
 	[function] watchdog pretimeout default gov panic
 CONFIG_WATCHDOG_PRETIMEOUT_GOV
 	[arch] all
-	[plat] orca,roc1,sharkl5,sharkl5_32
+	[plat] orca,sharkl5,sharkl5_32
 	[missing plat] sharkl3
 	[field] menu,code
 	[subsys] core
@@ -16180,7 +16191,7 @@ CONFIG_WATCHDOG_PRETIMEOUT_GOV
 	[function] watchdog pretimeout gov
 CONFIG_WATCHDOG_PRETIMEOUT_GOV_PANIC
 	[arch] all
-	[plat] orca,roc1,sharkl5,sharkl5_32
+	[plat] orca,sharkl5,sharkl5_32
 	[missing plat] sharkl3
 	[field] menu,code
 	[subsys] core
