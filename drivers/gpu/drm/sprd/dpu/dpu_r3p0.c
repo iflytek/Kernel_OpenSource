@@ -16,6 +16,7 @@
 #include <linux/of_address.h>
 #include <linux/wait.h>
 #include <linux/workqueue.h>
+#include "sprd_bl.h"
 #include "sprd_dpu.h"
 #include "sprd_dvfs_dpu.h"
 #include "sprd_corner.h"
@@ -637,28 +638,18 @@ static void dpu_cabc_work_func(struct work_struct *data)
 static void dpu_cabc_bl_update_func(struct work_struct *data)
 {
 	if (backlight) {
-		static int cur_brightness, last_brightness;
+		struct sprd_backlight *bl = bl_get_data(backlight);
 		msleep(cabc_bl_set_delay);
 		if (cabc_disable == CABC_WORKING) {
-			if (last_brightness !=
-				backlight->props.brightness) {
-				cur_brightness =
-					backlight->props.brightness;
-				cabc_para.cur_bl = (u16)cur_brightness;
-			}
+			sprd_backlight_normalize_map(backlight, &cabc_para.cur_bl);
 
-			backlight->props.brightness =
-			(int)cabc_para.bl_fix;
-			last_brightness = backlight->props.brightness;
-
+			bl->cabc_en = true;
+			bl->cabc_level = cabc_para.bl_fix *
+					cabc_para.cur_bl / 1020;
+			bl->cabc_refer_level = cabc_para.cur_bl;
+			sprd_cabc_backlight_update(backlight);
+		} else
 			backlight_update_status(backlight);
-		} else {
-			if (backlight &&
-				last_brightness == backlight->props.brightness) {
-				backlight->props.brightness = cur_brightness;
-				backlight_update_status(backlight);
-			}
-		}
 	}
 	cabc_bl_set = false;
 }
