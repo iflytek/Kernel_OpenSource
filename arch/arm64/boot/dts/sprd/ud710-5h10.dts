@@ -226,8 +226,8 @@
 };
 
 &reserved_memory {
-	tos_reserved: tos-mem@94020000 {
-		reg = <0x0 0x94020000 0x0 0x003e0000>;
+	tos_reserved: tos-mem@94040000 {
+		reg = <0x0 0x94040000 0x0 0x003c0000>;
 	};
 };
 
