@@ -1555,7 +1555,7 @@ CONFIG_BOOTPARAM_HUNG_TASK_PANIC_VALUE
 	[function] Trigger kernel panic when detect hung task.
 CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC
 	[arch] all
-	[plat] roc1,sharkl3,sharkl5,sharkl5_32
+	[plat] sharkl3,sharkl5,sharkl5_32
 	[missing plat] orca
 	[field]
 	[subsys]
@@ -1564,7 +1564,7 @@ CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC
 	[function]
 CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC_VALUE
 	[arch] all
-	[plat] roc1,sharkl3,sharkl5,sharkl5_32
+	[plat] sharkl3,sharkl5,sharkl5_32
 	[missing plat] orca
 	[field] code
 	[subsys] core
@@ -5155,7 +5155,7 @@ CONFIG_HARDIRQS_SW_RESEND
 	[function] Support hardware irqs resend by software.
 CONFIG_HARDLOCKUP_DETECTOR_OTHER_CPU
 	[arch] all
-	[plat] roc1,sharkl5,sharkl5_32
+	[plat] sharkl5,sharkl5_32
 	[missing plat] orca,sharkl3
 	[field]
 	[subsys] watchdog
@@ -8132,7 +8132,7 @@ CONFIG_LOCKDEP_SUPPORT
 	[function] Enable kernel support lockup.
 CONFIG_LOCKUP_DETECTOR
 	[arch] all
-	[plat] roc1,sharkl3,sharkl5,sharkl5_32
+	[plat] sharkl3,sharkl5,sharkl5_32
 	[missing plat] orca
 	[field] code
 	[subsys] core
@@ -13089,7 +13089,7 @@ CONFIG_SOCK_CGROUP_DATA
 	[function]
 CONFIG_SOFTLOCKUP_DETECTOR
 	[arch] all
-	[plat] roc1,sharkl3,sharkl5,sharkl5_32
+	[plat] sharkl3,sharkl5,sharkl5_32
 	[missing plat] orca
 	[field]
 	[subsys]
@@ -13561,6 +13561,24 @@ CONFIG_SPRD_EXT_MODEM
 	[arch] arm64
 	[plat] roc1
 	[missing plat] orca,sharkl3,sharkl5
+	[field]
+	[subsys]
+	[must]
+	[missing plat description]
+	[function]
+CONFIG_SPRD_HANG_DEBUG
+	[arch] arm64
+	[plat] roc1
+	[missing plat]
+	[field]
+	[subsys]
+	[must]
+	[missing plat description]
+	[function]
+CONFIG_SPRD_HANG_DEBUG_UART
+	[arch] arm64
+	[plat] roc1
+	[missing plat]
 	[field]
 	[subsys]
 	[must]
@@ -14196,6 +14214,15 @@ CONFIG_SPRD_USB3_PHY
 	[arch] arm64
 	[plat] roc1
 	[missing plat] orca,sharkl3,sharkl5
+	[field]
+	[subsys]
+	[must]
+	[missing plat description]
+	[function]
+CONFIG_SPRD_USBM
+	[arch] arm64
+	[plat] roc1
+	[missing plat]
 	[field]
 	[subsys]
 	[must]
