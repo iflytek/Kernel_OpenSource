@@ -134,7 +134,7 @@ static irqreturn_t cpcrashtriger_handler(int irq, void *dev_id)
 	atomic_notifier_call_chain(&modem_ctrl_chain,
 				   MDM_CP_CRASH, NULL);
 
-	panic("cpcrash: ap notify.");
+	panic("ap notify.");
 	return IRQ_HANDLED;
 }
 
