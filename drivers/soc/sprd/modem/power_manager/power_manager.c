@@ -83,7 +83,7 @@ static void sprd_mpm_print_awake(struct sprd_mpm_data *mpm)
 	else {
 		/* if pms list is empty, the wakelock_cnt must be 0. */
 		if (mpm->wakelock_cnt)
-			panic("pcie res: wakelock_cnt err!");
+			pr_info("pcie res: wakelock_cnt err!");
 	}
 
 }
