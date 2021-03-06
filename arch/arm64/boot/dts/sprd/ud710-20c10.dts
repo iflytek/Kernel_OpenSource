@@ -710,13 +710,13 @@
 &hsphy {
 	vdd-supply = <&vddusb33>;
 	extcon = <&pmic_typec>;
-	status = "disabled";
+	status = "okay";
 };
 
 &usb {
 	extcon = <&pmic_typec>;
 	vbus-supply = <&vddvbus>;
-	status = "disabled";
+	status = "okay";
 };
 
 &ssphy {
