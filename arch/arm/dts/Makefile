@@ -194,6 +194,7 @@ dtb-$(CONFIG_VENDOR_SPRD) += sp9850s-1h10-native.dtb \
 	ud710_2c11.dtb	\
 	ud710_2c20.dtb	\
 	ud710_2h10u.dtb	\
+	ud710_9h10u.dtb	\
 	ud710_2c10.dtb	\
 	ud710_3h10.dtb	\
 	ud710_5h10.dtb \

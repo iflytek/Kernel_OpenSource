@@ -358,6 +358,12 @@ config TARGET_UD710_2H10U
         help
           This is the Spreadtrum roc1 Board
 
+config TARGET_UD710_9H10U
+        bool "Spreadtrum roc1"
+        select ARM64
+        help
+          This is the Spreadtrum roc1 Board
+
 config TARGET_UD710_2C10
         bool "Spreadtrum roc1"
         select ARM64
@@ -631,6 +637,7 @@ source "board/spreadtrum/ud710_2h10/Kconfig"
 source "board/spreadtrum/ud710_2c11/Kconfig"
 source "board/spreadtrum/ud710_2c20/Kconfig"
 source "board/spreadtrum/ud710_2h10u/Kconfig"
+source "board/spreadtrum/ud710_9h10u/Kconfig"
 source "board/spreadtrum/ud710_2c10/Kconfig"
 source "board/spreadtrum/ud710_20c10/Kconfig"
 source "board/spreadtrum/ud710_20c11/Kconfig"
