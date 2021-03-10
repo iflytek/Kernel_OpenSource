@@ -163,12 +163,12 @@ static int sprd_hsphy_init(struct usb_phy *x)
 	struct sprd_hsphy *phy = container_of(x, struct sprd_hsphy, phy);
 	int ret = 0, reg, msk;
 
-	dev_info(x->dev, "[%s]enter\n", __func__);
-
 	if (atomic_read(&phy->inited)) {
 		dev_dbg(x->dev, "%s is already inited!\n", __func__);
 		return 0;
 	}
+
+	dev_info(x->dev, "[%s]enter\n", __func__);
 
 	/* Turn On VDD */
 	if (phy->vdd) {
@@ -266,16 +266,15 @@ static void sprd_hsphy_shutdown(struct usb_phy *x)
 	struct sprd_hsphy *phy = container_of(x, struct sprd_hsphy, phy);
 	u32 reg, msk;
 
-	dev_info(x->dev, "[%s]enter sprd_usbm_event_is_active(%d), sprd_usbm_ssphy_get_onoff(%d)\n",
-				__func__, sprd_usbm_event_is_active(), sprd_usbm_ssphy_get_onoff());
-
 	if (!atomic_read(&phy->inited)) {
 		dev_dbg(x->dev, "%s is already shut down\n", __func__);
 		return;
 	}
 
-	sprd_usbm_hsphy_set_onoff(0);
+	dev_info(x->dev, "[%s]enter usbm_event_is_active(%d), usbm_ssphy_get_onoff(%d)\n",
+				__func__, sprd_usbm_event_is_active(), sprd_usbm_ssphy_get_onoff());
 
+	sprd_usbm_hsphy_set_onoff(0);
 	if (!sprd_usbm_ssphy_get_onoff()) {
 		/* usb vbus */
 		msk = MASK_AON_APB_OTG_VBUS_VALID_PHYREG;
@@ -300,10 +299,11 @@ static void sprd_hsphy_shutdown(struct usb_phy *x)
 		/* usb cgm ref */
 		reg = msk = MASK_AON_APB_CGM_OTG_REF_EN | MASK_AON_APB_CGM_DPHY_REF_EN;
 		regmap_update_bits(phy->hsphy_glb, REG_AON_APB_CGM_REG1, msk, 0);
-
-		if (phy->vdd)
-			regulator_disable(phy->vdd);
 	}
+
+	if (phy->vdd)
+		regulator_disable(phy->vdd);
+
 	atomic_set(&phy->inited, 0);
 	atomic_set(&phy->reset, 0);
 }

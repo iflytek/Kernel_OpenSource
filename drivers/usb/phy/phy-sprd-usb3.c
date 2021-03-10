@@ -212,12 +212,12 @@ static int sprd_ssphy_init(struct usb_phy *x)
 	u32	reg, msk, value;
 	int	ret;
 
-	dev_info(x->dev, "[%s]enter\n", __func__);
-
 	if (atomic_read(&phy->inited)) {
 		dev_info(x->dev, "%s is already inited!\n", __func__);
 		return 0;
 	}
+
+	dev_info(x->dev, "[%s]enter\n", __func__);
 
 	/*
 	 * Due to chip design, some chips may turn on vddusb by default,
@@ -349,12 +349,14 @@ static void sprd_ssphy_shutdown(struct usb_phy *x)
 	struct sprd_ssphy *phy = container_of(x, struct sprd_ssphy, phy);
 	u32 msk, reg;
 
-	dev_info(x->dev, "[%s]enter\n", __func__);
-
 	if (!atomic_read(&phy->inited)) {
 		dev_dbg(x->dev, "%s is already shut down\n", __func__);
 		return;
 	}
+
+	dev_info(x->dev, "[%s]enter usbm_event_is_active(%d), usbm_hsphy_get_onoff(%d)\n",
+				__func__, sprd_usbm_event_is_active(), sprd_usbm_hsphy_get_onoff());
+
 	sprd_usbm_ssphy_set_onoff(0);
 	if (!sprd_usbm_hsphy_get_onoff()) {
 		/* vbus invalid */
@@ -382,13 +384,22 @@ static void sprd_ssphy_shutdown(struct usb_phy *x)
 		regmap_update_bits(phy->pmu_apb, REG_PMU_APB_ANALOG_PHY_PD_CFG,
 				msk, reg);
 
-		/*
-		* Due to chip design, some chips may turn on vddusb by default,
-		* We MUST avoid turning it off twice.
-		*/
-		if (phy->vdd)
-			regulator_disable(phy->vdd);
+		/* disable otg utmi and analog */
+		reg = msk = MASK_AON_APB_OTG_UTMI_EB;
+		regmap_update_bits(phy->aon_apb, REG_AON_APB_APB_EB1, msk, 0);
+
+		/* disable usb cgm ref */
+		reg = msk = MASK_AON_APB_CGM_OTG_REF_EN | MASK_AON_APB_CGM_DPHY_REF_EN;
+		regmap_update_bits(phy->aon_apb, REG_AON_APB_CGM_REG1, msk, 0);
 	}
+
+	/*
+	* Due to chip design, some chips may turn on vddusb by default,
+	* We MUST avoid turning it off twice.
+	*/
+	if (phy->vdd)
+		regulator_disable(phy->vdd);
+
 	atomic_set(&phy->inited, 0);
 	atomic_set(&phy->reset, 0);
 }
