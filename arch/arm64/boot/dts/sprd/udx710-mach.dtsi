@@ -43,6 +43,10 @@
 			reg = <0x0 0x88000000 0x0 0x15000000>;
 		};
 
+		cp_dump_reserved: cp-dump@9d000000 {
+			reg = <0x0 0x9d000000 0x0 0x01000000>;
+		};
+
 		uboot_reserved: sysdump-uboot@9f000000 {
 			compatible = "detour-mem";
 			reg = <0x0 0x9f000000 0x0 0x00fc0000>;
