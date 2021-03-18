@@ -972,6 +972,8 @@ static void musb_ep_program(struct musb *musb, u8 epnum,
 
 		/* protocol/endpoint/interval/NAKlimit */
 		if (epnum) {
+			int	interval;
+
 			musb_writeb(epio, MUSB_TXTYPE, qh->type_reg);
 			if (musb->double_buffer_not_ok) {
 				musb_writew(epio, MUSB_TXMAXP,
@@ -986,7 +988,10 @@ static void musb_ep_program(struct musb *musb, u8 epnum,
 						qh->maxpacket |
 						((qh->hb_mult - 1) << 11));
 			}
-			musb_writeb(epio, MUSB_TXINTERVAL, qh->intv_reg);
+			interval = musb_readb(epio, MUSB_TXINTERVAL);
+			if (interval != qh->intv_reg)
+				musb_writeb(epio, MUSB_TXINTERVAL,
+						qh->intv_reg);
 		} else {
 			musb_writeb(epio, MUSB_NAKLIMIT0, qh->intv_reg);
 			if (musb->is_multipoint)
@@ -1643,10 +1648,7 @@ done:
 	 * We need to map sg if the transfer_buffer is
 	 * NULL.
 	 */
-	if (!urb->transfer_buffer)
-		qh->use_sg = true;
-
-	if (qh->use_sg) {
+	if (!urb->transfer_buffer) {
 		/* sg_miter_start is already done in musb_ep_program */
 		if (!sg_miter_next(&qh->sg_miter)) {
 			dev_err(musb->controller, "error: sg list empty\n");
@@ -1654,9 +1656,8 @@ done:
 			status = -EINVAL;
 			goto done;
 		}
-		urb->transfer_buffer = qh->sg_miter.addr;
 		length = min_t(u32, length, qh->sg_miter.length);
-		musb_write_fifo(hw_ep, length, urb->transfer_buffer);
+		musb_write_fifo(hw_ep, length, qh->sg_miter.addr);
 		qh->sg_miter.consumed = length;
 		sg_miter_stop(&qh->sg_miter);
 	} else {
@@ -1664,11 +1665,6 @@ done:
 	}
 
 	qh->segsize = length;
-
-	if (qh->use_sg) {
-		if (offset + length >= urb->transfer_buffer_length)
-			qh->use_sg = false;
-	}
 
 	musb_ep_select(mbase, epnum);
 	musb_writew(epio, MUSB_TXCSR,
@@ -2187,8 +2183,10 @@ finish:
 	urb->actual_length += xfer_len;
 	qh->offset += xfer_len;
 	if (done) {
-		if (qh->use_sg)
+		if (qh->use_sg) {
 			qh->use_sg = false;
+			urb->transfer_buffer = NULL;
+		}
 
 		if (urb->status == -EINPROGRESS)
 			urb->status = status;
@@ -2215,6 +2213,8 @@ static int musb_schedule(
 	u8			txtype;
 	struct urb		*urb = next_urb(qh);
 	u8			epno = usb_pipeendpoint(urb->pipe);
+	u8			last_addr;
+	struct usb_host_endpoint	*hep = qh->hep;
 
 	/* use fixed hardware for control and bulk */
 	if (qh->type == USB_ENDPOINT_XFER_CONTROL) {
@@ -2246,12 +2246,28 @@ static int musb_schedule(
 		if (hw_ep == musb->bulk_ep)
 			continue;
 
-		if (qh->type == USB_ENDPOINT_XFER_INT
-			&& epnum < 10)
-			continue;
-
 		if (epnum < 2 + epno)
 			continue;
+
+		if (musb_dma_sprd(musb) && (musb->is_multipoint)) {
+			if (is_in)
+				last_addr = musb_readb(musb->mregs,
+						       musb->io.busctl_offset
+						       (epnum,
+							MUSB_RXFUNCADDR));
+			else
+				last_addr = musb_readb(musb->mregs,
+						       musb->io.busctl_offset
+						       (epnum,
+							MUSB_TXFUNCADDR));
+			if (last_addr != 0) {
+				if (last_addr != qh->addr_reg)
+					continue;
+
+				best_end = epnum;
+				break;
+			}
+		}
 
 		if (is_in)
 			diff = hw_ep->max_packet_sz_rx;
@@ -2319,6 +2335,8 @@ static int musb_schedule(
 	idle = 1;
 	qh->mux = 0;
 	hw_ep = musb->endpoints + best_end;
+	if (musb_dma_sprd(musb) && (musb->is_multipoint))
+		hw_ep->hep[!is_in] = hep;
 	musb_dbg(musb, "qh %p periodic slot %d", qh, best_end);
 success:
 	if (head) {
@@ -2326,6 +2344,9 @@ success:
 		list_add_tail(&qh->ring, head);
 		qh->mux = 1;
 	}
+	if (qh->type == USB_ENDPOINT_XFER_CONTROL)
+		mdelay(2);
+
 	qh->hw_ep = hw_ep;
 	qh->hep->hcpriv = qh;
 	if (idle)
@@ -2481,8 +2502,9 @@ static void musb_offload_config(struct usb_hcd *hcd, int ep_num, int mono,
 	spin_unlock_irqrestore(&musb->lock, flags);
 }
 
-static void musb_offload_enqueue(struct musb *musb, struct urb *urb)
+static void musb_offload_enqueue(struct usb_hcd *hcd, struct urb *urb)
 {
+	struct musb			*musb = hcd_to_musb(hcd);
 	struct usb_host_endpoint	*hep = urb->ep;
 	struct usb_endpoint_descriptor	*epd = &hep->desc;
 	u8 ep_num = usb_endpoint_num(epd);
@@ -2493,6 +2515,8 @@ static void musb_offload_enqueue(struct musb *musb, struct urb *urb)
 	u16	val;
 	unsigned	int type_reg, interval;
 	int dir;
+
+	memset(&qh, 0, sizeof(struct musb_qh));
 
 	qh.maxpacket = usb_endpoint_maxp(epd);
 	qh.type = usb_endpoint_type(epd);
@@ -2543,7 +2567,38 @@ static void musb_offload_enqueue(struct musb *musb, struct urb *urb)
 		qh.epnum, dir, qh.maxpacket, qh.type, qh.addr_reg,
 		qh.type_reg, qh.intv_reg);
 
-	musb_writeb(musb->mregs, MUSB_FADDR, qh.addr_reg);
+	/* precompute addressing for external hub/tt ports */
+	if (musb->is_multipoint) {
+		struct usb_device	*parent = urb->dev->parent;
+
+		if (parent != hcd->self.root_hub) {
+			qh.h_addr_reg = (u8) parent->devnum;
+
+			/* set up tt info if needed */
+			if (urb->dev->tt) {
+				qh.h_port_reg = (u8) urb->dev->ttport;
+				if (urb->dev->tt->hub)
+					qh.h_addr_reg =
+						(u8) urb->dev->tt->hub->devnum;
+				if (urb->dev->tt->multi)
+					qh.h_addr_reg |= 0x80;
+			}
+		}
+
+		/* target addr and (for multipoint) hub addr/port */
+		if (dir) {
+			musb_write_txfunaddr(musb, qh.epnum, qh.addr_reg);
+			musb_write_txhubaddr(musb, qh.epnum, qh.h_addr_reg);
+			musb_write_txhubport(musb, qh.epnum, qh.h_port_reg);
+		} else {
+			musb_write_rxfunaddr(musb, qh.epnum, qh.addr_reg);
+			musb_write_rxhubaddr(musb, qh.epnum, qh.h_addr_reg);
+			musb_write_rxhubport(musb, qh.epnum, qh.h_port_reg);
+		}
+	} else {
+		musb_writeb(musb->mregs, MUSB_FADDR, qh.addr_reg);
+	}
+
 	musb_writeb(epio, MUSB_TXINTERVAL, qh.intv_reg);
 	if (dir) {
 		/* out */
@@ -2586,7 +2641,7 @@ static void musb_offload_config(struct usb_hcd *hcd, int ep_num, int mono,
 		int is_pcm_24, int width, int rate, int offload_used)
 {}
 
-static void musb_offload_enqueue(struct musb *musb, struct urb *urb)
+static void musb_offload_enqueue(struct usb_hcd *hcd, struct urb *urb)
 {}
 
 static void musb_set_offload_mode(struct usb_hcd *hcd, bool is_offload)
@@ -2626,7 +2681,7 @@ static int musb_urb_enqueue(
 	if (musb->is_offload &&
 		musb_offload_detect(musb, epd)) {
 		dev_dbg(musb->controller, "Don't need to transfer urb\n");
-		musb_offload_enqueue(musb, urb);
+		musb_offload_enqueue(hcd, urb);
 		return 0;
 	}
 	/* DMA mapping was already done, if needed, and this urb is on
@@ -2906,24 +2961,65 @@ static int musb_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
 
 		qh->is_ready = 0;
 		musb_giveback(musb, urb, 0);
-		if (musb_ep_get_qh(qh->hw_ep, is_in)) {
-			qh->is_ready = ready;
+		qh->is_ready = ready;
 
-			/* If nothing else (usually musb_giveback) is using it
-			 * and its URB list has emptied, recycle this qh.
-			 */
-			if (list_empty(&qh->hep->urb_list)) {
-				musb_ep_set_qh(ep, is_in, NULL);
-				qh->hep->hcpriv = NULL;
-				list_del(&qh->ring);
-				kfree(qh);
-			}
+		/* If nothing else (usually musb_giveback) is using it
+		 * and its URB list has emptied, recycle this qh.
+		 */
+		if (list_empty(&qh->hep->urb_list)) {
+			musb_ep_set_qh(ep, is_in, NULL);
+			qh->hep->hcpriv = NULL;
+			list_del(&qh->ring);
+			kfree(qh);
 		}
 	} else
 		ret = musb_cleanup_urb(urb, qh);
 done:
 	spin_unlock_irqrestore(&musb->lock, flags);
 	return ret;
+}
+
+static void musb_clear_epinfo_sprd(struct usb_hcd *hcd,
+				   struct usb_host_endpoint *hep)
+{
+	u8			is_in = hep->desc.bEndpointAddress & USB_DIR_IN;
+	struct musb		*musb = hcd_to_musb(hcd);
+	struct musb_hw_ep	*hw_ep = NULL;
+	u16			csr;
+	u8			epnum;
+	struct usb_host_endpoint	*hep_use;
+
+	epnum = hep->desc.bEndpointAddress & USB_ENDPOINT_NUMBER_MASK;
+	if (!epnum)
+		return;
+
+	for (epnum = 1, hw_ep = musb->endpoints + 1;
+	     epnum < musb->nr_endpoints;
+	     epnum++, hw_ep++) {
+		hep_use = hw_ep->hep[!is_in];
+		if (hep_use != hep)
+			continue;
+
+		hw_ep->hep[!is_in] = NULL;
+		break;
+	}
+
+	if (epnum > USB_ENDPOINT_NUMBER_MASK)
+		return;
+
+	if (is_in) {
+		musb_write_rxfunaddr(musb, epnum, 0x0);
+		csr = musb_readw(hw_ep->regs, MUSB_RXCSR);
+		csr |= MUSB_RXCSR_CLRDATATOG;
+		musb_writew(hw_ep->regs, MUSB_RXCSR, csr);
+		musb_writew(hw_ep->regs, MUSB_RXCSR, 0x0);
+	} else {
+		musb_write_txfunaddr(musb, epnum, 0x0);
+		csr = musb_readw(hw_ep->regs, MUSB_TXCSR);
+		csr |= MUSB_TXCSR_CLRDATATOG;
+		musb_writew(hw_ep->regs, MUSB_TXCSR, csr);
+		musb_writew(hw_ep->regs, MUSB_TXCSR, 0x0);
+	}
 }
 
 /* disable an endpoint */
@@ -2937,6 +3033,9 @@ musb_h_disable(struct usb_hcd *hcd, struct usb_host_endpoint *hep)
 	struct urb		*urb;
 
 	spin_lock_irqsave(&musb->lock, flags);
+
+	if (musb_dma_sprd(musb) && (musb->is_multipoint))
+		musb_clear_epinfo_sprd(hcd, hep);
 
 	qh = hep->hcpriv;
 	if (qh == NULL)
