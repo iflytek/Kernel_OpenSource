@@ -75,7 +75,7 @@
 #define	MODEM_READ_MODEM_MEM 0xfe
 #define RUN_STATE_INVALID 0xff
 
-#define SRPD_DMA_MAX_SIZE	(0x800000)
+#define SRPD_DMA_MAX_SIZE	(0x400000)
 #define SRPD_DMA_FAST_SIZE	(0x100000)
 
 enum {
@@ -286,7 +286,7 @@ static int modem_request_pms(struct modem_device *modem, struct sprd_pms *pms)
 		sprd_pms_power_up(pms);
 		ret = sprd_pcie_wait_load_resource(modem->modem_dst);
 		dev_info(modem->p_dev,
-			 "lock, wait load ret =%d\n", ret);
+			 "pms, wait load ret =%d\n", ret);
 	} else {
 		/* must request resource before read or write ep memory */
 		ret = sprd_pms_request_resource(pms, -1);
@@ -349,9 +349,16 @@ static void modem_dma_free_mem(struct dma_copy_data *dma_ptr)
 static size_t modem_dma_alloc(struct dma_copy_data *dma_ptr, size_t dma_size)
 {
 	size_t size = dma_size;
+	size_t max_size;
+	bool update_try_size = false;
 
-	if (size > SRPD_DMA_MAX_SIZE)
-		size = SRPD_DMA_MAX_SIZE;
+	max_size = (dma_ptr->try_size > 0) ?
+		dma_ptr->try_size : SRPD_DMA_MAX_SIZE;
+
+	if (size > max_size) {
+		size = max_size;
+		update_try_size = true;
+	}
 
 	do {
 		/* if size < PAGE_SIZE, don't copy with dma. */
@@ -369,6 +376,8 @@ static size_t modem_dma_alloc(struct dma_copy_data *dma_ptr, size_t dma_size)
 						     GFP_KERNEL);
 		if (dma_ptr->buf_v) {
 			dma_ptr->dma_size = size;
+			if (update_try_size)
+				dma_ptr->try_size = size;
 			return size;
 		}
 
@@ -455,6 +464,10 @@ static ssize_t modem_read(struct file *filp,
 		return -EACCES;
 	}
 
+	/* first, set try size to max size. */
+	if (*ppos == 0)
+		dma_ptr->try_size = SRPD_DMA_MAX_SIZE;
+
 	modem_get_base_range(modem, &base, &size, 1);
 	offset = *ppos;
 	dev_dbg(modem->p_dev, "read start, offset = 0x%lx, count = 0x%lx!\n",
@@ -476,6 +489,19 @@ static ssize_t modem_read(struct file *filp,
 	do {
 		addr = base + offset + (count - r);
 		ret = modem_request_pms(modem, modem->rd_pms);
+
+#ifdef CONFIG_SPRD_EXT_MODEM
+		/*
+		 * pcie modem and b_rx is true and
+		 * ret is -ETIME need rescan pcie.
+		 */
+		if (modem->modem_type == PCIE_MODEM &&
+		    ret == -ETIME) {
+			dev_info(modem->p_dev, "rescan pcie!");
+			ret = modem_rescan_pcie(modem, modem->rd_pms);
+		}
+#endif
+
 		if (ret)
 			return ret;
 
@@ -505,6 +531,12 @@ static ssize_t modem_read(struct file *filp,
 				if (dma_size > 0) {
 					vmem_cpy = dma_ptr->buf_v;
 					copy_size = dma_size;
+				} else {
+					modem_dma_free_mem(dma_ptr);
+					modem_ram_unmap(modem->modem_type, vmem);
+					sprd_pms_release_resource(modem->rd_pms);
+					dev_err(modem->p_dev, "DMA copy faied.\n");
+					return -EFAULT;
 				}
 			}
 		}
@@ -619,8 +651,11 @@ static ssize_t modem_write(struct file *filp,
 			/* if dam copy succ, use dst buf to copy to user.*/
 			dma_size = modem_dma_copy(dma_ptr, dma_size,
 						  dma_ptr->buf_p, dst_buf);
-			if (dma_size != copy_size)
+			if (dma_size != copy_size) {
+				dev_err(modem->p_dev,
+					"write, dma copy failed, copy with cpu!\n");
 				memcpy(dma_ptr->buf_v, vmem, copy_size);
+			}
 		}
 		modem_dma_free_mem(dma_ptr);
 		modem_ram_unmap(modem->modem_type, vmem);
@@ -672,21 +707,12 @@ static int modem_cmd_lock(struct file *filp,
 			return -EBUSY;
 		}
 	} else {
+		mutex_lock(mut);
 		dev_info(modem->p_dev, "lock, %s has get lock %d !\n",
 			current->comm, b_rx);
-		mutex_lock(mut);
 	}
 
 	ret = modem_request_pms(modem, pms);
-
-#ifdef CONFIG_SPRD_EXT_MODEM
-	/* pcie modem and b_rx is true and ret is -ETIME need rescan pcie. */
-	if (modem->modem_type == PCIE_MODEM && b_rx && ret == -ETIME) {
-		dev_info(modem->p_dev, "rescan pcie!");
-		ret = modem_rescan_pcie(modem, pms);
-	}
-#endif
-
 	if (ret < 0) {
 		mutex_unlock(mut);
 		return ret;

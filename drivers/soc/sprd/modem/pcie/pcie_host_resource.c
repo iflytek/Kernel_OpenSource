@@ -87,7 +87,6 @@ struct sprd_pcie_res {
 	bool	reboot_ep_wait_removed;
 	bool	pcie_configured;
 	bool	ep_remove_respond;
-	bool	wait_removed;
 
 	unsigned long	action_jiff;
 
@@ -404,30 +403,10 @@ void sprd_pcie_img_load_done(u32 dst)
 	sprd_add_action(res->actions_queue, EP_LOAD_DONE_ACTION);
 }
 
-int sprd_pcie_wait_remove_resource(u32 dst)
-{
-	struct sprd_pcie_res *res;
-
-	if (dst >= SIPC_ID_NR || !g_pcie_res[dst])
-		return -EINVAL;
-
-	res = g_pcie_res[dst];
-
-	/* can load image, return immediately */
-	if (res->state == SPRD_PCIE_REMOVED)
-		return 0;
-
-	res->wait_removed = true;
-
-	return wait_event_interruptible_timeout(
-		res->wait_remove_ep,
-		res->state == SPRD_PCIE_REMOVED,
-		msecs_to_jiffies(5000));
-}
-
 int sprd_pcie_wait_load_resource(u32 dst)
 {
 	struct sprd_pcie_res *res;
+	int ret;
 
 	if (dst >= SIPC_ID_NR || !g_pcie_res[dst])
 		return -EINVAL;
@@ -442,11 +421,19 @@ int sprd_pcie_wait_load_resource(u32 dst)
 		res->state == SPRD_PCIE_SCANNED_2BAR)
 		return 0;
 
-	return wait_event_interruptible_timeout(
+	ret = wait_event_interruptible_timeout(
 		res->wait_load_ready,
 		(res->state == SPRD_PCIE_SCANNED ||
 		res->state == SPRD_PCIE_SCANNED_2BAR),
 		res->max_wait_time);
+
+	if (ret == 0)
+		return -ETIME;
+
+	if (ret > 0)
+		return 0;
+
+	return ret;
 }
 
 void sprd_pcie_resource_reboot_ep(u32 dst, bool b_warm_reboot)
@@ -862,13 +849,6 @@ static void sprd_pcie_resource_do_ep_remove(struct sprd_pcie_res *res)
 	pr_info("pcie res: ep_notify, removed.\n");
 
 	pcie_resource_host_change_state(res, REMOVED_MSG);
-
-	/* wake up wait removed. */
-	if (res->wait_removed) {
-		res->wait_removed = false;
-		wake_up_interruptible_all(&res->wait_remove_ep);
-		return;
-	}
 
 	/* wake up ep reboot wait removed. */
 	if (res->reboot_ep_wait_removed) {

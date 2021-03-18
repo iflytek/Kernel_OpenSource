@@ -67,6 +67,7 @@ struct modem_ctrl {
 struct dma_copy_data {
 	struct dma_chan	*dma_chn;
 	size_t		dma_size;
+	size_t		try_size;
 	dma_addr_t	buf_p;
 	void		*buf_v;
 	struct device	*p_dev;
