@@ -189,6 +189,10 @@ void fdt_fixup_all(u8 *fdt_blob)
 #ifdef CONFIG_TEECFG_CUSTOM
 	fdt_fixup_tee_reserved_mem(fdt_blob);
 #endif
+
+#if defined(CONFIG_UFS) && defined(CONFIG_MMC) && defined(CONFIG_SEND_STORAGE_TYPE)
+	fdt_fixup_boot_device(fdt_blob);
+#endif
 	return;
 }
 

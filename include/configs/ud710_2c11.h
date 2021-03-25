@@ -368,4 +368,13 @@
 #define CONFIG_RTC_START_YEAR		1970
 #define CONFIG_DEBUG_DCDCLDO_FORCE_ON  //for bringup
 #define CONFIG_SUPPORT_LOWPOWER
+
+/*get flash type during uboot downloading*/
+#define CONFIG_SEND_STORAGE_TYPE
+
+#if defined(CONFIG_UFS) && defined(CONFIG_MMC)
+#define CONFIG_UFS_BOOTDEVICE  "androidboot.boot_devices=soc/soc:ap-apb/71900000.ufs"
+#define CONFIG_EMMC_BOOTDEVICE "androidboot.boot_devices=soc/soc:ap-apb/71400000.sdio"
+#endif
+
 #endif /* __CONFIG_H  */
