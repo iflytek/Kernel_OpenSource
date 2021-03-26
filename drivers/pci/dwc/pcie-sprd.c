@@ -341,7 +341,8 @@ static int sprd_pcie_host_uninit(struct platform_device *pdev)
 			"set pcie uninit syscons fail, return %d\n", ret);
 
 	if (!ctrl->is_suspended) {
-		ret = pm_runtime_put(&pdev->dev);
+		ctrl->is_powered = 0;
+		ret = pm_runtime_put_sync(&pdev->dev);
 		if (ret < 0)
 			dev_warn(&pdev->dev,
 				 "pm runtime put fail: %d, usage_count:%d\n",
@@ -422,7 +423,7 @@ static int sprd_pcie_host_shutdown(struct platform_device *pdev)
 		dev_err(&pdev->dev,
 			"set pcie shutdown syscons fail, return %d\n", ret);
 
-	ret = pm_runtime_put(&pdev->dev);
+	ret = pm_runtime_put_sync(&pdev->dev);
 	if (ret < 0)
 		dev_warn(&pdev->dev,
 			"pm runtime put fail,ret:%d, usage_count:%d\n", ret,
@@ -488,7 +489,7 @@ power_off:
 	sprd_pcie_syscon_setting(pdev, "sprd,pcie-suspend-syscons");
 err_get_sync:
 	if (!ctrl->is_suspended) {
-		err = pm_runtime_put(&pdev->dev);
+		err = pm_runtime_put_sync(&pdev->dev);
 		dev_err(&pdev->dev,
 				"err = %d dd = %d is = %d rs = %d uc = %d\n",
 				err, pdev->dev.power.disable_depth,
@@ -574,7 +575,6 @@ int sprd_pcie_unconfigure_device(struct platform_device *pdev)
 	if (ret < 0)
 		dev_err(&pdev->dev,
 			 "please ignore pcie unconfigure failure\n");
-	ctrl->is_powered = 0;
 	mutex_unlock(&ctrl->sprd_pcie_mutex);
 
 	return 0;
