@@ -104,6 +104,16 @@ RF_ADAPTIVE_BOARD_LIST := "ums312_1h10" "ums312_1h10_32b" "ums312_2h10_32b" "udx
 NEED_RF_ADAPTIVE := $(filter $(CONFIG_SYS_CONFIG_NAME), $(RF_ADAPTIVE_BOARD_LIST))
 export NEED_RF_ADAPTIVE
 
+HW_VERSION_ADAPTIVE_BOARD_LIST := "ud710_9h10u"
+
+NEED_HW_VERSION_ADAPTIVE := $(filter $(CONFIG_SYS_CONFIG_NAME), $(HW_VERSION_ADAPTIVE_BOARD_LIST))
+export NEED_HW_VERSION_ADAPTIVE
+
+WCN_SEL_ADAPTIVE_BOARD_LIST := "ud710_9h10u"
+
+NEED_WCN_SEL_ADAPTIVE := $(filter $(CONFIG_SYS_CONFIG_NAME), $(WCN_SEL_ADAPTIVE_BOARD_LIST))
+export NEED_WCN_SEL_ADAPTIVE
+
 define filechk_config_h
 	(echo "/* Automatically generated - do not edit */";		\
 	for i in $$(echo $(CONFIG_SYS_EXTRA_OPTIONS) | sed 's/,/ /g'); do \
@@ -118,6 +128,14 @@ define filechk_config_h
 	if [ $(NEED_RF_ADAPTIVE) ]; then \
 		echo "/* Add rf auto adaptive to $(NEED_RF_ADAPTIVE) */";		\
 		echo \#define CONFIG_BAND_DETECT;		\
+	fi;	\
+	if [ $(NEED_HW_VERSION_ADAPTIVE) ]; then \
+		echo "/* Add hw version adaptive to $(NEED_HW_VERSION_ADAPTIVE) */";		\
+		echo \#define CONFIG_HW_VERSION;		\
+	fi;	\
+	if [ $(NEED_WCN_SEL_ADAPTIVE) ]; then \
+		echo "/* Add wcn sel adaptive to $(NEED_WCN_SEL_ADAPTIVE) */";		\
+		echo \#define CONFIG_WCN_SEL;		\
 	fi;	\
 	echo \#include \<config_defaults.h\>;				\
 	echo \#include \<config_uncmd_spl.h\>;				\

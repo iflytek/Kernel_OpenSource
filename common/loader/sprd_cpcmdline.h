@@ -20,6 +20,8 @@
 #define AUTO_TEST        "autotest"
 #define CRYSTAL_TYPE    "crystal"
 #define RF_HW_ID       "rfhw.id"
+#define HW_VERSION		"hw.version"
+#define WCN_SEL		"wcn.sel"
 #define MODEM_BOOT_METHOD         "modemboot.method"
 
 #ifdef CONFIG_PMIC_CHIP_ID

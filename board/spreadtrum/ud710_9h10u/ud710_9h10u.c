@@ -16,8 +16,13 @@
 #include <sprd_led.h>
 #include <sprd_battery.h>
 #include <otp_helper.h>
+#include <asm/arch/pinmap.h>
 
 #define ADC_CHANNEL_FOR_NV    3
+#define REG_ADDR_BOARD_ID1_GPIO REG_MISC_PIN_SD2_CLK + SPRD_PIN_PHYS
+#define BOARD_ID1_GPIO  134
+#define BOARD_ID2_GPIO  137
+#define BOARD_ID3_GPIO  135
 
 DECLARE_GLOBAL_DATA_PTR;
 phys_size_t real_ram_size = 0x40000000;
@@ -199,6 +204,34 @@ void board_boot_mode_regist(CBOOT_MODE_ENTRY *array)
 	return ;
 }
 
+static unsigned int gpio_state(unsigned int GPIO_NUM)
+{
+	int value = 0 ;
+
+	sprd_gpio_request(NULL, GPIO_NUM);
+	sprd_gpio_direction_input(NULL, GPIO_NUM);
+	value = sprd_gpio_get(NULL,GPIO_NUM);
+	return value > 0;
+}
+
+/* enable 20k pull up */
+static void gpio_config_enable_pull(unsigned int reg_addr)
+{
+	/*disable gpio160 pullup&pulldown*/
+	__raw_writeb(0 << 6, reg_addr);
+	__raw_writeb(1 << 7, reg_addr);
+	__raw_writeb(0 << 12, reg_addr);
+}
+
+/* disable 20k pull up */
+static void gpio_config_disable_pull(unsigned int reg_addr)
+{
+	/*disable gpio160 pullup&pulldown*/
+	__raw_writeb(0 << 6, reg_addr);
+	__raw_writeb(0 << 7, reg_addr);
+	__raw_writeb(0 << 12, reg_addr);
+}
+
 static const int adc2deltanv_table[] = {
 	-1, /* reserved */
 	-1, /* reserved */
@@ -259,4 +292,42 @@ int sprd_get_bandinfo(void)
 	debugf("rfboard.id = %d\n", adc_val);
 
 	return adc_val;
+}
+
+unsigned int sprd_get_hw_version(void)
+{
+	unsigned int gpio_val1 = -1;
+	unsigned int gpio_val2 = -1;
+
+	gpio_config_enable_pull(REG_ADDR_BOARD_ID1_GPIO);
+	gpio_val1 = gpio_state(BOARD_ID1_GPIO);
+	if(gpio_val1 == 1) {
+		gpio_config_disable_pull(REG_ADDR_BOARD_ID1_GPIO);
+		return 1;
+	} else if (gpio_val1 == 0){
+		gpio_config_disable_pull(REG_ADDR_BOARD_ID1_GPIO);
+		gpio_val2 = gpio_state(BOARD_ID2_GPIO);
+		if (gpio_val2 == 1) {
+			return 10;
+		} else if (gpio_val2 == 0){
+			return 9;
+		}else {
+                	return -1;
+                }
+	} else {
+          	gpio_config_disable_pull(REG_ADDR_BOARD_ID1_GPIO);
+        	return -1;
+        }
+}
+
+unsigned int sprd_get_wcn_sel(void)
+{
+	unsigned int gpio_val1 = -1;
+
+	gpio_val1 = gpio_state(BOARD_ID3_GPIO);
+	if (gpio_val1) {
+		return 1;
+	} else {
+		return 0;
+	}
 }

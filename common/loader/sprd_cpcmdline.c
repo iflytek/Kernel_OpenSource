@@ -17,6 +17,8 @@ static const char *cmd_arr[] = {
 	AUTO_TEST,
 	CRYSTAL_TYPE,
 	RF_HW_ID,
+	HW_VERSION,
+	WCN_SEL,
 #ifdef CONFIG_SC9833
 	RF_CHIP_ID,
 #endif
@@ -115,6 +117,8 @@ void cp_cmdline_fixup(void)
 	int value_less = 0;
 	char buf[30] = {0};
 	unsigned char v32kless;
+	unsigned int hw_version = -1;
+	unsigned int wcn_sel = -1;
 
 	cmdline_prepare();
 
@@ -177,6 +181,20 @@ void cp_cmdline_fixup(void)
 	sprintf(buf,"%d", sprd_get_crystal());
 	cmdline_add_cp_cmdline(CRYSTAL_TYPE, buf);
 #endif
+#ifdef CONFIG_HW_VERSION
+/* get wcn sel*/
+	hw_version = sprd_get_hw_version();
+	sprintf(buf,"%d",hw_version);
+	cmdline_add_cp_cmdline(HW_VERSION, buf);
+#endif
+
+#ifdef CONFIG_WCN_SEL
+/* get hw version*/
+	wcn_sel = sprd_get_wcn_sel();
+	sprintf(buf,"%d",wcn_sel);
+	cmdline_add_cp_cmdline(WCN_SEL, buf);
+#endif
+
 	//32k crystal auto adaption
 	sprintf(buf,"%d", sprd_get_32k());
 	cmdline_add_cp_cmdline(K32_LESS, buf);
