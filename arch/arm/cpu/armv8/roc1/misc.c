@@ -10,7 +10,8 @@
 
 typedef enum {
 	ROC1_AA = 1,
-	ROC1_AB = 3
+	ROC1_AB = 3,
+	ROC1_AD = 4
 };
 
 static unsigned int get_chip_id(struct hwfeature *phwf)
@@ -23,8 +24,10 @@ static unsigned int get_chip_id(struct hwfeature *phwf)
 
 	if (1 == reg_val)
 		return ROC1_AA;
-	else
+	else if (3 == reg_val)
 		return ROC1_AB;
+	else
+		return ROC1_AD;
 }
 
 static void fdt_fixup_idle_states_dts(struct hwfeature *phwf)
