@@ -2207,34 +2207,47 @@ static inline void announce_device(struct usb_device *udev) { }
 static int sprd_switch_usb_audio(struct usb_device *udev)
 {
 	struct usb_interface_descriptor *intf_desc;
+	struct usb_config_descriptor	*config_desc;
 	const char		*driver_name;
+	int i;
+	bool audio_flag = false;
 	bool ret = false;
 	struct usb_hcd *hcd = bus_to_hcd(udev->bus);
 
-	/* There may be couple of intf_cache due to config, we only check
-	 * the firset intf for usb audio
-	 */
 	intf_desc = &udev->config->intf_cache[0]->altsetting[0].desc;
-
-	dev_info(&udev->dev,
-		"intf_desc bInterfaceNumber=%d, bInterfaceClass=%d, bInterfaceSubClass=%d, \
-		bInterfaceProtocol=%d\n",
-		intf_desc->bInterfaceNumber,
-		intf_desc->bInterfaceClass,
-		intf_desc->bInterfaceSubClass,
-		intf_desc->bInterfaceProtocol);
+	config_desc = &udev->config->desc;
 
 	if (udev->bus->controller->driver)
 		driver_name = udev->bus->controller->driver->name;
 	else
 		driver_name = udev->bus->sysdev->driver->name;
 
+	/* There may be couple of intf_cache due to config, loopup all
+	 * of the intf for usb audio
+	 */
+	for (i = 0; i < config_desc->bNumInterfaces; i++) {
+		intf_desc = &udev->config->intf_cache[i]->altsetting[0].desc;
+		if (intf_desc->bInterfaceClass == USB_CLASS_AUDIO) {
+			audio_flag = true;
+			break;
+		}
+	}
+
+	dev_info(&udev->dev,
+		"=config_desc: bNumInterfaces=%d, intf_desc: bInterfaceNumber=%d bInterfaceClass=%d \
+		bInterfaceSubClass=%d bInterfaceProtocol=%d\n",
+		config_desc->bNumInterfaces,
+		intf_desc->bInterfaceNumber,
+		intf_desc->bInterfaceClass,
+		intf_desc->bInterfaceSubClass,
+		intf_desc->bInterfaceProtocol);
+
 	/* If the usb device is an audio device, and current usb controller is
 	 * not "musb-hdrc", need to switch to musb
 	 */
-	if (intf_desc->bInterfaceClass == USB_CLASS_AUDIO
-				&& !strncmp(driver_name, "xhci-hcd", 8)) {
-		dev_info(&udev->dev, "Do usb3 -> usb2 switch for usb audio, [%s]\n", dev_name(hcd->usb_phy->dev));
+	if (audio_flag && !strncmp(driver_name, "xhci-hcd", 8)) {
+		dev_info(&udev->dev, "Do usb3 -> usb2 switch for usb audio, [%s]\n",
+			dev_name(hcd->usb_phy->dev));
 		call_sprd_usbm_event_notifiers(SPRD_USBM_EVENT_HOST_DWC3, false, NULL);
 		ret = true;
 	}
