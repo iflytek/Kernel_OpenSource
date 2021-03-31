@@ -345,6 +345,7 @@ static int ufs_sprd_link_startup_notify(struct ufs_hba *hba,
 					enum ufs_notify_change_status status)
 {
 	int err = 0;
+	struct ufs_sprd_host *host = ufshcd_get_variant(hba);
 
 	switch (status) {
 	case PRE_CHANGE:
@@ -359,6 +360,9 @@ static int ufs_sprd_link_startup_notify(struct ufs_hba *hba,
 			err = ufshcd_dme_set(hba,
 					UIC_ARG_MIB(PA_LOCAL_TX_LCC_ENABLE),
 					0);
+
+		ufs_sprd_rmwl(host->unipro_reg, 0x1<<16, 0x0, 0x820);
+		ufs_sprd_rmwl(host->unipro_reg, 0x1<<16, (0x1<<16), 0x1e0);
 
 		break;
 	case POST_CHANGE:
