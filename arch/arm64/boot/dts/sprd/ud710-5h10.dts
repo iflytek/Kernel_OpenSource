@@ -446,6 +446,10 @@
 	cd-gpios = <&eic_sync 35 GPIO_ACTIVE_LOW>;
 };
 
+&ufs {
+        status = "okay";
+};
+
 &spi0 {
 	/*used for fingerprint sensor*/
 	status = "okay";
