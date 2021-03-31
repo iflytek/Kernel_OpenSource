@@ -725,6 +725,8 @@ int init_ufs_hostc()
 	 * Link Startup Procedure
 	 * keep sending the DME_LINKSTARTUP command until the device is detected
 	 */
+	CHIP_REG_AND(0x71800820,~(BIT(16)));
+	CHIP_REG_OR(0x718001e0, BIT(16));
 	while(retry > 0) {
 		if(ufs_readl(DW_UFS_HCS) & DW_UFS_HCS_UCRDY) {
 			debugf("Send link startup UIC command\n");
