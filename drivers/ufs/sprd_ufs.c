@@ -1023,9 +1023,10 @@ int compare_cfg_lu_table(struct lu_specific_cfg_tbl *lu_cfg, struct lu_common_cf
 	return ret;
 }
 
-void prepare_write_desc_upiu(struct dwc_ufs_query_upiu *req_upiu, 
-			struct ufs_cfg_desc_tbl *default_desc, struct lu_specific_cfg_tbl *new_cfg,
-			struct lu_common_cfg_tbl *common_cfg)
+void prepare_write_desc_upiu(struct dwc_ufs_query_upiu *req_upiu,
+				uint8_t *default_desc,
+				struct lu_specific_cfg_tbl *new_cfg,
+				struct lu_common_cfg_tbl *common_cfg)
 {
 	uint16_t data_len = 0;
 	int lu_index = 0;
@@ -1033,8 +1034,11 @@ void prepare_write_desc_upiu(struct dwc_ufs_query_upiu *req_upiu,
 	uint32_t id = 0;
 	uint64_t assigned_au = 0;
 	struct ufs_cfg_desc_tbl *req_cfg_desc;
+	struct ufs_unit_cfg_tbl *unit_cfg_desc;
 	uint16_t assigned_context = 0;
 	uint16_t context = 0;
+	uint16_t cfg_length = ufs_info.unit_offset + (UFS_MAX_LU_NUM * ufs_info.unit_length);
+	uint8_t *cfg_desc_ptr;
 
 	/* Command Descriptor Programming */
 	req_upiu->trans_type        = 0x16;
@@ -1049,7 +1053,7 @@ void prepare_write_desc_upiu(struct dwc_ufs_query_upiu *req_upiu,
 	req_upiu->reserved_3        = 0x00;
 	req_upiu->tot_ehs_len       = 0x00;
 
-	data_len = (uint16_t) (sizeof(struct ufs_cfg_desc_tbl) & 0xFFFF);
+	data_len = (uint16_t) ((cfg_length) & 0xFFFF);
 	/*in big endian*/
 	req_upiu->data_seg_len      = cpu_to_be16(data_len);
 
@@ -1059,18 +1063,20 @@ void prepare_write_desc_upiu(struct dwc_ufs_query_upiu *req_upiu,
 	req_upiu->tsf[3]            = 0x0;                /* selector */
 	req_upiu->tsf[4]            = 0x0;
 	req_upiu->tsf[5]            = 0x0;
-
-	req_upiu->tsf[6]            = (uint8_t) ((sizeof(struct ufs_cfg_desc_tbl) >> 8)  & 0xFF);
-	req_upiu->tsf[7]            = (uint8_t) (sizeof(struct ufs_cfg_desc_tbl) & 0xFF);
+	req_upiu->tsf[6]            = (uint8_t) ((cfg_length >> 8)  & 0xFF);
+	req_upiu->tsf[7]            = (uint8_t) (cfg_length & 0xFF);
 
 	for(id = 8; id < 15 ;id++)
 		req_upiu->tsf[id]    = 0x00;
 
 	for(id = 0; id < 3 ;id++)
 		req_upiu->reserved_5[id] = 0x00;
+
+	cfg_desc_ptr = ((uchar *)req_upiu + sizeof(struct dwc_ufs_query_upiu));
+	memcpy(cfg_desc_ptr, default_desc, cfg_length);
+
 	req_cfg_desc = (struct ufs_cfg_desc_tbl *)((uchar *)req_upiu + sizeof(struct dwc_ufs_query_upiu));
-	if (req_cfg_desc != default_desc)
-		memcpy(req_cfg_desc, default_desc, sizeof(struct ufs_cfg_desc_tbl));
+
 	req_cfg_desc->bBootEnable = 0x01;
 	req_cfg_desc->bDescrAccessEn = 0x01;
 	assigned_au = 0;
@@ -1085,13 +1091,16 @@ void prepare_write_desc_upiu(struct dwc_ufs_query_upiu *req_upiu,
 
 	id = 0;
 	for (lu_index = 0; lu_index < UFS_MAX_LU_NUM; lu_index++) {
+		unit_cfg_desc = (struct ufs_unit_cfg_tbl*)((uchar*)req_cfg_desc +
+						(ufs_info.unit_offset) +
+						(lu_index * (ufs_info.unit_length)));
 		if (UFS_PLATFORM_LU_NUM == id)
 			break;
 		if (lu_index == new_cfg[id].lu_index) {
-			req_cfg_desc->unit_cfg[lu_index].bLUEnable = 0x01;
-			req_cfg_desc->unit_cfg[lu_index].bBootLunID = new_cfg[id].bootable;
-			req_cfg_desc->unit_cfg[lu_index].bLogicalBlockSize = new_cfg[id].log2blksz;
-			req_cfg_desc->unit_cfg[lu_index].bMemoryType = new_cfg[id].memory_type;
+			unit_cfg_desc->bLUEnable = 0x01;
+			unit_cfg_desc->bBootLunID = new_cfg[id].bootable;
+			unit_cfg_desc->bLogicalBlockSize = new_cfg[id].log2blksz;
+			unit_cfg_desc->bMemoryType = new_cfg[id].memory_type;
 
 			if (0xFF == new_cfg[id].lu_context) {
 				context = (uint16_t)ufs_info.max_context - assigned_context;
@@ -1100,20 +1109,19 @@ void prepare_write_desc_upiu(struct dwc_ufs_query_upiu *req_upiu,
 				assigned_context += context;
 			}
 			context = cpu_to_be16(context & 0xF);
-			req_cfg_desc->unit_cfg[lu_index].wContextCapabilities = context;
-
-			req_cfg_desc->unit_cfg[lu_index].bLUWriteProtect = common_cfg->write_protect;
-			req_cfg_desc->unit_cfg[lu_index].bProvisioningType = common_cfg->provisioning_type;
-			req_cfg_desc->unit_cfg[lu_index].bDataReliability = common_cfg->data_reliability;
+			unit_cfg_desc->wContextCapabilities = context;
+			unit_cfg_desc->bLUWriteProtect = common_cfg->write_protect;
+			unit_cfg_desc->bProvisioningType = common_cfg->provisioning_type;
+			unit_cfg_desc->bDataReliability = common_cfg->data_reliability;
 
 			if (0 == new_cfg[id].blkcnt) {
 				au_num = (ufs_info.dev_total_cap / ufs_info.alloc_unit_sz) - assigned_au;
-				req_cfg_desc->unit_cfg[lu_index].dNumAllocUnits = cpu_to_be32(au_num);
-				debugf("Use all remain space, alloc unit=0x%x, big endian=0x%x\n", au_num, req_cfg_desc->unit_cfg[lu_index].dNumAllocUnits);
+				unit_cfg_desc->dNumAllocUnits = cpu_to_be32(au_num);
+				debugf("Use all remain space, alloc unit=0x%x, big endian=0x%x\n", au_num, unit_cfg_desc->dNumAllocUnits);
 			} else {
 				au_num = enhance_memory_alloc_unit(new_cfg[id].memory_type, new_cfg[id].blkcnt, new_cfg[id].log2blksz);
-				req_cfg_desc->unit_cfg[lu_index].dNumAllocUnits = cpu_to_be32(au_num);
-				debugf("Assign space, alloc unit=0x%x, big endian=0x%x\n", au_num, req_cfg_desc->unit_cfg[lu_index].dNumAllocUnits);
+				unit_cfg_desc->dNumAllocUnits = cpu_to_be32(au_num);
+				debugf("Assign space, alloc unit=0x%x, big endian=0x%x\n", au_num, unit_cfg_desc->dNumAllocUnits);
 			}
 		id++;
 		}
@@ -1123,12 +1131,12 @@ void prepare_write_desc_upiu(struct dwc_ufs_query_upiu *req_upiu,
 }
 
 
-int set_descriptor_data(struct ufs_cfg_desc_tbl *default_desc, struct lu_specific_cfg_tbl *new_cfg,
-		struct lu_common_cfg_tbl *common_cfg)
+int set_descriptor_data(uint8_t *default_desc, struct lu_specific_cfg_tbl *new_cfg,
+			struct lu_common_cfg_tbl *common_cfg)
 {
 	int ret = 0;
 	int retry = 3;
-	struct   dwc_ufs_query_upiu *req_upiu;
+	struct dwc_ufs_query_upiu *req_upiu;
 
 	do {
 		req_upiu = (struct dwc_ufs_query_upiu *)(ufs_info.cmd_desc->command_upiu);
@@ -1368,7 +1376,7 @@ int ufs_lu_reconstruct(struct lu_specific_cfg_tbl *lu_cfg, struct lu_common_cfg_
 	int ret = 0;
 	uint8_t val[4] = {0, 0, 0, 0};
 
-	struct ufs_cfg_desc_tbl *cfg_desc;
+	uint8_t *cfg_desc;
 
 	ret = verify_lu_cfg(lu_cfg);
 	if (LU_INFO_ILLEGAL == ret) {
