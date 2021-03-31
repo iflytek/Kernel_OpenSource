@@ -2209,7 +2209,8 @@ static int sprd_switch_usb_audio(struct usb_device *udev)
 	struct usb_interface_descriptor *intf_desc;
 	struct usb_config_descriptor	*config_desc;
 	const char		*driver_name;
-	int i;
+	int i = 0;
+	int cnt = 0;
 	bool audio_flag = false;
 	bool ret = false;
 	struct usb_hcd *hcd = bus_to_hcd(udev->bus);
@@ -2227,20 +2228,29 @@ static int sprd_switch_usb_audio(struct usb_device *udev)
 	 */
 	for (i = 0; i < config_desc->bNumInterfaces; i++) {
 		intf_desc = &udev->config->intf_cache[i]->altsetting[0].desc;
-		if (intf_desc->bInterfaceClass == USB_CLASS_AUDIO) {
+		/* FIXME: There is a issue that fail to alternate usb ctrl from
+		 * dwc3 to musb for a microphone usb device, modify to support
+		 * offload only for usb headset device.
+		 * check to match USB_SUBCLASS_AUDIOSTREAMING(0x2)
+		 */
+		if (intf_desc->bInterfaceClass == USB_CLASS_AUDIO &&
+			intf_desc->bInterfaceSubClass == 0x2)
+			cnt++;
+		if (cnt > 1) {
 			audio_flag = true;
 			break;
 		}
 	}
 
 	dev_info(&udev->dev,
-		"=config_desc: bNumInterfaces=%d, intf_desc: bInterfaceNumber=%d bInterfaceClass=%d \
-		bInterfaceSubClass=%d bInterfaceProtocol=%d\n",
+		"config_desc: bNumInterfaces=%d, intf_desc: bInterfaceNumber=%d bInterfaceClass=%d \
+		bInterfaceSubClass=%d bInterfaceProtocol=%d, cnt=%d\n",
 		config_desc->bNumInterfaces,
 		intf_desc->bInterfaceNumber,
 		intf_desc->bInterfaceClass,
 		intf_desc->bInterfaceSubClass,
-		intf_desc->bInterfaceProtocol);
+		intf_desc->bInterfaceProtocol,
+		cnt);
 
 	/* If the usb device is an audio device, and current usb controller is
 	 * not "musb-hdrc", need to switch to musb
