@@ -654,7 +654,7 @@ bool sprd_pcie_is_defective_chip(void)
 
 	if (first_read) {
 		first_read = false;
-		defective = sprd_kproperty_chipid("UD710-AB") == 0;
+		defective = sprd_kproperty_chipid("UD710-AA");
 	}
 
 	return defective;
