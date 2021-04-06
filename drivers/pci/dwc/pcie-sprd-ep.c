@@ -240,7 +240,7 @@ static int sprd_pcie_ep_reinit(struct sprd_pcie *ep)
 	dw_pcie_setup(pci);
 
 #ifdef CONFIG_PCIE_SPRD_SPLIT_BAR
-	if (sprd_kproperty_chipid("UD710-AB") == 0) {
+	if (sprd_kproperty_chipid("UD710-AA")) {
 		val = dw_pcie_readl_dbi(ep->pci,
 					PCIE_SS_REG_BASE + PE0_GEN_CTRL_3);
 		dw_pcie_writel_dbi(ep->pci, PCIE_SS_REG_BASE + PE0_GEN_CTRL_3,
