@@ -530,6 +530,14 @@
 	status = "disabled";
 };
 
+&vddrf18 {
+	status = "disabled";
+};
+
+&vddldo1 {
+	status = "disabled";
+};
+
 &dcam {
 	status = "okay";
 };
