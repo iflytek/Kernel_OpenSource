@@ -20,3 +20,6 @@ obj-$(CONFIG_LCD_LT9611_MIPI_FHD) += lcd_lt9611_mipi_fhd.o
 obj-$(CONFIG_LCD_RM67191_EDO_MIPI_FHD) += lcd_rm67191_edo_mipi_fhd.o
 obj-$(CONFIG_LCD_R61350_TRULY_MIPI_HD) += lcd_r61350_truly_mipi_hd.o
 obj-$(CONFIG_LCD_TD4310_TRULY_MIPI_FHD) += lcd_td4310_truly_mipi_fhd.o
+obj-$(CONFIG_LCD_NT36525B_V2_BOE_MIPI_HDP) += lcd_nt36525b_v2_boe_mipi_hdp.o
+obj-$(CONFIG_LCD_ILI9882N_BOE_MIPI_HDP) += lcd_ili9882n_boe_mipi_hdp.o
+obj-$(CONFIG_LCD_ILI9882C_BOE_MIPI_HDP) += lcd_ili9882c_boe_mipi_hdp.o

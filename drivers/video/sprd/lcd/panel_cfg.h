@@ -28,6 +28,9 @@ extern struct panel_driver nt35596_boe_driver;
 extern struct panel_driver nt35597_boe_driver;
 extern struct panel_driver nt35597_fpga_driver;
 extern struct panel_driver nt36525b_boe_driver;
+extern struct panel_driver nt36525b_v2_boe_driver;
+extern struct panel_driver ili9882n_boe_driver;
+extern struct panel_driver ili9882c_boe_driver;
 extern struct panel_driver jd9161_xxx_driver;
 extern struct panel_driver jd9366d_truly_driver;
 extern struct panel_driver jd9365_htt_driver;
@@ -119,6 +122,24 @@ static struct panel_cfg supported_panel[] = {
 	{
 		.lcd_id = 0x36525,
 		.drv = &nt36525b_boe_driver,
+	},
+#endif
+#ifdef CONFIG_LCD_NT36525B_V2_BOE_MIPI_HDP
+	{
+		.lcd_id = 0x36525,
+		.drv = &nt36525b_v2_boe_driver,
+	},
+#endif
+#ifdef CONFIG_LCD_ILI9882N_BOE_MIPI_HDP
+	{
+		.lcd_id = 0x9882,
+		.drv = &ili9882n_boe_driver,
+	},
+#endif
+#ifdef CONFIG_LCD_ILI9882C_BOE_MIPI_HDP
+	{
+		.lcd_id = 0x9884,
+		.drv = &ili9882c_boe_driver,
 	},
 #endif
 #ifdef CONFIG_LCD_JD9161_XXX_MIPI_WVGA
