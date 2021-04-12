@@ -38,8 +38,17 @@
 			};
 
 			fingerprint@0 {
+				compatible = "chipone,fingerprint";
+				fpreset-gpios = <&ap_gpio 131 0 >;
+				fpint-gpios = <&ap_gpio 130 0 >;
+				status = "okay";
+			};
+
+			fingerprint@1 {
 				compatible = "microarray,afs121";
-				fpint-gpios = <&eic_async 29 0>;
+				fpreset-gpios = <&ap_gpio 131 0 >;
+				fpint-gpios = <&ap_gpio 130 0 >;
+				status = "okay";
 			};
 
 			pwm_backlight: sprd_backlight {
