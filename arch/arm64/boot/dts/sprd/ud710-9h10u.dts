@@ -89,8 +89,8 @@
 		clocks = <&aon_clk CLK_AON_AUX0>,
 			 <&ext_32k>,
 			 <&aonapb_gate CLK_AUX0_EB>;
-		sprd,btwf-file-name = "/dev/block/platform/soc/soc:ap-apb/71900000.ufs/by-name/wcnmodem";
-		sprd,gnss-file-name = "/dev/block/platform/soc/soc:ap-apb/71900000.ufs/by-name/gnssmodem";
+		sprd,btwf-file-name = "/dev/block/by-name/wcnmodem";
+		sprd,gnss-file-name = "/dev/block/by-name/gnssmodem";
 		sprd,rc-ctrl = <&pcie0>;
 	};
 
