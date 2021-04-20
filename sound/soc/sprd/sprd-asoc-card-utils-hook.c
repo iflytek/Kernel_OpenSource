@@ -122,6 +122,19 @@ static int ext_debug_sysfs_init(void)
 	return ret;
 }
 
+#ifdef CONFIG_SND_SOC_AW87XX_IIC_PA
+extern int aw87xx_i2c_pa(bool on_off);
+
+static int hook_spk_aw87xx(int id, int on)
+{
+    pr_info("%s id: %d, on: %d\n", __func__, id, on);
+    aw87xx_i2c_pa(on);
+
+    return HOOK_OK;
+}
+
+#else
+
 static void hook_gpio_pulse_control(unsigned int gpio, unsigned int mode)
 {
 	int i = 1;
@@ -176,6 +189,7 @@ static int hook_spk_aw87xx(int id, int on)
 
 	return HOOK_OK;
 }
+#endif
 
 static int hook_rcv_switch_ctrl(int id, int on)
 {
@@ -225,6 +239,12 @@ static int sprd_asoc_card_parse_hook_spk(struct device *dev,
 	unsigned long gpio_flag;
 	unsigned int ext_ctrl_type, share_gpio, hook_sel, priv_data;
 	u32 *buf;
+
+#ifdef CONFIG_SND_SOC_AW87XX_IIC_PA
+	pr_info("%s hook aw87xx i2c pa\n", __func__);
+	ext_hook->ext_ctrl[EXT_CTRL_SPK] = speaker_hook[EXT_CTRL_SPK].hook;
+	return 0;
+#endif
 
 	elem_cnt = of_property_count_u32_elems(np, prop_pa_info);
 	if (elem_cnt <= 0) {
