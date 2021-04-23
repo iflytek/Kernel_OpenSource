@@ -17,6 +17,10 @@ extern void write_sysdump_before_boot(int rst_mode);
 extern unsigned char board_key_scan(void);
 extern void board_boot_mode_regist(CBOOT_MODE_ENTRY *array);
 
+#define USBPHY_VDDUSB33_NORMAL		3300
+#define USBPHY_VDDUSB33_FULLSPEED_TUNE	2700
+
+
 int boot_pwr_check(void)
 {
 	static int total_cnt = 0;
@@ -73,7 +77,11 @@ unsigned reboot_mode_check(void)
   // 0 get mode from pc tool
 boot_mode_enum_type get_mode_from_pctool(void)
 {
-	int ret = pctool_mode_detect();
+	int ret;
+
+	regulator_set_voltage("vddusb33", USBPHY_VDDUSB33_FULLSPEED_TUNE);
+	ret = pctool_mode_detect();
+	regulator_set_voltage("vddusb33", USBPHY_VDDUSB33_NORMAL);
 	if (ret < 0)
 		return CMD_UNDEFINED_MODE;
 	else
