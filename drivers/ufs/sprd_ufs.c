@@ -1759,6 +1759,7 @@ int ufs_update_native(void)
 	ufs_info.dev_total_cap = be64_to_cpu(geo_desc->qTotalRawDeviceCapacity);
 	ufs_info.max_context = geo_desc->bMaxContexIDNumber;
 	ufs_info.bootAdjFac = be16_to_cpu(geo_desc->wEnhanced1CapAdjFac) / SZ_256;
+        debugf("UFS device version: 0x%x\n", ufs_info.wSpecVersion);
 	debugf("UFS device total cap=0x%llx,allocation unit size=0x%x\n", ufs_info.dev_total_cap, ufs_info.alloc_unit_sz);
 
 	for (lun_index = 0; lun_index < UFS_MAX_LU_NUM; lun_index++)	{
