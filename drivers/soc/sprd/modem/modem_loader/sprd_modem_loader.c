@@ -713,6 +713,15 @@ static int modem_cmd_lock(struct file *filp,
 	}
 
 	ret = modem_request_pms(modem, pms);
+
+#ifdef CONFIG_SPRD_EXT_MODEM
+	/* pcie modem and b_rx is true and ret is -ETIME need rescan pcie. */
+	if (modem->modem_type == PCIE_MODEM && b_rx && ret == -ETIME) {
+		dev_info(modem->p_dev, "rescan pcie!");
+		ret = modem_rescan_pcie(modem, pms);
+	}
+#endif
+
 	if (ret < 0) {
 		mutex_unlock(mut);
 		return ret;
