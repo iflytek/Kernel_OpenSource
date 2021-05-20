@@ -1609,9 +1609,7 @@ int fdt_fixup_loglevel(void *fdt)
 
 int fdt_fixup_system_mount_part_num(void *fdt)
 {
-
 	int ret = 0;
-
 #ifndef CONFIG_NAND_BOOT
 	unsigned int num;
 	int nodeoffset;
@@ -1658,13 +1656,13 @@ int fdt_fixup_system_mount_part_num(void *fdt)
 		}
 
 		if (strncmp("/dev/mmcblk0p", v, 13) == 0
-				|| strncmp("/dev/sda", v, 8) == 0) {
+						|| strncmp("/dev/sda", v, 8) == 0) {
 			memset(buf, 0, 128);
-		if (get_bootdevice() == BOOT_DEVICE_EMMC)
-			sprintf(buf, "/dev/mmcblk0p%d", num);
-		else if (get_bootdevice() == BOOT_DEVICE_UFS)
-			sprintf(buf, "/dev/sda%d", num);
-		
+			if (get_bootdevice() == BOOT_DEVICE_EMMC)
+				sprintf(buf, "/dev/mmcblk0p%d", num);
+			else if (get_bootdevice() == BOOT_DEVICE_UFS)
+				sprintf(buf, "/dev/sda%d", num);
+
 			str_len = strlen(buf);
 			buf[str_len] = '\0';
 			ret = fdt_chosen_bootargs_replace(fdt, v, buf);
@@ -1719,29 +1717,98 @@ int fdt_fixup_cpu_serial_number(void *fdt)
 #endif
 
 #if defined(CONFIG_UFS) && defined(CONFIG_MMC) && defined(CONFIG_SEND_STORAGE_TYPE)
-int fdt_fixup_boot_device(void *fdt)
+int fdt_fixup_fs_device(void *fdt)
 {
-
-	char buf[255];
-	int str_len;
-	int ret;
-	memset(buf, 0, 255);
+	int nodeoffset, nodeoffset_f, nodeoffset_s, nodeoffset_t;
+	const char *prop_dev = NULL;
+	char *buf_vendor_dev;
+	char *buf_product_dev;
 
 #if defined(CONFIG_BLK_DEV_BOOT)
-	if (get_bootdevice() == BOOT_DEVICE_UFS)
-		sprintf(buf, CONFIG_UFS_BOOTDEVICE); //ufs
-	else if (get_bootdevice() == BOOT_DEVICE_EMMC)
-		sprintf(buf, CONFIG_EMMC_BOOTDEVICE); //eMMC
+	if (get_bootdevice() == BOOT_DEVICE_UFS) {
+		buf_vendor_dev = CONFIG_UFS_VENDOR_DEV;
+		buf_product_dev = CONFIG_UFS_PRODUCT_DEV;
+	} else if (get_bootdevice() == BOOT_DEVICE_EMMC) {
+		buf_vendor_dev = CONFIG_EMMC_VENDOR_DEV;
+		buf_product_dev = CONFIG_EMMC_PRODUCT_DEV;
+	} else {
+		errorf("Unsupported flash type\n");
+		return -1;
+	}
 #else
 #ifdef CONFIG_EMMC_BOOT
-	sprintf(buf, CONFIG_EMMC_BOOTDEVICE); //eMMC
+	buf_vendor_dev = CONFIG_EMMC_VENDOR_DEV;
+	buf_product_dev = CONFIG_EMMC_PRODUCT_DEV;
+#else
+	errorf("Unsupported boot method\n");
+	return -2;
 #endif
 #endif
 
-	str_len = strlen(buf);
-	buf[str_len] = '\0';
-	ret = fdt_chosen_bootargs_append(fdt, buf, 1);
-	return ret;
+	/* look for node firmware */
+	nodeoffset = fdt_path_offset(fdt, "/firmware");
+	if (nodeoffset == -FDT_ERR_NOTFOUND) {
+		errorf("Fail to get node firmware\n");
+		return -3;
+	}
+
+	/* look for first-level subnode android */
+	nodeoffset_f = fdt_subnode_offset(fdt, nodeoffset, "android");
+	if (nodeoffset_f == -FDT_ERR_NOTFOUND) {
+		errorf("Fail to get node android\n");
+		return -4;
+	}
+
+	/* look for second-level subnode fstab */
+	nodeoffset_s = fdt_subnode_offset(fdt, nodeoffset_f, "fstab");
+	if (nodeoffset_s == -FDT_ERR_NOTFOUND) {
+		errorf("Fail to get node vendor\n");
+		return -5;
+	}
+
+	/* look for third-level subnode fs_vendor */
+	nodeoffset_t = fdt_subnode_offset(fdt, nodeoffset_s, "vendor");
+	if (nodeoffset_t == -FDT_ERR_NOTFOUND) {
+		errorf("Fail to get node fs_vendor\n");
+		return -6;
+	}
+
+	/* If property dev exists,print and replace it */
+	prop_dev = fdt_getprop(fdt, nodeoffset_t, "dev", NULL);
+	if (prop_dev != NULL) {
+		debugf("old fs_vendor's property dev :   %s\n", prop_dev);
+		if (fdt_setprop(fdt, nodeoffset_t, "dev", buf_vendor_dev, strlen(buf_vendor_dev) + 1)) {
+			errorf("set fs_vendor's property dev fail\n");
+			return -7;
+		}
+		debugf("set property dev success :   %s\n", fdt_getprop(fdt, nodeoffset_t, "dev", NULL));
+	} else {
+		errorf("property dev doesn't exist\n");
+		return -8;
+	}
+
+	/* look for third-level subnode fs_product */
+	nodeoffset_t = fdt_subnode_offset(fdt, nodeoffset_s, "product");
+	if (nodeoffset_t == -FDT_ERR_NOTFOUND) {
+		errorf("Fail to get node fs_product\n");
+		return -9;
+	}
+
+	/* If property dev exists,print it */
+	prop_dev = fdt_getprop(fdt, nodeoffset_t, "dev", NULL);
+	if (prop_dev != NULL) {
+		debugf("old fs_product's property dev :   %s\n", prop_dev);
+		if (fdt_setprop(fdt, nodeoffset_t, "dev", buf_product_dev, strlen(buf_product_dev) + 1)) {
+			errorf("set fs_product's property dev fail\n");
+			return -10;
+		}
+		debugf("set property dev success :   %s\n", fdt_getprop(fdt, nodeoffset_t, "dev", NULL));
+	} else {
+		errorf("property dev doesn't exist\n");
+		return -11;
+	}
+
+	return 0;
 }
 #endif
 

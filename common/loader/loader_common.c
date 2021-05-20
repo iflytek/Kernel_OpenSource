@@ -191,8 +191,9 @@ void fdt_fixup_all(u8 *fdt_blob)
 #endif
 
 #if defined(CONFIG_UFS) && defined(CONFIG_MMC) && defined(CONFIG_SEND_STORAGE_TYPE)
-	fdt_fixup_boot_device(fdt_blob);
+	fdt_fixup_fs_device(fdt_blob);
 #endif
+
 	return;
 }
 

@@ -369,8 +369,10 @@
 #define CONFIG_SEND_STORAGE_TYPE
 
 #if defined(CONFIG_UFS) && defined(CONFIG_MMC)
-#define CONFIG_UFS_BOOTDEVICE   "androidboot.boot_devices=soc/soc:ap-apb/71900000.ufs"
-#define CONFIG_EMMC_BOOTDEVICE  "androidboot.boot_devices=soc/soc:ap-apb/71400000.sdio"
+#define CONFIG_UFS_VENDOR_DEV   "/dev/block/platform/soc/soc:ap-apb/71900000.ufs/by-name/vendor"
+#define CONFIG_UFS_PRODUCT_DEV  "/dev/block/platform/soc/soc:ap-apb/71900000.ufs/by-name/product"
+#define CONFIG_EMMC_VENDOR_DEV  "/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/vendor"
+#define CONFIG_EMMC_PRODUCT_DEV "/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/product"
 #endif
 
 #endif /* __CONFIG_H  */
