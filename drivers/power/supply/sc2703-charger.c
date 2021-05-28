@@ -70,11 +70,15 @@ struct sc2703_charger_info {
 	bool long_key_detect;
 	u32 charger_type;
 	bool otg_enable;
+	struct extcon_dev *typec_extcon;
+	struct notifier_block typec_extcon_nb;
+	struct delayed_work typec_extcon_work;
 	struct extcon_dev *pd_extcon;
 	struct notifier_block pd_extcon_nb;
 	struct delayed_work pd_hard_reset_work;
 	bool pd_hard_reset;
 	bool pd_extcon_enable;
+	bool typec_online;
 };
 
 /* sc2703 input limit current, Milliamp */
@@ -985,6 +989,10 @@ static int sc2703_charger_usb_change(struct notifier_block *nb,
 	dev_info(info->dev, "limit = %ld\n", limit);
 	if (!info->pd_hard_reset) {
 		info->limit = limit;
+		if (info->typec_online) {
+			info->typec_online = false;
+			dev_info(info->dev, "typec not disconnect while pd hard reset.\n");
+		}
 
 		schedule_work(&info->work);
 	} else {
@@ -993,7 +1001,12 @@ static int sc2703_charger_usb_change(struct notifier_block *nb,
 			dev_info(info->dev, "The adapter is not PD adapter.\n");
 			info->limit = limit;
 			schedule_work(&info->work);
+		} else if (!extcon_get_state(info->typec_extcon, EXTCON_USB)) {
+			dev_info(info->dev, "typec disconnect before pd hard reset.\n");
+			info->limit = limit;
+			schedule_work(&info->work);
 		} else {
+			info->typec_online = true;
 			dev_info(info->dev, "USB PD hard reset, ignore vbus off\n");
 			cancel_delayed_work_sync(&info->pd_hard_reset_work);
 			schedule_delayed_work(&info->pd_hard_reset_work,
@@ -1089,6 +1102,66 @@ sc2703_charger_register_pd_extcon(struct platform_device *pdev,
 	return 0;
 }
 
+static void sc2703_charger_typec_extcon_work(struct work_struct *work)
+{
+	struct delayed_work *dwork = to_delayed_work(work);
+	struct sc2703_charger_info *info = container_of(dwork,
+			struct sc2703_charger_info, typec_extcon_work);
+
+	if (!extcon_get_state(info->typec_extcon, EXTCON_USB)) {
+		info->limit = 0;
+		info->typec_online = false;
+		dev_info(info->dev, "typec disconnect while pd hard reset.\n");
+		schedule_work(&info->work);
+	}
+}
+
+static int sc2703_charger_typec_extcon_event(struct notifier_block *nb,
+				 unsigned long event, void *param)
+{
+	struct sc2703_charger_info *info =
+		container_of(nb, struct sc2703_charger_info, typec_extcon_nb);
+
+	if (info->typec_online) {
+		dev_info(info->dev, "typec status change.\n");
+		schedule_delayed_work(&info->typec_extcon_work, 0);
+	}
+
+	return NOTIFY_OK;
+}
+
+static int
+sc2703_charger_register_typec_extcon(struct platform_device *pdev,
+				  struct sc2703_charger_info *info)
+{
+	int ret;
+
+	if (!info->pd_extcon_enable)
+		return 0;
+
+	INIT_DELAYED_WORK(&info->typec_extcon_work, sc2703_charger_typec_extcon_work);
+
+	if (of_property_read_bool(pdev->dev.of_node, "extcon")) {
+		info->typec_extcon = extcon_get_edev_by_phandle(&pdev->dev, 0);
+		if (IS_ERR(info->typec_extcon)) {
+			dev_err(&pdev->dev, "failed to find typec extcon device.\n");
+			return PTR_ERR(info->typec_extcon);
+		}
+
+		info->typec_extcon_nb.notifier_call = sc2703_charger_typec_extcon_event;
+		ret = devm_extcon_register_notifier_all(&pdev->dev,
+							info->typec_extcon,
+							&info->typec_extcon_nb);
+		if (ret) {
+			dev_err(&pdev->dev, "Can't register typec extcon\n");
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+
 #else
 static void
 sc2703_charger_detect_pd_extcon_status(struct sc2703_charger_info *info)
@@ -1102,6 +1175,14 @@ sc2703_charger_register_pd_extcon(struct platform_device *pdev,
 {
 	return 0;
 }
+
+static int
+sc2703_charger_register_typec_extcon(struct platform_device *pdev,
+				  struct sc2703_charger_info *info)
+{
+	return 0;
+}
+
 #endif
 
 
@@ -1643,6 +1724,12 @@ static int sc2703_charger_probe(struct platform_device *pdev)
 	ret = sc2703_charger_register_pd_extcon(pdev, info);
 	if (ret) {
 		dev_err(&pdev->dev, "failed to register pd extcon\n");
+		return ret;
+	}
+
+	ret = sc2703_charger_register_typec_extcon(pdev, info);
+	if (ret) {
+		dev_err(&pdev->dev, "failed to register typec extcon\n");
 		return ret;
 	}
 
