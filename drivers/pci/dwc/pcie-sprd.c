@@ -32,6 +32,7 @@
 #define REINIT_WAIT_MIN  19000
 #define REINIT_WAIT_MAX  20000
 
+static int pcie_charging;
 static void sprd_pcie_buserr_enable(struct dw_pcie *pci)
 {
 	u32 val;
@@ -91,6 +92,17 @@ static void sprd_pcie_assert_reset(struct pcie_port *pp)
 {
 	/* TODO */
 }
+
+static __init int pcie_sprd_charger_mode(char *str)
+{
+	if (strcmp(str, "charger"))
+		pcie_charging = 0;
+	else
+		pcie_charging = 1;
+	return 0;
+}
+__setup("androidboot.mode=", pcie_sprd_charger_mode);
+
 
 static int sprd_pcie_host_init(struct pcie_port *pp)
 {
@@ -637,6 +649,8 @@ static int sprd_pcie_probe(struct platform_device *pdev)
 		sprd_pcie_syscon_setting(pdev, "sprd,pcie-shutdown-syscons");
 		return 0;
 	}
+	if (pcie_charging == 1)
+		return -ENODEV;
 
 	ctrl = devm_kzalloc(dev, sizeof(*ctrl) + len, GFP_KERNEL);
 	if (!ctrl)
