@@ -1407,7 +1407,7 @@
 	clock-names = "enable", "uart", "source";
 	clocks = <&apapb_gate CLK_UART2_EB>,
 		 <&ap_clk CLK_AP_UART2>,
-		 <&ext_26m>;
+		 <&g12_pll CLK_TWPLL_48M>;
 };
 
 &vsp {
