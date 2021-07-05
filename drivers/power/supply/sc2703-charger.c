@@ -362,24 +362,6 @@ static int sc2703_charger_hw_init(struct sc2703_charger_info *info)
 		return ret;
 	}
 
-	/* Set T3 temperature threshold */
-	ret = regmap_update_bits(info->regmap, SC2703_TBAT_CTRL_A,
-				 SC2703_TBAT_T3_MASK, 0x00);
-	if (ret) {
-		dev_err(info->dev,
-			 "Failed to set T3 temperature threshold:%d\n", ret);
-		return ret;
-	}
-
-	/* Set T4 temperature threshold */
-	ret = regmap_update_bits(info->regmap, SC2703_TBAT_CTRL_A,
-				 SC2703_TBAT_T4_MASK, 0x00);
-	if (ret) {
-		dev_err(info->dev,
-			 "Failed to set T4 temperature threshold:%d\n", ret);
-		return ret;
-	}
-
 	/* Set charge voltage reduction in TBAT_T1-TBAT_T2 */
 	ret = regmap_update_bits(info->regmap, SC2703_CHG_CTRL_E,
 				 SC2703_VBAT_COLD_MASK, 0x00);
