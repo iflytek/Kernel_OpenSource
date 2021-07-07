@@ -581,7 +581,8 @@ static irqreturn_t sprd_epf_irq_handler(int irq_number, void *private)
 
 	/* read irq status and clear irq */
 	status = dw_pcie_readl_dbi(pci, DOOR_BELL_BASE + DOOR_BELL_STATUS);
-	dw_pcie_writel_dbi(pci, DOOR_BELL_BASE + DOOR_BELL_STATUS, 0x0);
+	dw_pcie_writel_dbi(pci, DOOR_BELL_BASE + DOOR_BELL_STATUS, (~status) &
+			   (dw_pcie_readl_dbi(pci, DOOR_BELL_BASE + DOOR_BELL_STATUS)));
 
 	dev_dbg(dev, "func_no=%d, enable=%#x, status=%#x\n",
 		function, enable, status);

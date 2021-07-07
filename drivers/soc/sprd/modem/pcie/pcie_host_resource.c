@@ -736,6 +736,10 @@ static void sprd_pcie_resource_do_remove_pcie(struct sprd_pcie_res *res)
 	if ((res->ep_power_up || res->requested) &&
 	    !res->reboot_ep_wait_removed) {
 		pcie_resource_host_change_state(res, SCANNED_MSG);
+
+		/* ensure last action is finish. */
+		msleep(50);
+
 		/* notify ep scanned and sipc irq. */
 		value = BIT(PCIE_DBEL_EP_SCANNED) | BIT(PCIE_DBELL_SIPC_IRQ);
 		sprd_ep_dev_raise_irq_ex(res->ep_dev, value);
