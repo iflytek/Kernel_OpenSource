@@ -239,16 +239,18 @@ static void sprd_pcie_resource_do_ep_request(struct sprd_pcie_res *res)
 	pr_info("pcie res: ep request res up cnt=%d.\n", res->ep_up_cnt);
 
 	/* reboot_ep_wait_removed, don't response request. */
-	if (res->reboot_ep_wait_removed)
+	if (res->reboot_ep_wait_removed) {
 		pr_info("pcie res: res->reboot_ep_wait_removed=%d, return\n", res->reboot_ep_wait_removed);
 		return;
+	}
 
-	if (res->ep_power_up && (res->ep_up_cnt > 0))
+	if (!res->ep_power_up && (res->ep_up_cnt > 0)) {
 		res->ep_power_up = true;
 		sprd_pms_power_up(res->pms);
 
-	if (res->state == SPRD_PCIE_WAIT_REMOVED)
-		wake_up(&res->wait_ep_respond);
+		if (res->state == SPRD_PCIE_WAIT_REMOVED)
+			wake_up(&res->wait_ep_respond);
+	}
 }
 
 static void sprd_pcie_resource_do_ep_release(struct sprd_pcie_res *res)
@@ -256,9 +258,10 @@ static void sprd_pcie_resource_do_ep_release(struct sprd_pcie_res *res)
 	--res->ep_up_cnt;
 	pr_info("pcie res: ep release res up cnt=%d.\n", res->ep_up_cnt);
 
-	if (res->ep_power_up && (res->ep_up_cnt < 1))
+	if (res->ep_power_up && (res->ep_up_cnt < 1)) {
 		res->ep_power_up = false;
 		sprd_pms_power_down(res->pms, false);
+	}
 }
 
 static void sprd_pcie_resource_host_ep_notify(int event, void *data)
