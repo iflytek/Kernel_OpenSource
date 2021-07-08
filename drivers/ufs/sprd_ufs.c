@@ -1803,7 +1803,7 @@ int ufs_update_native(void)
 int get_lun_by_bootable(enum lu_bootable target)
 {
 	int id = 0;
-	for (id = 0; id < UFS_MAX_LU_NUM; id++) {
+	for (id = 0; id < UFS_PLATFORM_LU_NUM; id++) {
 		if (0 == factory_lu_tbl[id].log2blksz)
 			break;
 		/*TODO, only support single user lu now*/
@@ -1831,7 +1831,7 @@ int ufs_get_dev_id(int bootable_part)
 {
 	int id = 0;
 
-	for (id = 0; id < UFS_MAX_LU_NUM; id++) {
+	for (id = 0; id < UFS_PLATFORM_LU_NUM; id++) {
 		if (0 == factory_lu_tbl[id].log2blksz)
 			break;
 		if (factory_lu_tbl[id].bootable == bootable_part)
@@ -1843,9 +1843,9 @@ int ufs_get_dev_id(int bootable_part)
 u64 ufs_get_hwpartsize(int bootable_part)
 {
 	int id = 0;
-	int lu_index;
+	int lu_index = 0;
 
-	for (id = 0; id < UFS_MAX_LU_NUM; id++) {
+	for (id = 0; id < UFS_PLATFORM_LU_NUM; id++) {
 		if (0 == factory_lu_tbl[id].log2blksz)
 			break;
 		if (factory_lu_tbl[id].bootable == bootable_part)
@@ -1855,6 +1855,6 @@ u64 ufs_get_hwpartsize(int bootable_part)
 	if (IF_TYPE_UFS == ufs_info.block_dev[lu_index].if_type) {
 		return ufs_info.block_dev[lu_index].lba * ufs_info.block_dev[lu_index].blksz;
 	}
-
+	return 0;
 }
 
