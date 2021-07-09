@@ -98,6 +98,46 @@
 		gpios = <&ap_gpio 145 GPIO_ACTIVE_HIGH
 			&ap_gpio 144 GPIO_ACTIVE_HIGH>;
 	};
+
+	goodix_touch@5d {
+		compatible = "goodix,gt738x";
+		reg = <0x5d>;
+		goodix,reset-gpio = <&ap_gpio 145 0>;
+		goodix,irq-gpio = <&ap_gpio 144 0>;
+		goodix,irq-flags = <2>;
+		goodix,panel-max-id = <10>;
+		goodix,panel-max-x = <1920>;
+		goodix,panel-max-y = <1200>;
+		goodix,panel-max-w = <512>;
+		goodix,panel-max-p = <1024>;
+		goodix,panel-on-delay-us = <300000>;
+		goodix,panel-off-delay-us = <5000>;
+		goodix,pen-enable;
+		goodix,key-of-pen = <331 332>;
+		sensor0{
+			normal-cfg = [];
+		};
+	};
+
+	goodix_touch@14 {
+		compatible = "wfp,wfp";
+		reg = <0x14>;
+		goodix,reset-gpio = <&ap_gpio 145 0>;
+		goodix,irq-gpio = <&ap_gpio 144 0>;
+		goodix,irq-flags = <2>;
+		goodix,panel-max-id = <10>;
+		goodix,panel-max-x = <1920>;
+		goodix,panel-max-y = <1200>;
+		goodix,panel-max-w = <512>;
+		goodix,panel-max-p = <1024>;
+		goodix,panel-on-delay-us = <300000>;
+		goodix,panel-off-delay-us = <5000>;
+		goodix,pen-enable;
+		goodix,key-of-pen = <331 332>;
+		sensor0{
+			normal-cfg = [];
+		};
+	};
 };
 
 &panel {
