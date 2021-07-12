@@ -2,8 +2,8 @@
 #include <asm/arch/pinmap.h>
 #include <hw_mux_cfg.h>
 
-#define PIN_UART_MATRIX_MTX_CFG_VALUE	(0x06010806)
-#define PIN_UART_MATRIX_MTX_CFG1_VALUE	(0x0000004A)
+#define PIN_UART_MATRIX_MTX_CFG_VALUE	(0x06480806)
+#define PIN_UART_MATRIX_MTX_CFG1_VALUE	(0x00000048)
 /* uart port mux*/
 #define UART_INFO_SYS_SEL_MASK4	(BIT_0 | BIT_1 | BIT_2 | BIT_3)
 #define UART_INFO_SYS_SEL_MASK3	(BIT_0 | BIT_1 | BIT_2)
