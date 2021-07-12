@@ -18,6 +18,7 @@
 #include "lcd/lcd_dummy_mipi.dtsi"
 #include "lcd/lcd_td4310_truly_mipi_fhd.dtsi"
 #include "lcd/lcd_ssd2092_truly_mipi_fhd.dtsi"
+#include "lcd/lcd_ota7290b_dx101cv_mipi_hd.dtsi"
 
 / {
 	model = "Spreadtrum UD710 21c10 Board";
@@ -339,6 +340,7 @@
 		#size-cells = <0>;
 		reg = <0>;
 		reset-gpio = <&ap_gpio 50 GPIO_ACTIVE_HIGH>;
+		lcd3v3-gpio = <&ap_gpio 63 GPIO_ACTIVE_HIGH>;
 		power-supply = <&lcd_vdd>;
 		port {
 			reg = <1>;
