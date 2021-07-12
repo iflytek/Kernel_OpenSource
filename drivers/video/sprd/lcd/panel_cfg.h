@@ -38,6 +38,7 @@ extern struct panel_driver lt9611_driver;
 extern struct panel_driver rm67191_edo_driver;
 extern struct panel_driver r61350_truly_driver;
 extern struct panel_driver td4310_truly_driver;
+extern struct panel_driver cblite_driver;
 
 static struct panel_cfg supported_panel[] = {
 #ifdef CONFIG_LCD_FT8006S_HUAXIAN_MIPI_HDP
@@ -184,6 +185,13 @@ static struct panel_cfg supported_panel[] = {
 		.drv = &lt9611_driver,
 	},
 #endif
+#ifdef CONFIG_LCD_OTA7290B_DX101CV_MIPI_HD
+    {
+        .lcd_id = 0x54321,
+        .drv = &cblite_driver,
+    },
+#endif
+
 /* warning: the dummy lcd must be the last item in this array */
 	{
 		.lcd_id = 0xFFFF,
