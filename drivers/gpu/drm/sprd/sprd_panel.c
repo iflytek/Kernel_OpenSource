@@ -92,6 +92,11 @@ static int sprd_panel_unprepare(struct drm_panel *p)
 		mdelay(5);
 	}
 
+	if (panel->info.lcd3v3_gpio) {
+		gpiod_direction_output(panel->info.lcd3v3_gpio, 0);
+		mdelay(5);
+	}
+
 	if (panel->info.reset_gpio) {
 		items = panel->info.rst_off_seq.items;
 		timing = panel->info.rst_off_seq.timing;
@@ -131,6 +136,11 @@ static int sprd_panel_prepare(struct drm_panel *p)
 
 	if (panel->info.lcd1v8_gpio) {
 		gpiod_direction_output(panel->info.lcd1v8_gpio, 1);
+		mdelay(5);
+	}
+
+	if (panel->info.lcd3v3_gpio) {
+		gpiod_direction_output(panel->info.lcd3v3_gpio, 1);
 		mdelay(5);
 	}
 
@@ -413,6 +423,12 @@ static int sprd_panel_gpio_request(struct device *dev,
 	if (IS_ERR_OR_NULL(panel->info.lcd1v8_gpio))
 		DRM_WARN("can't get panel lcd1v8 gpio: %ld\n",
 				 PTR_ERR(panel->info.lcd1v8_gpio));
+
+	panel->info.lcd3v3_gpio = devm_gpiod_get_optional(dev,
+					"lcd3v3", GPIOD_ASIS);
+	if (IS_ERR_OR_NULL(panel->info.lcd3v3_gpio))
+		DRM_WARN("can't get panel lcd3v3 gpio: %ld\n",
+				 PTR_ERR(panel->info.lcd3v3_gpio));
 	return 0;
 }
 
