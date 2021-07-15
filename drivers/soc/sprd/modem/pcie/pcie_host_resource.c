@@ -77,7 +77,6 @@ struct sprd_pcie_res {
 	u32	ep_reboot_cnt;
 	u32	ep_up_cnt;
 
-	bool	ep_power_up;
 	bool	requested;
 	bool	wait_scanned;
 	bool	wait_scanned_respond;
@@ -235,29 +234,25 @@ static void sprd_pcie_resource_host_first_probe_do(struct sprd_pcie_res *res)
 
 static void sprd_pcie_resource_do_ep_request(struct sprd_pcie_res *res)
 {
-	res->ep_up_cnt++;
-	pr_info("pcie res: ep request res up cnt=%d.\n", res->ep_up_cnt);
-
 	/* reboot_ep_wait_removed, don't response request. */
 	if (res->reboot_ep_wait_removed)
-		pr_info("pcie res: res->reboot_ep_wait_removed=%d, return\n", res->reboot_ep_wait_removed);
 		return;
 
-	if (res->ep_power_up && (res->ep_up_cnt > 0))
-		res->ep_power_up = true;
+	pr_info("pcie res: ep request res up cnt=%d.\n", res->ep_up_cnt);
+
+	if (!res->ep_up_cnt++) {
 		sprd_pms_power_up(res->pms);
 
-	if (res->state == SPRD_PCIE_WAIT_REMOVED)
-		wake_up(&res->wait_ep_respond);
+		if (res->state == SPRD_PCIE_WAIT_REMOVED)
+			wake_up(&res->wait_ep_respond);
+	}
 }
 
 static void sprd_pcie_resource_do_ep_release(struct sprd_pcie_res *res)
 {
-	--res->ep_up_cnt;
 	pr_info("pcie res: ep release res up cnt=%d.\n", res->ep_up_cnt);
 
-	if (res->ep_power_up && (res->ep_up_cnt < 1))
-		res->ep_power_up = false;
+	if (!--res->ep_up_cnt)
 		sprd_pms_power_down(res->pms, false);
 }
 
@@ -504,7 +499,6 @@ void sprd_pcie_resource_reboot_ep(u32 dst, bool b_warm_reboot)
 		res->max_wait_time = MAX_PMS_WAIT_TIME;
 
 	res->ep_up_cnt = 0;
-	res->ep_power_up = false;
 	res->reboot_ep_wait_removed = false;
 	res->ep_ready_for_rescan = false;
 	res->ep_load_done = false;
@@ -679,7 +673,7 @@ static void sprd_pcie_resource_do_remove_pcie(struct sprd_pcie_res *res)
 	}
 
 	/* has resource requested, don't remove pcie. */
-	if (res->ep_power_up || res->requested)
+	if (res->ep_up_cnt || res->requested)
 		return;
 
 	pcie_resource_host_change_state(res, WAIT_REMOVE_MSG);
@@ -707,7 +701,7 @@ static void sprd_pcie_resource_do_remove_pcie(struct sprd_pcie_res *res)
 	res->ep_remove_respond = false;
 
 	/* notify ep removed, must before removed */
-	if (!res->ep_power_up && !res->requested)
+	if (!res->ep_up_cnt && !res->requested)
 		sprd_ep_dev_raise_irq(res->ep_dev, PCIE_DBEL_EP_REMOVING);
 
 	/* reboot ep don't wait ep response. */
@@ -719,7 +713,7 @@ static void sprd_pcie_resource_do_remove_pcie(struct sprd_pcie_res *res)
 	 */
 	ret = wait_event_timeout(res->wait_ep_respond,
 				 res->ep_remove_respond ||
-				 res->ep_power_up || res->requested,
+				 res->ep_up_cnt || res->requested,
 				 msecs_to_jiffies(4000));
 	if (ret < 0) {
 		/* release wakelock */
@@ -727,10 +721,10 @@ static void sprd_pcie_resource_do_remove_pcie(struct sprd_pcie_res *res)
 		return;
 	}
 
-	/* if ep_power_up and reboot_ep_wait_removed is false,
+	/* if ep_up_cnt and reboot_ep_wait_removed is false,
 	 * cancel remove pcie, return to scanned state.
 	 */
-	if ((res->ep_power_up || res->requested) &&
+	if ((res->ep_up_cnt || res->requested) &&
 	    !res->reboot_ep_wait_removed) {
 		pcie_resource_host_change_state(res, SCANNED_MSG);
 
