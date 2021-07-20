@@ -244,6 +244,7 @@ struct sc27xx_pd {
 	u32 delta_cal;
 	u32 ref_cal;
 	int msg_flag;
+	bool pd_attached;
 };
 
 static inline struct sc27xx_pd *tcpc_to_sc27xx_pd(struct tcpc_dev *tcpc)
@@ -1152,7 +1153,9 @@ static int sc27xx_pd_extcon_event(struct notifier_block *nb,
 {
 	struct sc27xx_pd *pd = container_of(nb, struct sc27xx_pd, extcon_nb);
 
-	schedule_work(&pd->pd_work);
+	dev_info(pd->dev, "typec in or out, pd attached = %d\n", pd->pd_attached);
+	if (pd->pd_attached)
+		schedule_work(&pd->pd_work);
 	return NOTIFY_OK;
 }
 
@@ -1161,6 +1164,7 @@ static void sc27xx_pd_work(struct work_struct *work)
 	struct sc27xx_pd *pd = container_of(work, struct sc27xx_pd, pd_work);
 	int ret;
 
+	dev_info(pd->dev, "check vbus and cc\n");
 	ret = sc27xx_pd_check_vbus_cc_status(pd);
 	if (ret)
 		dev_err(pd->dev, "failed to check vbus and cc status\n");
@@ -1228,8 +1232,11 @@ static void sc27xx_pd_detect_typec_work(struct work_struct *work)
 	struct sc27xx_pd *pd = container_of(dwork, struct sc27xx_pd,
 					   typec_detect_work);
 
+	dev_info(pd->dev, "pd try to detect typec extcon\n");
 	if (extcon_get_state(pd->extcon, EXTCON_USB))
 		sc27xx_pd_check_vbus_cc_status(pd);
+
+	pd->pd_attached = true;
 }
 
 static const u32 sc27xx_pd_hardreset[] = {
@@ -1243,8 +1250,10 @@ static int sc27xx_pd_probe(struct platform_device *pdev)
 	int pd_irq, ret;
 
 	pd = devm_kzalloc(&pdev->dev, sizeof(*pd), GFP_KERNEL);
-	if (!pd)
+	if (!pd) {
+		dev_err(&pdev->dev, "failed to alloc memory\n");
 		return -ENOMEM;
+	}
 
 	pd->dev = &pdev->dev;
 	pd->regmap = dev_get_regmap(pdev->dev.parent, NULL);
@@ -1309,9 +1318,10 @@ static int sc27xx_pd_probe(struct platform_device *pdev)
 	pd->tcpc.fwnode = device_get_named_child_node(&pdev->dev, "connector");
 
 	ret = sc27xx_pd_cal(pd);
-	if (ret)
+	if (ret) {
+		dev_err(&pdev->dev, "failed to calibrate with efuse data\n");
 		return ret;
-	sc27xx_init_tcpc_dev(pd);
+	}
 
 	pd->vbus = devm_regulator_get(pd->dev, "vbus");
 	if (IS_ERR(pd->vbus)) {
@@ -1330,21 +1340,24 @@ static int sc27xx_pd_probe(struct platform_device *pdev)
 		}
 	}
 
-	INIT_DELAYED_WORK(&pd->typec_detect_work, sc27xx_pd_detect_typec_work);
-	INIT_WORK(&pd->pd_work, sc27xx_pd_work);
-
-	pd->tcpm_port = tcpm_register_port(pd->dev, &pd->tcpc);
-	if (IS_ERR(pd->tcpm_port))
-		return PTR_ERR(pd->tcpm_port);
-
 	ret = devm_request_threaded_irq(pd->dev, pd_irq, NULL,
 					sc27xx_pd_irq,
 					IRQF_ONESHOT | IRQF_TRIGGER_LOW,
 					"sc27xx_pd", pd);
 	if (ret < 0) {
-		tcpm_unregister_port(pd->tcpm_port);
+		dev_err(pd->dev, "failed to request irq, ret = %d\n", ret);
 		return ret;
 	}
+
+	sc27xx_init_tcpc_dev(pd);
+	pd->tcpm_port = tcpm_register_port(pd->dev, &pd->tcpc);
+	if (IS_ERR(pd->tcpm_port)) {
+		dev_err(pd->dev, "failed to register tcpm port\n");
+		return PTR_ERR(pd->tcpm_port);
+	}
+
+	INIT_DELAYED_WORK(&pd->typec_detect_work, sc27xx_pd_detect_typec_work);
+	INIT_WORK(&pd->pd_work, sc27xx_pd_work);
 
 	platform_set_drvdata(pdev, pd);
 	schedule_delayed_work(&pd->typec_detect_work,
