@@ -676,12 +676,14 @@ static int sc2730_fchg_probe(struct platform_device *pdev)
 	if (!info)
 		return -ENOMEM;
 
-	mutex_init(&info->lock);
 	info->dev = &pdev->dev;
-	info->state = POWER_SUPPLY_CHARGE_TYPE_UNKNOWN;
-	INIT_DELAYED_WORK(&info->work, sc2730_fchg_work);
-	INIT_WORK(&info->pd_change_work, sc2730_fchg_pd_change_work);
-	init_completion(&info->completion);
+	platform_set_drvdata(pdev, info);
+
+	info->usb_phy = devm_usb_get_phy_by_phandle(&pdev->dev, "phys", 0);
+	if (IS_ERR(info->usb_phy)) {
+		dev_err(&pdev->dev, "failed to find USB phy, ret = %ld\n", PTR_ERR(info->usb_phy));
+		return PTR_ERR(info->usb_phy);
+	}
 
 	info->regmap = dev_get_regmap(pdev->dev.parent, NULL);
 	if (!info->regmap) {
@@ -703,61 +705,69 @@ static int sc2730_fchg_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	platform_set_drvdata(pdev, info);
+	info->state = POWER_SUPPLY_CHARGE_TYPE_UNKNOWN;
+	mutex_init(&info->lock);
+	mutex_lock(&info->lock);
 
-	info->usb_phy = devm_usb_get_phy_by_phandle(&pdev->dev, "phys", 0);
-	if (IS_ERR(info->usb_phy)) {
-		dev_err(&pdev->dev, "failed to find USB phy\n");
-		return PTR_ERR(info->usb_phy);
+	charger_cfg.drv_data = info;
+	charger_cfg.of_node = np;
+	info->psy_usb = devm_power_supply_register(&pdev->dev,
+						   &sc2730_fchg_desc,
+						   &charger_cfg);
+	if (IS_ERR(info->psy_usb)) {
+		dev_err(&pdev->dev, "failed to register power supply\n");
+		ret = PTR_ERR(info->psy_usb);
+		goto err;
 	}
 
-	info->usb_notify.notifier_call = sc2730_fchg_usb_change;
-	ret = usb_register_notifier(info->usb_phy, &info->usb_notify);
+	INIT_WORK(&info->pd_change_work, sc2730_fchg_pd_change_work);
+
+	info->pd_notify.notifier_call = sc2730_fchg_pd_change;
+	ret = power_supply_reg_notifier(&info->pd_notify);
 	if (ret) {
-		dev_err(&pdev->dev, "failed to register notifier:%d\n", ret);
-		return ret;
+		dev_err(&pdev->dev, "failed to register pd notifier:%d\n", ret);
+		goto err;
 	}
 
 	irq = platform_get_irq(pdev, 0);
 	if (irq < 0) {
 		dev_err(&pdev->dev, "no irq resource specified\n");
-		usb_unregister_notifier(info->usb_phy, &info->usb_notify);
-		return irq;
+		ret = irq;
+		goto err_notifier;
 	}
+
+	init_completion(&info->completion);
+
 	ret = devm_request_threaded_irq(info->dev, irq, NULL,
 					sc2730_fchg_interrupt,
 					IRQF_NO_SUSPEND | IRQF_ONESHOT,
 					pdev->name, info);
 	if (ret) {
 		dev_err(&pdev->dev, "failed to request irq.\n");
-		usb_unregister_notifier(info->usb_phy, &info->usb_notify);
-		return ret;
+		goto err_notifier;
 	}
 
-	info->pd_notify.notifier_call = sc2730_fchg_pd_change;
-	ret = power_supply_reg_notifier(&info->pd_notify);
+	INIT_DELAYED_WORK(&info->work, sc2730_fchg_work);
+
+	info->usb_notify.notifier_call = sc2730_fchg_usb_change;
+	ret = usb_register_notifier(info->usb_phy, &info->usb_notify);
 	if (ret) {
-		dev_err(info->dev, "failed to register pd notifier:%d\n", ret);
-		usb_unregister_notifier(info->usb_phy, &info->usb_notify);
-		return ret;
+		dev_err(&pdev->dev, "failed to register notifier:%d\n", ret);
+		goto err_notifier;
 	}
 
-	charger_cfg.drv_data = info;
-	charger_cfg.of_node = np;
-
-	info->psy_usb = devm_power_supply_register(&pdev->dev,
-						   &sc2730_fchg_desc,
-						   &charger_cfg);
-	if (IS_ERR(info->psy_usb)) {
-		dev_err(&pdev->dev, "failed to register power supply\n");
-		usb_unregister_notifier(info->usb_phy, &info->usb_notify);
-		power_supply_unreg_notifier(&info->pd_notify);
-		return PTR_ERR(info->psy_usb);
-	}
+	mutex_unlock(&info->lock);
 
 	sc2730_fchg_detect_status(info);
 
 	return 0;
+
+err_notifier:
+	power_supply_unreg_notifier(&info->pd_notify);
+err:
+	mutex_unlock(&info->lock);
+	mutex_destroy(&info->lock);
+	return ret;
 }
 
 static int sc2730_fchg_remove(struct platform_device *pdev)
