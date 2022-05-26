@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+ *
+ */
+
+/dts-v1/;
+
+#include "rk3588s-tablet-ctg30.dtsi"
+#include "rk3588s-ctg30-camera.dtsi"
+
+/ {
+	model = "Rockchip RK3588S TABLET CTG30 SSD V10 Board";
+	compatible = "rockchip,rk3588s-tablet-ctg30-ssd-v10", "rockchip,rk3588";
+
+	vcc2v5_pcie20: vcc2v5-pcie20 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc2v5_pcie20";
+		regulator-min-microvolt = <2500000>;
+		regulator-max-microvolt = <2500000>;
+		regulator-boot-on;
+		enable-active-high;
+		gpio = <&gpio3 RK_PC3 GPIO_ACTIVE_HIGH>;
+		startup-delay-us = <5000>;
+		vin-supply = <&vcc5v0_sys>;
+	};
+};
+
+&chosen {
+	bootargs = "earlycon=uart8250,mmio32,0xfeb50000 console=ttyFIQ0 irqchip.gicv3_pseudo_nmi=1 bootdeay=10 mtdparts=sfc_nor:0x00040000@0x00180000(vnvm),0x00600000@0x00200000(uboot)";
+};
+
+&combphy2_psu {
+	status = "okay";
+};
+
+&pcie2x1l1 {
+	reset-gpios = <&gpio1 RK_PA7 GPIO_ACTIVE_HIGH>;
+	vpcie3v3-supply = <&vcc2v5_pcie20>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&pcie20x1_1_clkreqn_m1>;
+	supports-clkreq;
+	status = "okay";
+};
+
+&pinctrl {
+	pcie-ssd {
+		pcie20x1_1_clkreqn_m1: pcie20x1-1-clkreqn-m1 {
+			rockchip,pins = <1 RK_PA0 4 &pcfg_pull_up>;
+		};
+	};
+};
+
+&sdhci {
+	status = "disabled";
+};
+
+&sfc {
+        status = "okay";
+
+        flash@0 {
+                compatible = "jedec,spi-nor";
+                reg = <0>;
+                spi-max-frequency = <80000000>;
+                spi-rx-bus-width = <4>;
+                spi-tx-bus-width = <1>;
+        };
+};
