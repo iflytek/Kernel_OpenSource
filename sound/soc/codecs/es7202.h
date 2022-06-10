@@ -68,7 +68,7 @@
 #define ADC_DEV_MAXNUM  3
 #endif
 #if ES7202_CHANNELS_MAX == MIC_CHN_8
-#define ADC_DEV_MAXNUM  4
+#define ADC_DEV_MAXNUM  2
 #endif
 #if ES7202_CHANNELS_MAX == MIC_CHN_10
 #define ADC_DEV_MAXNUM  5

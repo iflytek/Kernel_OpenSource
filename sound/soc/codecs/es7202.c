@@ -453,6 +453,7 @@ static int es7202_micboost16_setting_get(struct snd_kcontrol *kcontrol,
 #endif
 
 static const struct snd_kcontrol_new es7202_snd_controls[] = {
+#if 0
 #if ES7202_CHANNELS_MAX > 0
 	SOC_SINGLE_EXT_TLV("PGA1_setting", 0x1D, 0, 0x0C, 0,
 			   es7202_micboost1_setting_get,
@@ -532,6 +533,7 @@ static const struct snd_kcontrol_new es7202_snd_controls[] = {
 			   es7202_micboost16_setting_get,
 			   es7202_micboost16_setting_set,
 			   mic_boost_tlv),
+#endif
 #endif
 };
 
