@@ -34,6 +34,15 @@
 #include <trace/hooks/typec.h>
 #include <uapi/linux/sched/types.h>
 
+#ifdef CONFIG_NO_GKI
+#define TCPM_EXTCON
+#endif
+
+#ifdef TCPM_EXTCON
+#include <linux/extcon-provider.h>
+#define NAME_SIZE 100
+#endif
+
 #define FOREACH_STATE(S)			\
 	S(INVALID_STATE),			\
 	S(TOGGLING),			\
@@ -325,6 +334,11 @@ struct tcpm_port {
 	bool attached;
 	bool connected;
 	enum typec_port_type port_type;
+
+	#ifdef TCPM_EXTCON
+	struct extcon_dev *edev;
+	char edev_name[NAME_SIZE];
+	#endif
 
 	/*
 	 * Set to true when vbus is greater than VSAFE5V min.
@@ -779,6 +793,40 @@ static void tcpm_log_source_caps(struct tcpm_port *port) { }
 static void tcpm_debugfs_init(const struct tcpm_port *port) { }
 static void tcpm_debugfs_exit(const struct tcpm_port *port) { }
 
+#endif
+
+#ifdef TCPM_EXTCON
+static const unsigned int tcpm_extcon_cable[] = {
+	EXTCON_JACK_HEADPHONE,
+	EXTCON_JACK_MICROPHONE,
+	EXTCON_MECHANICAL,
+	EXTCON_NONE,
+};
+
+static int tcpm_extcon_init(struct tcpm_port *port)
+{
+	int ret;
+
+
+	port->edev = devm_extcon_dev_allocate(port->dev, tcpm_extcon_cable);
+
+	if (IS_ERR(port->edev)) {
+		tcpm_log_force(port, "failed to allocate extcon device");
+		return -ENOMEM;
+	}
+
+	snprintf(port->edev_name, NAME_SIZE, "%s.typec", dev_name(port->dev));
+
+	port->dev->init_name = port->edev_name;
+
+	ret = devm_extcon_dev_register(port->dev, port->edev);
+	if (ret < 0) {
+		tcpm_log_force(port, "failed to register extcon device");
+		return ret;
+	}
+
+	return 0;
+}
 #endif
 
 static void tcpm_set_cc(struct tcpm_port *port, enum typec_cc_status cc)
@@ -3798,6 +3846,11 @@ static int tcpm_acc_attach(struct tcpm_port *port)
 
 	port->partner = NULL;
 
+	#ifdef TCPM_EXTCON
+	if (tcpm_port_is_audio(port))
+		extcon_set_state_sync(port->edev, EXTCON_MECHANICAL, true);
+	#endif
+
 	tcpm_typec_connect(port);
 
 	port->attached = true;
@@ -3808,6 +3861,10 @@ static int tcpm_acc_attach(struct tcpm_port *port)
 
 static void tcpm_acc_detach(struct tcpm_port *port)
 {
+	#ifdef TCPM_EXTCON
+	extcon_set_state_sync(port->edev, EXTCON_MECHANICAL, false);
+	#endif
+
 	tcpm_detach(port);
 }
 
@@ -6541,6 +6598,12 @@ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc)
 		err = PTR_ERR(port->role_sw);
 		goto out_destroy_wq;
 	}
+
+	#ifdef TCPM_EXTCON
+	err = tcpm_extcon_init(port);
+	if (err < 0)
+		goto out_role_sw_put;
+	#endif
 
 	err = devm_tcpm_psy_register(port);
 	if (err)
