@@ -796,13 +796,19 @@ static ulong nvme_blk_rw(struct udevice *udev, lbaint_t blknr,
 static ulong nvme_blk_read(struct udevice *udev, lbaint_t blknr,
 			   lbaint_t blkcnt, void *buffer)
 {
-	return nvme_blk_rw(udev, blknr, blkcnt, buffer, true);
+	ulong ret = nvme_blk_rw(udev, blknr, blkcnt, buffer, true);
+	if (ret != blkcnt)
+		pr_err("%s fail, ret = %ld\n", __func__, ret);
+	return ret;
 }
 
 static ulong nvme_blk_write(struct udevice *udev, lbaint_t blknr,
 			    lbaint_t blkcnt, const void *buffer)
 {
-	return nvme_blk_rw(udev, blknr, blkcnt, (void *)buffer, false);
+	ulong ret = nvme_blk_rw(udev, blknr, blkcnt, (void *)buffer, false);
+	if (ret != blkcnt)
+		pr_err("%s fail, ret = %ld\n", __func__, ret);
+	return ret;
 }
 
 static const struct blk_ops nvme_blk_ops = {

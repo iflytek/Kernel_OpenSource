@@ -58,9 +58,12 @@ static int bootdev_init(const char *devtype, const char *devnum)
 #endif
 #ifdef CONFIG_NVME
 	if (!strcmp("nvme", devtype)) {
+		printf("%s pci_init\n", __func__);
 		pci_init();
+		printf("%s nvme init\n", __func__);
 		if (nvme_scan_namespace())
 			return -ENODEV;
+		printf("%s nvme init finished\n", __func__);
 	}
 #endif
 #if defined(CONFIG_SCSI) && defined(CONFIG_CMD_SCSI) && defined(CONFIG_AHCI)

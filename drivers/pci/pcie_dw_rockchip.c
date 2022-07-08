@@ -539,9 +539,11 @@ static int rk_pcie_link_up(struct rk_pcie *priv, u32 cap_speed)
 	/* Enable LTSSM */
 	rk_pcie_enable_ltssm(priv);
 
+	dev_err(priv->dev, "PCIe Linking... LTSSM is 0x%x\n",
+			 rk_pcie_readl_apb(priv, PCIE_CLIENT_LTSSM_STATUS));
 	for (retries = 0; retries < 50; retries++) {
 		if (is_link_up(priv)) {
-			dev_info(priv->dev, "PCIe Link up, LTSSM is 0x%x\n",
+			dev_err(priv->dev, "PCIe Link up, LTSSM is 0x%x\n",
 				 rk_pcie_readl_apb(priv, PCIE_CLIENT_LTSSM_STATUS));
 			rk_pcie_debug_dump(priv);
 			/* Link maybe in Gen switch recovery but we need to wait more 1s */
