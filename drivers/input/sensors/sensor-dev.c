@@ -41,21 +41,13 @@
 #endif
 #include <linux/soc/rockchip/rk_vendor_storage.h>
 
-#define SENSOR_CALIBRATION_LEN 64
-struct sensor_calibration_data {
-	s32 accel_offset[3];
-	s32 gyro_offset[3];
-	u8 is_accel_calibrated;
-	u8 is_gyro_calibrated;
-};
-
 static struct sensor_private_data *g_sensor[SENSOR_NUM_TYPES];
 static struct sensor_operate *sensor_ops[SENSOR_NUM_ID];
 static int sensor_probe_times[SENSOR_NUM_ID];
 static struct class *sensor_class;
 static struct sensor_calibration_data sensor_cali_data;
 
-static int sensor_calibration_data_write(struct sensor_calibration_data *calibration_data)
+int sensor_calibration_data_write(struct sensor_calibration_data *calibration_data)
 {
 	int ret;
 	u8 data[SENSOR_CALIBRATION_LEN] = {0};
@@ -70,8 +62,9 @@ static int sensor_calibration_data_write(struct sensor_calibration_data *calibra
 
 	return 0;
 }
+EXPORT_SYMBOL(sensor_calibration_data_write);
 
-static int sensor_calibration_data_read(struct sensor_calibration_data *calibration_data)
+int sensor_calibration_data_read(struct sensor_calibration_data *calibration_data)
 {
 	int ret;
 	u8 data[SENSOR_CALIBRATION_LEN] = {0};
@@ -82,21 +75,12 @@ static int sensor_calibration_data_read(struct sensor_calibration_data *calibrat
 		printk(KERN_ERR "%s failed\n", __func__);
 		return ret;
 	}
-	if (cdata->is_accel_calibrated == 1) {
-		calibration_data->accel_offset[0] = cdata->accel_offset[0];
-		calibration_data->accel_offset[1] = cdata->accel_offset[1];
-		calibration_data->accel_offset[2] = cdata->accel_offset[2];
-		calibration_data->is_accel_calibrated = 1;
-	}
-	if (cdata->is_gyro_calibrated == 1) {
-		calibration_data->gyro_offset[0] = cdata->gyro_offset[0];
-		calibration_data->gyro_offset[1] = cdata->gyro_offset[1];
-		calibration_data->gyro_offset[2] = cdata->gyro_offset[2];
-		calibration_data->is_gyro_calibrated = 1;
-	}
+
+	memcpy(calibration_data, cdata, sizeof(*cdata));
 
 	return 0;
 }
+EXPORT_SYMBOL(sensor_calibration_data_read);
 
 static ssize_t accel_calibration_show(struct class *class,
 		struct class_attribute *attr, char *buf)
