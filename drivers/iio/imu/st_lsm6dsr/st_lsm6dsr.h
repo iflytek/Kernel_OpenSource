@@ -115,6 +115,14 @@
 						 ST_LSM6DSR_TAG_SIZE)
 #define ST_LSM6DSR_MAX_FIFO_DEPTH		416
 
+#define ST_LSM6DSR_GYRO_X_STATIC_VAL		0
+#define ST_LSM6DSR_GYRO_Y_STATIC_VAL		0
+#define ST_LSM6DSR_GYRO_Z_STATIC_VAL		0
+
+#define ST_LSM6DSR_ACCEL_X_HORIZON_VAL		0
+#define ST_LSM6DSR_ACCEL_Y_HORIZON_VAL		0
+#define ST_LSM6DSR_ACCEL_Z_HORIZON_VAL		16393
+
 #define ST_LSM6DSR_DATA_CHANNEL(chan_type, addr, mod, ch2, scan_idx,	\
 				rb, sb, sg)				\
 {									\
@@ -124,6 +132,26 @@
 	.channel2 = ch2,						\
 	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW) |			\
 			      BIT(IIO_CHAN_INFO_SCALE),			\
+	.info_mask_shared_by_all = BIT(IIO_CHAN_INFO_SAMP_FREQ),	\
+	.scan_index = scan_idx,						\
+	.scan_type = {							\
+		.sign = sg,						\
+		.realbits = rb,						\
+		.storagebits = sb,					\
+		.endianness = IIO_LE,					\
+	},								\
+}
+
+#define ST_LSM6DSR_DATA_CHANNEL2(chan_type, addr, mod, ch2, scan_idx,	\
+				 rb, sb, sg)				\
+{									\
+	.type = chan_type,						\
+	.address = addr,						\
+	.modified = mod,						\
+	.channel2 = ch2,						\
+	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW) |			\
+			      BIT(IIO_CHAN_INFO_SCALE) |		\
+			      BIT(IIO_CHAN_INFO_OFFSET),		\
 	.info_mask_shared_by_all = BIT(IIO_CHAN_INFO_SAMP_FREQ),	\
 	.scan_index = scan_idx,						\
 	.scan_type = {							\
@@ -380,6 +408,7 @@ enum st_lsm6dsr_fifo_status {
  * watermark: Sensor watermark level
  * batch_reg: Sensor reg/mask for FIFO batching register
  * last_fifo_timestamp: Store last sample timestamp in FIFO, used by flush
+ * calibrated: Indicate whether sensor is calibrated
  */
 struct st_lsm6dsr_sensor {
 	enum st_lsm6dsr_sensor_id id;
@@ -393,7 +422,20 @@ struct st_lsm6dsr_sensor {
 	int odr;
 	int uodr;
 
-	u32 offset;
+	union {
+		u32 offset;
+		struct {
+			s32 x;
+			s32 y;
+			s32 z;
+		} accel_offset;
+		struct {
+			s32 x;
+			s32 y;
+			s32 z;
+		} anglvel_offset;
+	};
+
 	u8 decimator;
 	u8 dec_counter;
 
@@ -402,6 +444,8 @@ struct st_lsm6dsr_sensor {
 
 	struct st_lsm6dsr_reg batch_reg;
 	s64 last_fifo_timestamp;
+
+	int calibrated;
 };
 
 /**

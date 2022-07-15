@@ -11,12 +11,14 @@
 #include <linux/module.h>
 #include <linux/iio/iio.h>
 #include <linux/iio/sysfs.h>
+#include <linux/iio/events.h>
 #include <linux/interrupt.h>
 #include <linux/pm.h>
 #include<linux/input.h>
 #include<linux/i2c.h>
 
 #include <linux/platform_data/st_sensors_pdata.h>
+#include <linux/sensor-dev.h>
 
 #include "st_lsm6dsr.h"
 #include "flat_roll_inward_x_y.h"
@@ -505,12 +507,12 @@ static const struct st_lsm6dsr_fs_table_entry st_lsm6dsr_fs_table[] = {
  * Flush event done
  */
 static const struct iio_chan_spec st_lsm6dsr_acc_channels[] = {
-	ST_LSM6DSR_DATA_CHANNEL(IIO_ACCEL, ST_LSM6DSR_REG_OUTX_L_A_ADDR,
-				1, IIO_MOD_X, 0, 16, 16, 's'),
-	ST_LSM6DSR_DATA_CHANNEL(IIO_ACCEL, ST_LSM6DSR_REG_OUTY_L_A_ADDR,
-				1, IIO_MOD_Y, 1, 16, 16, 's'),
-	ST_LSM6DSR_DATA_CHANNEL(IIO_ACCEL, ST_LSM6DSR_REG_OUTZ_L_A_ADDR,
-				1, IIO_MOD_Z, 2, 16, 16, 's'),
+	ST_LSM6DSR_DATA_CHANNEL2(IIO_ACCEL, ST_LSM6DSR_REG_OUTX_L_A_ADDR,
+				 1, IIO_MOD_X, 0, 16, 16, 's'),
+	ST_LSM6DSR_DATA_CHANNEL2(IIO_ACCEL, ST_LSM6DSR_REG_OUTY_L_A_ADDR,
+				 1, IIO_MOD_Y, 1, 16, 16, 's'),
+	ST_LSM6DSR_DATA_CHANNEL2(IIO_ACCEL, ST_LSM6DSR_REG_OUTZ_L_A_ADDR,
+				 1, IIO_MOD_Z, 2, 16, 16, 's'),
 	ST_LSM6DSR_EVENT_CHANNEL(IIO_ACCEL, flush),
 	IIO_CHAN_SOFT_TIMESTAMP(3),
 };
@@ -527,12 +529,12 @@ static const struct iio_chan_spec st_lsm6dsr_acc_channels[] = {
  * Flush event done
  */
 static const struct iio_chan_spec st_lsm6dsr_gyro_channels[] = {
-	ST_LSM6DSR_DATA_CHANNEL(IIO_ANGL_VEL, ST_LSM6DSR_REG_OUTX_L_G_ADDR,
-				1, IIO_MOD_X, 0, 16, 16, 's'),
-	ST_LSM6DSR_DATA_CHANNEL(IIO_ANGL_VEL, ST_LSM6DSR_REG_OUTY_L_G_ADDR,
-				1, IIO_MOD_Y, 1, 16, 16, 's'),
-	ST_LSM6DSR_DATA_CHANNEL(IIO_ANGL_VEL, ST_LSM6DSR_REG_OUTZ_L_G_ADDR,
-				1, IIO_MOD_Z, 2, 16, 16, 's'),
+	ST_LSM6DSR_DATA_CHANNEL2(IIO_ANGL_VEL, ST_LSM6DSR_REG_OUTX_L_G_ADDR,
+				 1, IIO_MOD_X, 0, 16, 16, 's'),
+	ST_LSM6DSR_DATA_CHANNEL2(IIO_ANGL_VEL, ST_LSM6DSR_REG_OUTY_L_G_ADDR,
+				 1, IIO_MOD_Y, 1, 16, 16, 's'),
+	ST_LSM6DSR_DATA_CHANNEL2(IIO_ANGL_VEL, ST_LSM6DSR_REG_OUTZ_L_G_ADDR,
+				 1, IIO_MOD_Z, 2, 16, 16, 's'),
 	ST_LSM6DSR_EVENT_CHANNEL(IIO_ANGL_VEL, flush),
 	IIO_CHAN_SOFT_TIMESTAMP(3),
 };
@@ -1009,6 +1011,99 @@ static int st_lsm6dsr_read_oneshot(struct st_lsm6dsr_sensor *sensor,
 }
 
 /**
+ * Single sensor read operation
+ *
+ * @param  sensor: ST IMU sensor instance
+ * @param  addr: Output data register value.
+ * @param  average: Output data average.
+ * @return  IIO_VAL_INT if OK, negative value for ERROR
+ */
+static int st_lsm6dsr_read_average(struct st_lsm6dsr_sensor *sensor,
+				   u8 addr, int *average)
+{
+	int i;
+	int sum = 0;
+	int val;
+	int ret;
+
+	*average = 0;
+
+	for (i = 0; i < 20; ++i) {
+		ret = st_lsm6dsr_read_oneshot(sensor, addr, &val);
+		if (ret < 0)
+			goto out;
+
+		sum += val;
+	}
+
+	*average = sum / 20;
+
+out:
+	return ret;
+}
+
+static int st_lsm6dsr_read_cdata(struct st_lsm6dsr_sensor *sensor)
+{
+	struct sensor_calibration_data cdata;
+	int ret;
+
+	ret = sensor_calibration_data_read(&cdata);
+	if (ret < 0)
+		goto out;
+
+	switch (sensor->id) {
+	case ST_LSM6DSR_ID_GYRO:
+		sensor->calibrated = cdata.is_gyro_calibrated;
+		sensor->anglvel_offset.x = cdata.gyro_offset[0];
+		sensor->anglvel_offset.y = cdata.gyro_offset[1];
+		sensor->anglvel_offset.z = cdata.gyro_offset[2];
+		break;
+	case ST_LSM6DSR_ID_ACC:
+		sensor->calibrated = cdata.is_accel_calibrated;
+		sensor->accel_offset.x = cdata.accel_offset[0];
+		sensor->accel_offset.y = cdata.accel_offset[1];
+		sensor->accel_offset.z = cdata.accel_offset[2];
+		break;
+	default:
+		return -EINVAL;
+	}
+
+out:
+	return ret;
+}
+
+static int st_lsm6dsr_write_cdata(struct st_lsm6dsr_sensor *sensor)
+{
+	struct sensor_calibration_data cdata;
+
+	/*
+	 * NOTE: It also return -1 if the id of sensor calibration data is
+	 * not exist. To emulate this situation, do not check the return
+	 * value.
+	 */
+	sensor_calibration_data_read(&cdata);
+
+	switch (sensor->id) {
+	case ST_LSM6DSR_ID_GYRO:
+		cdata.is_gyro_calibrated = sensor->calibrated;
+		cdata.gyro_offset[0] = sensor->anglvel_offset.x;
+		cdata.gyro_offset[1] = sensor->anglvel_offset.y;
+		cdata.gyro_offset[2] = sensor->anglvel_offset.z;
+		break;
+	case ST_LSM6DSR_ID_ACC:
+		cdata.is_accel_calibrated = sensor->calibrated;
+		cdata.accel_offset[0] = sensor->accel_offset.x;
+		cdata.accel_offset[1] = sensor->accel_offset.y;
+		cdata.accel_offset[2] = sensor->accel_offset.z;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	return sensor_calibration_data_write(&cdata);
+}
+
+/**
  * Read Sensor data configuration
  *
  * @param  iio_dev: IIO Device.
@@ -1038,13 +1133,56 @@ static int st_lsm6dsr_read_raw(struct iio_dev *iio_dev,
 		break;
 	case IIO_CHAN_INFO_OFFSET:
 		switch (ch->type) {
+		case IIO_ACCEL:
+			ret = st_lsm6dsr_read_cdata(sensor);
+			if (ret < 0 || !sensor->calibrated) {
+				*val = 0;
+				break;
+			}
+
+			switch (ch->channel2) {
+			case IIO_MOD_X:
+				*val = sensor->accel_offset.x;
+				break;
+			case IIO_MOD_Y:
+				*val = sensor->accel_offset.y;
+				break;
+			case IIO_MOD_Z:
+				*val = sensor->accel_offset.z;
+				break;
+			default:
+				return -EINVAL;
+			}
+			break;
+		case IIO_ANGL_VEL:
+			ret = st_lsm6dsr_read_cdata(sensor);
+			if (ret < 0 || !sensor->calibrated) {
+				*val = 0;
+				break;
+			}
+
+			switch (ch->channel2) {
+			case IIO_MOD_X:
+				*val = sensor->anglvel_offset.x;
+				break;
+			case IIO_MOD_Y:
+				*val = sensor->anglvel_offset.y;
+				break;
+			case IIO_MOD_Z:
+				*val = sensor->anglvel_offset.z;
+				break;
+			default:
+				return -EINVAL;
+			}
+			break;
 		case IIO_TEMP:
 			*val = sensor->offset;
-			ret = IIO_VAL_INT;
 			break;
 		default:
 			return -EINVAL;
 		}
+
+		ret = IIO_VAL_INT;
 		break;
 	case IIO_CHAN_INFO_SAMP_FREQ:
 		*val = (int)sensor->odr;
@@ -1295,6 +1433,122 @@ st_lsm6dsr_sysfs_reset_step_counter(struct device *dev,
 	return err < 0 ? err : size;
 }
 
+/**
+ * Do accelerometer calibration
+ *
+ * @param  dev: IIO Device.
+ * @param  attr: IIO Channel attribute.
+ * @param  buf: User buffer.
+ * @param  size: User buffer size.
+ * @return  buffer len, negative for ERROR
+ */
+static ssize_t
+st_lsm6dsr_sysfs_in_accel_calibrate_store(struct device *dev,
+					  struct device_attribute *attr,
+					  const char *buf, size_t size)
+{
+	struct iio_dev *iio_dev = dev_get_drvdata(dev);
+	struct st_lsm6dsr_sensor *sensor = iio_priv(iio_dev);
+	bool value;
+	int average;
+	int ret;
+
+	if (kstrtobool(buf, &value) || !value)
+		return -EINVAL;
+
+	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTX_L_A_ADDR,
+				      &average);
+	if (ret < 0)
+		return ret;
+	sensor->accel_offset.x = ST_LSM6DSR_ACCEL_X_HORIZON_VAL - average;
+
+	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTY_L_A_ADDR,
+				      &average);
+	if (ret < 0)
+		return ret;
+	sensor->accel_offset.y = ST_LSM6DSR_ACCEL_Y_HORIZON_VAL - average;
+
+	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTZ_L_A_ADDR,
+				      &average);
+	if (ret < 0)
+		return ret;
+	/*
+	 * NOTE: The z axis is always on the vertical direction, minus the
+	 * overflow value of the z axis to calculate the offset.
+	 */
+	sensor->accel_offset.z = ST_LSM6DSR_ACCEL_Z_HORIZON_VAL - average;
+
+	sensor->calibrated = 1;
+	ret = st_lsm6dsr_write_cdata(sensor);
+	if (ret < 0)
+		return ret;
+
+	iio_push_event(iio_dev,
+		       IIO_UNMOD_EVENT_CODE(IIO_ACCEL,
+					    0,
+					    IIO_EV_TYPE_CALIB,
+					    IIO_EV_DIR_NONE),
+		       ktime_get_boottime_ns());
+
+	return size;
+}
+
+/**
+ * Do gyroscope calibration
+ *
+ * @param  dev: IIO Device.
+ * @param  attr: IIO Channel attribute.
+ * @param  buf: User buffer.
+ * @param  size: User buffer size.
+ * @return  buffer len, negative for ERROR
+ */
+static ssize_t
+st_lsm6dsr_sysfs_in_anglvel_calibrate_store(struct device *dev,
+					    struct device_attribute *attr,
+					    const char *buf, size_t size)
+{
+	struct iio_dev *iio_dev = dev_get_drvdata(dev);
+	struct st_lsm6dsr_sensor *sensor = iio_priv(iio_dev);
+	int average;
+	bool value;
+	int ret;
+
+	if (kstrtobool(buf, &value) || !value)
+		return -EINVAL;
+
+	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTX_L_G_ADDR,
+				      &average);
+	if (ret < 0)
+		return ret;
+	sensor->anglvel_offset.x = ST_LSM6DSR_GYRO_X_STATIC_VAL - average;
+
+	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTY_L_G_ADDR,
+				      &average);
+	if (ret < 0)
+		return ret;
+	sensor->anglvel_offset.y = ST_LSM6DSR_GYRO_Y_STATIC_VAL - average;
+
+	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTZ_L_G_ADDR,
+				      &average);
+	if (ret < 0)
+		return ret;
+	sensor->anglvel_offset.z = ST_LSM6DSR_GYRO_Z_STATIC_VAL - average;
+
+	sensor->calibrated = 1;
+	ret = st_lsm6dsr_write_cdata(sensor);
+	if (ret < 0)
+		return ret;
+
+	iio_push_event(iio_dev,
+		       IIO_UNMOD_EVENT_CODE(IIO_ANGL_VEL,
+					    0,
+					    IIO_EV_TYPE_CALIB,
+					    IIO_EV_DIR_NONE),
+		       ktime_get_boottime_ns());
+
+	return size;
+}
+
 static IIO_DEV_ATTR_SAMP_FREQ_AVAIL(st_lsm6dsr_sysfs_sampling_frequency_avail);
 static IIO_DEVICE_ATTR(in_accel_scale_available, 0444,
 		       st_lsm6dsr_sysfs_scale_avail, NULL, 0);
@@ -1309,6 +1563,10 @@ static IIO_DEVICE_ATTR(hwfifo_watermark, 0644, st_lsm6dsr_get_watermark,
 		       st_lsm6dsr_set_watermark, 0);
 static IIO_DEVICE_ATTR(reset_counter, 0200, NULL,
 		       st_lsm6dsr_sysfs_reset_step_counter, 0);
+static IIO_DEVICE_ATTR(in_accel_calibrate, 0200, NULL,
+		       st_lsm6dsr_sysfs_in_accel_calibrate_store, 0);
+static IIO_DEVICE_ATTR(in_anglvel_calibrate, 0200, NULL,
+		       st_lsm6dsr_sysfs_in_anglvel_calibrate_store, 0);
 
 static struct attribute *st_lsm6dsr_acc_attributes[] = {
 	&iio_dev_attr_sampling_frequency_available.dev_attr.attr,
@@ -1316,6 +1574,7 @@ static struct attribute *st_lsm6dsr_acc_attributes[] = {
 	&iio_dev_attr_hwfifo_watermark_max.dev_attr.attr,
 	&iio_dev_attr_hwfifo_watermark.dev_attr.attr,
 	&iio_dev_attr_hwfifo_flush.dev_attr.attr,
+	&iio_dev_attr_in_accel_calibrate.dev_attr.attr,
 	NULL,
 };
 
@@ -1339,6 +1598,7 @@ static struct attribute *st_lsm6dsr_gyro_attributes[] = {
 	&iio_dev_attr_hwfifo_watermark_max.dev_attr.attr,
 	&iio_dev_attr_hwfifo_watermark.dev_attr.attr,
 	&iio_dev_attr_hwfifo_flush.dev_attr.attr,
+	&iio_dev_attr_in_anglvel_calibrate.dev_attr.attr,
 	NULL,
 };
 
