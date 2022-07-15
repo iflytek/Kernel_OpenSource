@@ -23,6 +23,8 @@
 #include <linux/iio/triggered_buffer.h>
 #include <linux/iio/kfifo_buf.h>
 #include <linux/iio/buffer.h>
+#include <linux/iio/events.h>
+#include <linux/sensor-dev.h>
 
 #define UCS12CM0_SYS_CTRL 0x00
 #define UCS12CM0_INT_CTRL 0x01
@@ -101,6 +103,20 @@
 		}, \
 	}
 
+static const struct iio_event_spec ucs12cm0_event = {
+	.type = IIO_EV_TYPE_CALIB,
+	.dir = IIO_EV_DIR_NONE,
+};
+
+#define UCS12CM0_CCT_EVENT { \
+		.type = IIO_CCT, \
+		.modified = 0, \
+		.scan_index = -1, \
+		.indexed = -1, \
+		.event_spec = &ucs12cm0_event, \
+		.num_event_specs = 1, \
+	}
+
 enum {
 	UCS12CM0_CCT_READ,
 	UCS12CM0_CCT_GREEN,
@@ -117,7 +133,10 @@ struct ucs12cm0_scan {
 
 struct ucs12cm0_data {
 	struct i2c_client *client;
-	int calibrated;
+	int result_ready;
+	wait_queue_head_t result_ready_queue;
+	u8 calibrated[UCS12CM0_CCT_ALL];
+	u16 chans[4];
 	u32 raw[UCS12CM0_CCT_ALL];
 	u32 average[UCS12CM0_CCT_ALL];
 };
@@ -134,6 +153,7 @@ static const struct iio_chan_spec ucs12cm0_channels[] = {
 	UCS12CM0_CCT_CHANNEL(UCS12CM0_CCT_GREEN, IIO_MOD_LIGHT_GREEN),
 	UCS12CM0_CCT_CHANNEL(UCS12CM0_CCT_BLUE, IIO_MOD_LIGHT_BLUE),
 	UCS12CM0_CCT_CHANNEL(UCS12CM0_CCT_WHITE, IIO_MOD_LIGHT_CLEAR),
+	UCS12CM0_CCT_EVENT,
 	IIO_CHAN_SOFT_TIMESTAMP(4),
 };
 
@@ -187,24 +207,44 @@ static int ucs12cm0_read_word(struct i2c_client *client, u8 cmd)
 
 static int ucs12cm0_read_average(struct ucs12cm0_data *data, int chan)
 {
-	u8 cmd;
 	int sum = 0;
 	int average;
 	int i;
 	int ret;
 
-	cmd = ucs12cm0_chan_regs[chan];
 	for (i = 0; i < 10; ++i) {
-		ret = ucs12cm0_read_word(data->client, cmd);
-		if (ret < 0)
-			return ret;
+		data->result_ready = 0;
+		/* Wait for the IRQ to indicate the conversion is complete */
+		ret = wait_event_timeout(data->result_ready_queue,
+					 data->result_ready,
+					 msecs_to_jiffies(800));
+		if (ret == 0)
+			return -ETIMEDOUT;
 
-		sum += ret;
+		sum += data->chans[chan];
 	}
 
 	average = sum / 10;
 
 	return average;
+}
+
+static int ucs12cm0_read_cdata(struct ucs12cm0_data *data)
+{
+	struct sensor_calibration_data cdata;
+	int ret;
+
+	ret = sensor_calibration_data_read(&cdata);
+	if (ret < 0)
+		goto out;
+
+	memcpy(data->calibrated, cdata.is_color_calibrated,
+	       sizeof(data->calibrated));
+	memcpy(data->raw, cdata.color_raw, sizeof(data->raw));
+	memcpy(data->average, cdata.color_average, sizeof(data->average));
+
+out:
+	return ret;
 }
 
 static int ucs12cm0_write_byte(struct i2c_client *client, u8 cmd, u8 val)
@@ -231,6 +271,25 @@ static int ucs12cm0_write_byte(struct i2c_client *client, u8 cmd, u8 val)
 	return 0;
 }
 
+static int ucs12cm0_write_cdata(struct ucs12cm0_data *data)
+{
+	struct sensor_calibration_data cdata;
+
+	/*
+	 * NOTE: It also return -1 if the id of sensor calibration data is
+	 * not exist. To emulate this situation, do not check the return
+	 * value.
+	 */
+	sensor_calibration_data_read(&cdata);
+
+	memcpy(cdata.is_color_calibrated, data->calibrated,
+	       sizeof(data->calibrated));
+	memcpy(cdata.color_raw, data->raw, sizeof(data->raw));
+	memcpy(cdata.color_average, data->average, sizeof(data->average));
+
+	return sensor_calibration_data_write(&cdata);
+}
+
 static int ucs12cm0_read_raw(struct iio_dev *indio_dev,
 			     struct iio_chan_spec const *chan,
 			     int *val, int *val2, long mask)
@@ -250,12 +309,14 @@ static int ucs12cm0_read_raw(struct iio_dev *indio_dev,
 		return IIO_VAL_INT;
 
 	case IIO_CHAN_INFO_SCALE:
-		if (data->calibrated) {
-			*val = data->average[chan->address];
-			*val2 = data->raw[chan->address];
-		} else {
+		ret = ucs12cm0_read_cdata(data);
+
+		if (ret < 0 || !data->calibrated[chan->address]) {
 			*val = 1;
 			*val2 = 1;
+		} else {
+			*val = data->raw[chan->address];
+			*val2 = data->average[chan->address];
 		}
 
 		return IIO_VAL_FRACTIONAL;
@@ -309,9 +370,9 @@ static int ucs12cm0_write_raw_get_fmt(struct iio_dev *indio_dev,
 	}
 }
 
-static ssize_t start_calibrating_store(struct device *dev,
-				       struct device_attribute *attr,
-				       const char *buf, size_t len)
+static ssize_t in_cct_calibrate_store(struct device *dev,
+				      struct device_attribute *attr,
+				      const char *buf, size_t len)
 {
 	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
 	struct ucs12cm0_data *data = iio_priv(indio_dev);
@@ -357,19 +418,32 @@ static ssize_t start_calibrating_store(struct device *dev,
 			 data->average[i]);
 	}
 
+	for_each_set_bit(i, &chans, UCS12CM0_CCT_ALL) {
+		data->calibrated[i] = 1;
+	}
+
 	/*
-	 * TODO: store the calibration data in the ROM because UCS12CM0
+	 * NOTE: store the calibration data in the ROM because UCS12CM0
 	 * doesn't have any rom-related register.
 	 */
-	data->calibrated = 1;
+	ret = ucs12cm0_write_cdata(data);
+	if (ret < 0)
+		return ret;
+
+	iio_push_event(indio_dev,
+		       IIO_UNMOD_EVENT_CODE(IIO_CCT,
+					    0,
+					    IIO_EV_TYPE_CALIB,
+					    IIO_EV_DIR_NONE),
+		       ktime_get_boottime_ns());
 
 	return len;
 }
 
-static IIO_DEVICE_ATTR_WO(start_calibrating, 0);
+static IIO_DEVICE_ATTR_WO(in_cct_calibrate, 0);
 
 static struct attribute *ucs12cm0_attributes[] = {
-	&iio_dev_attr_start_calibrating.dev_attr.attr,
+	&iio_dev_attr_in_cct_calibrate.dev_attr.attr,
 	NULL
 };
 
@@ -458,7 +532,7 @@ static int ucs12cm0_init(struct ucs12cm0_data *data)
 	if (ret < 0)
 		goto err;
 
-	ret = ucs12cm0_write_byte(client, UCS12CM0_ALS_TIME, 0x33);
+	ret = ucs12cm0_write_byte(client, UCS12CM0_ALS_TIME, 0x31);
 	if (ret < 0)
 		goto err;
 
@@ -529,8 +603,15 @@ static irqreturn_t ucs12cm0_interrupt_handler(int irq, void *priv)
 				  sizeof(scan.chans)) < 0)
 			goto clear_irq;
 
-		iio_push_to_buffers_with_timestamp(indio_dev, &scan,
+		if (iio_buffer_enabled(indio_dev))
+			iio_push_to_buffers_with_timestamp(indio_dev, &scan,
 						   ktime_get_boottime_ns());
+
+		if (!data->result_ready) {
+			data->result_ready = 1;
+			memcpy(data->chans, scan.chans, sizeof(data->chans));
+			wake_up(&data->result_ready_queue);
+		}
 	}
 
 clear_irq:
@@ -570,6 +651,7 @@ static int ucs12cm0_probe(struct i2c_client *client,
 	data = iio_priv(indio_dev);
 	i2c_set_clientdata(client, indio_dev);
 	data->client = client;
+	init_waitqueue_head(&data->result_ready_queue);
 
 	indio_dev->info = &ucs12cm0_info;
 	indio_dev->channels = ucs12cm0_channels;
