@@ -2726,6 +2726,10 @@ static int rk3588_usb2phy_tuning(struct rockchip_usb2phy *rphy)
 		/* Pullup iddig pin for USB3_0 OTG mode */
 		ret |= regmap_write(rphy->grf, 0x0010,
 				    GENMASK(17, 16) | 0x0003);
+
+		ret |= regmap_write(rphy->grf, 0x0008, 0x00180018);
+
+		ret |= regmap_write(rphy->grf, 0x0004, 0x0f000e00);
 	} else if (rphy->phy_cfg->reg == 0x4000) {
 		/*
 		 * Set USB2 PHY1 suspend configuration for USB3_1
