@@ -651,6 +651,12 @@ static int initr_enable_interrupts(void)
 	enable_interrupts();
 	return 0;
 }
+
+static int initr_disable_interrupts(void)
+{
+	disable_interrupts();
+	return 0;
+}
 #endif
 
 #ifdef CONFIG_CMD_NET
@@ -900,6 +906,9 @@ static init_fnc_t init_sequence_r[] = {
 #endif
 #if defined(CONFIG_USING_KERNEL_DTB) && !defined(CONFIG_ENV_IS_NOWHERE)
 	initr_env_switch,
+#endif
+#ifdef CONFIG_ARM
+	initr_disable_interrupts,
 #endif
 	/*
 	 * TODO: printing of the clock inforamtion of the board is now

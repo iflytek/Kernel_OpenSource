@@ -12,7 +12,7 @@
 /*
  * Currently, we support a timer timeout to generate a IRQ to dump cpu context.
  */
-#define ROCKCHIP_DEBUGGER_TIMEOUT	5	/* seconds */
+#define ROCKCHIP_DEBUGGER_TIMEOUT	2	/* seconds */
 
 static void rockchip_debugger_isr(int irq, void *data)
 {

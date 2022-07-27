@@ -161,6 +161,7 @@ static int do_rkusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 	int cable_ready_timeout __maybe_unused;
 	const char *s;
 
+	pr_err("do_rkusb enter\n");
 	if (argc != 4)
 		return CMD_RET_USAGE;
 
@@ -178,6 +179,7 @@ static int do_rkusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 		 * valid partition table.
 		 */
 		devnum = "0:0";
+		pr_err("nvme device type\n");
 	}
 
 	g_rkusb = &rkusb;
@@ -185,6 +187,7 @@ static int do_rkusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 	if (rc < 0)
 		return CMD_RET_FAILURE;
 
+	pr_err("rkusb init ok\n");
 	if (g_rkusb->ums[0].block_dev.if_type == IF_TYPE_MTD &&
 	    g_rkusb->ums[0].block_dev.devnum == BLK_MTD_NAND) {
 #ifdef CONFIG_CMD_GO
@@ -205,6 +208,7 @@ static int do_rkusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 		goto cleanup_rkusb;
 	}
 
+	pr_err("usb_gadget_initialize ok\n");
 	rc = fsg_init(g_rkusb->ums, g_rkusb->ums_cnt);
 	if (rc) {
 		pr_err("fsg_init failed");
@@ -212,6 +216,7 @@ static int do_rkusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 		goto cleanup_board;
 	}
 
+	pr_err("fsg_init ok\n");
 	s = env_get("serial#");
 	if (s) {
 		char *sn = (char *)calloc(strlen(s) + 1, sizeof(char));
@@ -238,6 +243,7 @@ static int do_rkusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 		goto cleanup_board;
 	}
 
+	pr_err("g_dnl_register ok\n");
 	/* Timeout unit: seconds */
 	cable_ready_timeout = UMS_CABLE_READY_TIMEOUT;
 
@@ -280,8 +286,10 @@ static int do_rkusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 			goto cleanup_register;
 		}
 	}
+	pr_err("do rockusb complete\n");
 
 cleanup_register:
+	pr_err("cleanup_register\n");
 	g_dnl_unregister();
 cleanup_board:
 	usb_gadget_release(controller_index);
