@@ -1724,12 +1724,13 @@ static int sc8551_init_device(struct sc8551 *sc)
 	int ret;
 
 	/* Reset registers to their default values */
+	/*
 	ret = sc8551_update_bits(sc,
 				 SC8551_REG_0B,
 				 SC8551_REG_RST_MASK,
 				 SC8551_REG_RST_ENABLE << SC8551_REG_RST_SHIFT);
 	if (ret)
-		return ret;
+		return ret; */
 	ret = sc8551_enable_wdt(sc, false);
 	if (ret)
 		return ret;
@@ -1852,9 +1853,8 @@ static void sc8551_create_device_node(struct device *dev)
 
 static enum power_supply_property sc8551_charger_props[] = {
 	POWER_SUPPLY_PROP_PRESENT,
-	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_CP_CHARGING_ENABLED,
-	POWER_SUPPLY_PROP_ONLINE,
+//	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT,
@@ -1885,9 +1885,6 @@ static int sc8551_charger_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CP_CHARGING_ENABLED:
 		sc8551_check_charge_enabled(sc, &sc->charge_enabled);
 		val->intval = sc->charge_enabled;
-		break;
-	case POWER_SUPPLY_PROP_STATUS:
-		val->intval = 0;
 		break;
 	case POWER_SUPPLY_PROP_PRESENT:
 		val->intval = sc->usb_present;
@@ -2014,7 +2011,7 @@ static int sc8551_psy_register(struct sc8551 *sc)
 
 	sc->psy_desc.name = "sc8551-standalone";
 
-	sc->psy_desc.type = POWER_SUPPLY_TYPE_CHARGE_PUMP;
+	sc->psy_desc.type = POWER_SUPPLY_TYPE_USB_PD;
 	sc->psy_desc.properties = sc8551_charger_props;
 	sc->psy_desc.num_properties = ARRAY_SIZE(sc8551_charger_props);
 	sc->psy_desc.get_property = sc8551_charger_get_property;
@@ -2039,7 +2036,8 @@ static int sc8551_psy_register(struct sc8551 *sc)
 static irqreturn_t sc8551_charger_interrupt(int irq, void *dev_id)
 {
 	struct sc8551 *sc = dev_id;
-	int ret, value;
+	int ret, value, addr;
+	u8 data;
 
 	ret = sc8551_get_adc_data(sc, ADC_VOUT, &value);
 	if (!ret)
@@ -2063,6 +2061,17 @@ static irqreturn_t sc8551_charger_interrupt(int irq, void *dev_id)
 	ret = sc8551_get_adc_data(sc, ADC_IBAT, &value);
 	if (!ret)
 		sc->ibat_curr = value;
+
+
+	dev_err(sc->dev, "vbus_vol %d vbat_vol(vout) %d vout %d, vac: %d\n",
+		sc->vbus_volt, sc->vbat_volt, sc->vout_volt, sc->vac_volt);
+	dev_err(sc->dev, "ibus_curr %d ibat_curr %d\n", sc->ibus_curr, sc->ibat_curr);
+	dev_err(sc->dev, "die_temp %d\n", sc->die_temp);
+
+	for (addr = SC8551_REG_00; addr <= SC8551_REG_36; addr++) {
+		ret = sc8551_read_byte(sc, addr, &data);
+		printk("addr[0x%x]: 0x%x\n", addr, data);
+	}
 
 	sc8551_check_alarm_status(sc);
 	sc8551_check_fault_status(sc);
