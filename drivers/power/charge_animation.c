@@ -493,6 +493,47 @@ static int sys_shutdown(struct udevice *dev)
 	return 0;
 }
 
+static int sys_batttery_temperature_agro(struct udevice *dev)
+{
+	struct charge_animation_priv *priv = dev_get_priv(dev);
+	struct udevice *charger = priv->charger;
+	struct udevice *fg = priv->fg;
+	int temperature;
+	int charging;
+
+	temperature = fuel_gauge_get_temperature(fg);
+	printf("temperature: %d\n", temperature);
+	printf("battery temperature: %d.%d\n", temperature / 10, temperature % 10);
+
+	if (0xFFFF != temperature) {
+		printf("battery temperature: %d.%d\n",  temperature / 10, temperature % 10);
+		if ((temperature  < -200) || (temperature > 680)) {
+			printf("the temperature < -20 || temperature > 68\n");
+			charging = fg_charger_get_chrg_online(dev);
+			if (charging <= 0) {
+				printf("temperature(%d.%d) [ < -20 || > 68], Not charging system Shutdown...\n",
+				       temperature / 10, temperature % 10);
+				sys_shutdown(dev);
+ 			}
+  		}
+		if (temperature < 0)
+			charger_set_disable(charger);
+		if (temperature > 600)
+			charger_set_disable(charger);
+		if ((temperature > 0) && (temperature < 600)) {
+			charger_set_enable(charger);
+			if (temperature < 150)
+				charger_set_current(charger, 2000 * 1000);
+			else
+				charger_set_current(charger, 3000 * 1000);
+			if (temperature > 450)
+				charger_set_charger_voltage(charger, 4200 * 1000);
+		}		
+	}
+
+	return 0;
+}
+
 static int charge_extrem_low_power(struct udevice *dev)
 {
 	struct charge_animation_pdata *pdata = dev_get_platdata(dev);
@@ -501,11 +542,14 @@ static int charge_extrem_low_power(struct udevice *dev)
 	int voltage, soc, charging = 1;
 	static int timer_initialized;
 
+	sys_batttery_temperature_agro(dev);
+
 	voltage = fuel_gauge_get_voltage(fg);
 	if (voltage < 0)
 		return -EINVAL;
 
-	while (voltage < pdata->low_power_voltage + 50) {
+	while ( voltage < pdata->low_power_voltage + 50) {
+		sys_batttery_temperature_agro(dev);
 		/* Check charger online */
 		charging = fg_charger_get_chrg_online(dev);
 		if (charging <= 0) {
@@ -610,6 +654,10 @@ static int charge_animation_show(struct udevice *dev)
 	/* Not valid charge mode, exit */
 #ifdef CONFIG_RKIMG_BOOTLOADER
 	boot_mode = rockchip_get_boot_mode();
+	printf("+++++++++++++++++++bootmode1111: %d\n", boot_mode);
+//		boot_mode = rockchip_get_boot_mode();
+	//printf("+++++++++++++++++++bootmode2222: %d\n", boot_mode);
+
 	if ((boot_mode != BOOT_MODE_CHARGING) &&
 	    (boot_mode != BOOT_MODE_UNDEFINE)) {
 		printf("Exit charge: due to boot mode\n");

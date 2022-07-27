@@ -19,7 +19,14 @@
 
 DECLARE_GLOBAL_DATA_PTR;
 
-#define COMPAT_ROCKCHIP_CW221X "cw221x"
+static int dbg_enable = 1;
+
+#define CW_DBG(args...) \
+	do { \
+		if (dbg_enable) { \
+			printf(args); \
+		} \
+	} while (0)
 
 #define REG_CHIP_ID		0x00
 #define REG_VCELL_H		0x02
@@ -85,11 +92,7 @@ DECLARE_GLOBAL_DATA_PTR;
 #define CW221X_PROFILE_NOT_READY	2
 #define CW221X_PROFILE_NEED_UPDATE	3
 
-#define CW2215_MARK			0x80
-#define CW2217_MARK			0x40
-#define CW2218_MARK			0x00
-
-static unsigned char config_profile_info[SIZE_OF_PROFILE] = {
+static u8 config_profile_info[SIZE_OF_PROFILE] = {
 	0x5A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xA0, 0xB2,
 	0xC2, 0xCA, 0xC2, 0xBD, 0x9C, 0x5C, 0x38, 0xFF, 0xFF, 0xC4,
 	0x86, 0x74, 0x60, 0x55, 0x4F, 0x4D, 0x4B, 0x80, 0xC0, 0xDB,
@@ -111,17 +114,6 @@ enum charger_type {
 struct cw221x_info {
 	struct udevice *dev;
 	int capacity;
-	unsigned char *cw_bat_config_info;
-	int divider_res1;
-	int divider_res2;
-	int hw_id_check;
-	struct gpio_desc hw_id0;
-	struct gpio_desc hw_id1;
-	int support_dc_adp;
-	struct gpio_desc dc_det_gpio;
-	int dc_det_flag;
-	bool dual_cell;
-
 	u8 *bat_profile;
 	int chip_id;
 	int voltage;
@@ -132,7 +124,6 @@ struct cw221x_info {
 	long cw_current;
 	int cycle;
 	int soh;
-	int fw_version;
 };
 
 static u8 cw221x_read(struct cw221x_info *cw221x, u8 reg)
@@ -142,14 +133,14 @@ static u8 cw221x_read(struct cw221x_info *cw221x, u8 reg)
 
 	ret = dm_i2c_read(cw221x->dev, reg, &val, 1);
 	if (ret) {
-		debug("write error to device: %p register: %#x!",
-		      cw221x->dev, reg);
+		printf("write error to device: %p register: %#x!",
+		       cw221x->dev, reg);
 		return ret;
 	}
 
 	return val;
 }
-#if 0
+
 static int cw221x_write(struct cw221x_info *cw221x, u8 reg, u8 val)
 {
 	int ret;
@@ -163,7 +154,7 @@ static int cw221x_write(struct cw221x_info *cw221x, u8 reg, u8 val)
 
 	return 0;
 }
-#endif
+
 static u16 cw221x_read_half_word(struct cw221x_info *cw221x, int reg)
 {
 	u8 vall, valh;
@@ -176,19 +167,23 @@ static u16 cw221x_read_half_word(struct cw221x_info *cw221x, int reg)
 	return val;
 }
 
-static int cw221x_parse_config_info(struct cw221x_info *cw221x)
+static int cw221x_ofdata_to_platdata(struct udevice *dev)
 {
+	struct cw221x_info *cw221x = dev_get_priv(dev);
 	int i, len, size;
 	const u8 *info;
-	struct udevice *dev = cw221x->dev;
 
-	if (!dev_read_prop(dev, "cellwise,battery-profile", &len))
-		return -EINVAL;
+	if (!dev_read_prop(dev, "cellwise,battery-profile", &len) ||
+	    (len != SIZE_OF_PROFILE)) {
+		cw221x->bat_profile = config_profile_info;
+		return 0;
+	}
 
-	size = sizeof(*cw221x->cw_bat_config_info) * len;
-	cw221x->cw_bat_config_info = calloc(size, 1);
-	if (!cw221x->cw_bat_config_info) {
-		debug("calloc cw_bat_config_info fail\n");
+	CW_DBG("use dts profile\n");
+	size = sizeof(*cw221x->bat_profile) * len;
+	cw221x->bat_profile = calloc(size, 1);
+	if (!cw221x->bat_profile) {
+		debug("calloc bat_profile fail\n");
 		return -EINVAL;
 	}
 
@@ -198,21 +193,11 @@ static int cw221x_parse_config_info(struct cw221x_info *cw221x)
 		return -EINVAL;
 	}
 	for (i = 0; i < len; i++) {
-		cw221x->cw_bat_config_info[i] = info[i];
-		debug("%#x ", cw221x->cw_bat_config_info[i]);
-		if ((i+1) % 8 == 0)
+		cw221x->bat_profile[i] = info[i];
+		CW_DBG("%#x ", cw221x->bat_profile[i]);
+		if ((i + 1) % 8 == 0)
 			debug("\n");
 	}
-
-	return 0;
-}
-
-static int cw221x_ofdata_to_platdata(struct udevice *dev)
-{
-	struct cw221x_info *cw221x = dev_get_priv(dev);
-
-	cw221x->dev = dev;
-	cw221x_parse_config_info(cw221x);
 
 	return 0;
 }
@@ -233,13 +218,12 @@ static int cw221x_get_vol(struct cw221x_info *cw221x)
 		if (value16_2 < 0)
 			return -1;
 		voltage = value16_2 * 5 / 16;
-		printf("the cw221x voltage=%d\n", voltage);
 
 		return voltage;
 	}
 
 	voltage = value16 * 5 / 16;
-	printf("line: %d cw221x voltage=%d\n", __LINE__, voltage);
+	CW_DBG("cw221x voltage:%d\n", voltage);
 
 	return voltage;
 }
@@ -287,19 +271,31 @@ static bool cw221x_check_charge(struct cw221x_info *cw221x)
 
 static int cw221x_get_soc(struct cw221x_info *cw221x)
 {
-	int cap, i = 0;
+	int ui_100 = CW_UI_FULL;
+	int ui_soc;
+	u16 value16, value16_1, value16_2;
 
-	while (i < 10) {
-		cap = cw221x_read(cw221x, REG_SOH);
-		if ((cap < 0) || (cap > 100))
-			cap = cw221x->capacity;
-		i++;
-		if (cap)
-			break;
+	value16 = cw221x_read_half_word(cw221x, REG_SOC_INT);
+	mdelay(10);
+
+	value16_1 = cw221x_read_half_word(cw221x, REG_SOC_INT);
+	mdelay(10);
+
+	if (value16 != value16_1) {
+		value16_2 = cw221x_read_half_word(cw221x, REG_SOC_INT);
+		if (value16_2 < 0)
+			return -1;
+
+		value16 = value16_2;
 	}
-	cw221x->capacity = cap;
-	printf("soc: %d\n", cap);
-	return cw221x->capacity;
+
+	ui_soc = value16 * 100 / (ui_100 * 256);
+
+	if (ui_soc >= 100)
+		ui_soc = 100;
+	CW_DBG("sco: %d\n", ui_soc);
+
+	return ui_soc;
 }
 
 static int cw221x_update_get_soc(struct udevice *dev)
@@ -309,16 +305,205 @@ static int cw221x_update_get_soc(struct udevice *dev)
 	return cw221x_get_soc(cw221x);
 }
 
-static int cw221x_update_get_voltage(struct udevice *dev)
+/*
+ * The 0x00 register is an UNSIGNED 8bit read-only register. Its value is
+ * fixed to 0xA0 in shutdown mode and active mode.
+ */
+static void cw221X_get_chip_id(struct cw221x_info *cw221x)
 {
-	struct cw221x_info *cw221x = dev_get_priv(dev);
+	cw221x->chip_id = cw221x_read(cw221x, REG_CHIP_ID);
+}
 
-	return cw221x_get_vol(cw221x);
+static int cw221X_active(struct cw221x_info *cw221x)
+{
+	unsigned char reg_val = CONFIG_MODE_RESTART;
+
+	cw221x_write(cw221x, REG_MODE_CONFIG, reg_val);
+	mdelay(20);
+	reg_val = CONFIG_MODE_ACTIVE;
+	cw221x_write(cw221x, REG_MODE_CONFIG, reg_val);
+	mdelay(20);
+
+	return 0;
+}
+
+static int cw221X_sleep(struct cw221x_info *cw221x)
+{
+	unsigned char reg_val = CONFIG_MODE_RESTART;
+
+	cw221x_write(cw221x, REG_MODE_CONFIG, reg_val);
+	mdelay(20);
+	reg_val = CONFIG_MODE_SLEEP;
+	cw221x_write(cw221x, REG_MODE_CONFIG, reg_val);
+	mdelay(20);
+
+	return 0;
+}
+
+static int cw_write_profile(struct cw221x_info *cw221x, u8 buf[])
+{
+	int ret;
+	int i;
+
+	for (i = 0; i < SIZE_OF_PROFILE; i++) {
+		ret = cw221x_write(cw221x, REG_BAT_PROFILE + i, buf[i]);
+		if (ret < 0) {
+			printf("write error\n");
+			return ret;
+		}
+	}
+
+	return ret;
+}
+
+/*
+ * Get the cw221X running state
+ * Determine whether the profile needs to be updated
+ */
+static int cw221X_get_state(struct cw221x_info *cw221x)
+{
+	unsigned char reg_val;
+	int i;
+
+	reg_val = cw221x_read(cw221x, REG_MODE_CONFIG);
+	printf("%s, %d\n", __func__, __LINE__);
+	if (reg_val != CONFIG_MODE_ACTIVE)
+		return CW221X_NOT_ACTIVE;
+
+	reg_val = cw221x_read(cw221x, REG_SOC_ALERT);
+	printf("%s, %d\n", __func__, __LINE__);
+	if (0x00 == (reg_val & CONFIG_UPDATE_FLG))
+		return CW221X_PROFILE_NOT_READY;
+
+	for (i = 0; i < SIZE_OF_PROFILE; i++) {
+		reg_val = cw221x_read(cw221x, (REG_BAT_PROFILE + i));
+		if (cw221x->bat_profile[i] != reg_val)
+			break;
+	}
+	printf("%s, %d\n", __func__, __LINE__);
+	if (i != SIZE_OF_PROFILE)
+		return CW221X_PROFILE_NEED_UPDATE;
+	printf("%s, %d\n", __func__, __LINE__);
+
+	return 0;
+}
+
+static int cw_config_start_ic(struct cw221x_info *cw221x)
+{
+	int count = 0;
+	int reg_val;
+	int ret;
+
+	cw221X_sleep(cw221x);
+	cw_write_profile(cw221x, cw221x->bat_profile);
+	cw221X_active(cw221x);
+
+	/* set UPDATE_FLAG AND SOC INTTERRUP VALUE */
+	reg_val = CONFIG_UPDATE_FLG | GPIO_SOC_IRQ_VALUE;
+	ret = cw221x_write(cw221x, REG_SOC_ALERT, reg_val);
+	if (ret < 0)
+		return ret;
+
+	/* close all interruptes */
+	reg_val = 0;
+	ret = cw221x_write(cw221x, REG_GPIO_CONFIG, reg_val);
+	if (ret < 0)
+		return ret;
+
+	while (CW_TRUE) {
+		mdelay(CW_SLEEP_100MS);
+		reg_val = cw221x_read(cw221x, REG_IC_STATE);
+		if (IC_READY_MARK == (reg_val & IC_READY_MARK))
+			break;
+		count++;
+		if (count >= CW_SLEEP_COUNTS) {
+			cw221X_sleep(cw221x);
+			return -1;
+		}
+	}
+	return 0;
+}
+
+static int cw221X_init(struct cw221x_info *cw221x)
+{
+	int ret;
+
+	cw221X_get_chip_id(cw221x);
+	if (cw221x->chip_id != IC_VCHIP_ID) {
+		printf("not cw221X\n");
+		return -EINVAL;
+	}
+
+	printf("cw221X:\n");
+	ret = cw221X_get_state(cw221x);
+
+	if (ret != 0) {
+		CW_DBG("need update profile; %d\n", ret);
+		ret = cw_config_start_ic(cw221x);
+		if (ret < 0)
+			return ret;
+	} else {
+		CW_DBG("not need update profile\n");
+	}
+
+	CW_DBG("cw221X init success!\n");
+
+	return 0;
+}
+
+/* get complement code function, unsigned short must be U16 */
+static long get_complement_code(unsigned short raw_code)
+{
+	long complement_code;
+	int dir;
+
+	if (0 != (raw_code & COMPLEMENT_CODE_U16)) {
+		dir = -1;
+		raw_code =  (0xFFFF - raw_code) + 1;
+	} else {
+		dir = 1;
+	}
+	complement_code = (long)raw_code * dir;
+
+	return complement_code;
+}
+
+static int cw221x_get_current(struct cw221x_info *cw221x)
+{
+	long long cw_current;
+	u16 value16;
+
+	value16 = cw221x_read_half_word(cw221x, REG_CURRENT_H);
+
+	cw_current = get_complement_code(value16);
+
+	cw_current = cw_current * 1600 / USER_RSENSE;
+
+	CW_DBG("current: %lld\n", cw_current);
+
+	return cw_current;
 }
 
 static int cw221x_update_get_current(struct udevice *dev)
 {
-	return 0;
+	struct cw221x_info *cw221x = dev_get_priv(dev);
+
+	return cw221x_get_current(cw221x);
+}
+
+static int cw221x_get_temperature(struct udevice *dev)
+{
+	struct cw221x_info *cw221x = dev_get_priv(dev);
+	unsigned char reg_val;
+	int temp;
+
+	reg_val = cw221x_read(cw221x, REG_TEMP);
+
+	temp = (int)reg_val * 10 / 2 - 400;
+
+//	return 550;
+	CW_DBG("temperature: %d\n", temp);
+	return temp;
 }
 
 static bool cw221x_update_get_chrg_online(struct udevice *dev)
@@ -326,6 +511,15 @@ static bool cw221x_update_get_chrg_online(struct udevice *dev)
 	struct cw221x_info *cw221x = dev_get_priv(dev);
 
 	return cw221x_check_charge(cw221x);
+}
+
+static int cw221x_update_get_voltage(struct udevice *dev)
+{
+	struct cw221x_info *cw221x = dev_get_priv(dev);
+
+	cw221x_get_current(cw221x);
+	cw221x_get_temperature(dev);
+	return cw221x_get_vol(cw221x);
 }
 
 static int cw221x_capability(struct udevice *dev)
@@ -338,26 +532,19 @@ static struct dm_fuel_gauge_ops cw221x_fg_ops = {
 	.get_soc = cw221x_update_get_soc,
 	.get_voltage = cw221x_update_get_voltage,
 	.get_current = cw221x_update_get_current,
+	.get_temperature = cw221x_get_temperature,
 	.get_chrg_online = cw221x_update_get_chrg_online,
 };
-
-static int cw221x_fg_cfg(struct cw221x_info *cw221x)
-{
-	return 0;
-
-	cw221x->cw_bat_config_info = config_profile_info;
-	return 0;
-}
 
 static int cw221x_fg_probe(struct udevice *dev)
 {
 	struct cw221x_info *cw221x = dev_get_priv(dev);
 
 	cw221x->dev = dev;
-	cw221x_fg_cfg(cw221x);
-	printf("xxxxxxxxxxxxxxxxxxxxxxxxxxxcw221x_fg_probexxxxxxxxxxxxxxxxxxxxxxxx\n");
-	printf("vol: %d, soc: %d\n",
-	      cw221x_get_vol(cw221x), cw221x_get_soc(cw221x));
+
+	cw221X_init(cw221x);
+	printf("cw221x vol: %d, soc: %d\n",
+	       cw221x_get_vol(cw221x), cw221x_get_soc(cw221x));
 
 	return 0;
 }

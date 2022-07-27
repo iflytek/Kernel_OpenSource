@@ -8,6 +8,7 @@
 #include <dm.h>
 #include <dm/device.h>
 #include <dm/uclass.h>
+#include <irq-generic.h>
 #include <power/fuel_gauge.h>
 #include <power/pmic.h>
 #include <power/power_delivery/power_delivery.h>
@@ -15,9 +16,14 @@
 
 DECLARE_GLOBAL_DATA_PTR;
 
-#define SGM4154x_MANUFACTURER	"SGMICRO"
-#define SGM4154x_NAME		"sgm41542"
-#define SGM4154x_PN_ID		(BIT(6) | BIT(5) | BIT(3))
+static int dbg_enable = 1;
+
+#define SGM_DBG(args...) \
+	do { \
+		if (dbg_enable) { \
+			printf(args); \
+		} \
+	} while (0)
 
 /* define register */
 #define SGM4154x_CHRG_CTRL_0	0x00
@@ -160,10 +166,20 @@ DECLARE_GLOBAL_DATA_PTR;
 
 struct sgm41542 {
 	struct udevice *dev;
-	u32 ichg;
-	u32 chip_id;
 	struct udevice *pd;
 	bool pd_online;
+	u32 init_count;
+	u32 ichg;
+	u32 vchg;
+	int irq;
+};
+
+enum power_supply_type {
+	POWER_SUPPLY_TYPE_UNKNOWN = 0,
+	POWER_SUPPLY_TYPE_USB,          /* Standard Downstream Port */
+	POWER_SUPPLY_TYPE_USB_DCP,      /* Dedicated Charging Port */
+	POWER_SUPPLY_TYPE_USB_CDP,      /* Charging Downstream Port */
+	POWER_SUPPLY_TYPE_USB_FLOATING, /* DCP without shorting D+/D- */
 };
 
 static int sgm41542_read(struct sgm41542 *charger, uint reg)
@@ -193,7 +209,10 @@ static int sgm41542_write(struct sgm41542 *charger, uint reg, u16 val)
 	return 0;
 }
 
-static int sgm41542_update_bits(struct sgm41542 *charger, uint offset, uint mask, uint val)
+static int sgm41542_update_bits(struct sgm41542 *charger,
+				uint offset,
+				uint mask,
+				uint val)
 {
 	int reg;
 
@@ -202,28 +221,38 @@ static int sgm41542_update_bits(struct sgm41542 *charger, uint offset, uint mask
 	reg &= ~mask;
 
 	return sgm41542_write(charger, offset, reg | val);
-
 }
 
-static bool sgm41542_charger_status(struct udevice *dev)
+static int sgm4154x_set_input_curr_lim(struct sgm41542 *charger, int iindpm)
 {
-        struct sgm41542 *charger = dev_get_priv(dev);
-        int state_of_charger;
-        u16 value;
-        int i = 0;
+	int reg_val;
+	int ret;
+iindpm = 2000 * 1000;
+	if (iindpm < SGM4154x_IINDPM_I_MIN_uA)
+		iindpm = SGM4154x_IINDPM_I_MIN_uA;
+	if (iindpm > SGM4154x_IINDPM_I_MAX_uA)
+		iindpm = SGM4154x_IINDPM_I_MAX_uA;
 
-__retry:
-        value = sgm41542_read(charger, SGM4154x_CHRG_STAT);
-        state_of_charger = !!(value & SGM4154x_PG_STAT);
-        if (!state_of_charger && charger->pd_online) {
-                if (i < 3) {
-                        i++;
-                        mdelay(20);
-                        goto __retry;
-                }
-        }
+	if (iindpm >= SGM4154x_IINDPM_I_MIN_uA && iindpm <= 3100000)
+		reg_val = (iindpm - SGM4154x_IINDPM_I_MIN_uA) / SGM4154x_IINDPM_STEP_uA;
+	else if (iindpm > 3100000)
+		reg_val = 0x1E;
 
-        return state_of_charger;
+	ret = sgm41542_update_bits(charger,
+				   SGM4154x_CHRG_CTRL_0,
+				   SGM4154x_IINDPM_I_MASK,
+				   reg_val);
+
+	return ret;
+}
+
+static int sgm41542_get_usb_type(void)
+{
+#ifdef CONFIG_PHY_ROCKCHIP_INNO_USB2
+	return rockchip_chg_get_type();
+#else
+	return 0;
+#endif
 }
 
 static int sgm41542_charger_capability(struct udevice *dev)
@@ -231,138 +260,268 @@ static int sgm41542_charger_capability(struct udevice *dev)
 	return FG_CAP_CHARGER;
 }
 
-static int sgm41542_get_usb_type(void)
-{
-#ifdef CONFIG_PHY_ROCKCHIP_INNO_USB2
-        return rockchip_chg_get_type();
-#else
-        return 0;
-#endif
-}
-#if 0
-static int sgm41542_get_pd_output_val(struct sgm41542 *charger,
-                                     int *vol, int *cur)
-{
-        struct power_delivery_data pd_data;
-        int ret;
-
-        if (!charger->pd)
-                return -EINVAL;
-
-        memset(&pd_data, 0, sizeof(pd_data));
-        ret = power_delivery_get_data(charger->pd, &pd_data);
-        if (ret)
-                return ret;
-        if (!pd_data.online || !pd_data.voltage || !pd_data.current)
-                return -EINVAL;
-
-        *vol = pd_data.voltage;
-        *cur = pd_data.current;
-        charger->pd_online = pd_data.online;
-
-        return 0;
-}
-#endif
-static int sgm4154x_set_input_curr_lim(struct sgm41542 *charger, int iindpm)
+static int sgm4154x_set_ichrg_curr(struct sgm41542 *charger, int uA)
 {
 	int reg_val;
 	int ret;
 
-	printf("%s, %d\n", __func__, __LINE__);
+	if (uA < SGM4154x_ICHRG_I_MIN_uA)
+		uA = SGM4154x_ICHRG_I_MIN_uA;
+	else if (uA > charger->ichg)
+		uA = uA > charger->ichg;
 
-	if (iindpm < SGM4154x_IINDPM_I_MIN_uA)
-		iindpm = SGM4154x_IINDPM_I_MIN_uA;
-	if (iindpm > SGM4154x_IINDPM_I_MAX_uA)
-		iindpm = SGM4154x_IINDPM_I_MAX_uA;
-
-	if (iindpm >= SGM4154x_IINDPM_I_MIN_uA && iindpm <= 3100000)
-		reg_val = (iindpm-SGM4154x_IINDPM_I_MIN_uA) / SGM4154x_IINDPM_STEP_uA;
-	else if (iindpm > 3100000)
-		reg_val = 0x1E;
-	printf("%s, %d\n", __func__, __LINE__);
+	reg_val = uA / SGM4154x_ICHRG_I_STEP_uA;
 
 	ret = sgm41542_update_bits(charger,
-				 SGM4154x_CHRG_CTRL_0,
-				 SGM4154x_IINDPM_I_MASK,
-				 reg_val);
-	printf("%s, %d\n", __func__, __LINE__);
+				   SGM4154x_CHRG_CTRL_2,
+				   SGM4154x_ICHRG_CUR_MASK,
+				   reg_val);
+	if (ret)
+		printf("set icharge current error!\n");
 
 	return ret;
-
 }
 
-static void sgm41542_charger_current_init(struct sgm41542 *charger)
+static int sgm4154x_set_chrg_volt(struct sgm41542 *charger, int chrg_volt)
 {
-#if 0
+	int reg_val;
+	int ret;
 
-        int sdp_inputcurrent = 1000 * 1000;
-        int dcp_inputcurrent = 1500 * 1000;
-        int pd_inputvol,  pd_inputcurrent;
-if (0) {
-        if (!sgm41542_get_pd_output_val(charger, &pd_inputvol,
-                                       &pd_inputcurrent)) {
-                printf("sgm41542: pd charge %duV, %duA\n", pd_inputvol, pd_inputcurrent);
+	if (chrg_volt < SGM4154x_VREG_V_MIN_uV)
+		chrg_volt = SGM4154x_VREG_V_MIN_uV;
+	else if (chrg_volt > SGM4154x_VREG_V_MAX_uV)
+		chrg_volt = SGM4154x_VREG_V_MAX_uV;
+
+	reg_val = (chrg_volt - SGM4154x_VREG_V_MIN_uV) / SGM4154x_VREG_V_STEP_uV;
+	reg_val = reg_val << 3;
+	SGM_DBG("reg_val: 0x%x\n", reg_val);
+	ret = sgm41542_update_bits(charger,
+				   SGM4154x_CHRG_CTRL_4,
+				   SGM4154x_VREG_V_MASK,
+				   reg_val);
+
+	return ret;
+}
+
+static int sgm41542_set_charger_voltage(struct udevice *dev, int uV)
+{
+	struct sgm41542 *charger = dev_get_priv(dev);
+
+	SGM_DBG("SGM41542: charger voltage %d\n", uV);	
+	return sgm4154x_set_chrg_volt(charger, uV);
+}
+
+static int sgm41542_charger_enable(struct udevice *dev)
+{
+	struct sgm41542 *charger = dev_get_priv(dev);
+
+	SGM_DBG("SGM41542: charger enable\n");
+	sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_1,
+					     SGM4154x_CHRG_EN,
+					     SGM4154x_CHRG_EN);
+	return 0;
+}
+
+static int sgm41542_charger_disable(struct udevice *dev)
+{
+	struct sgm41542 *charger = dev_get_priv(dev);
+
+	SGM_DBG("SGM41542: charger disable\n");
+	sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_1,
+					     SGM4154x_CHRG_EN,
+					     0);
+	return 0;
+}
+
+static int sgm41542_charger_current(struct udevice *dev, int uA)
+{
+	struct sgm41542 *charger = dev_get_priv(dev);
+
+	SGM_DBG("SGM41542: charger current: %d\n", uA);
+	return sgm4154x_set_ichrg_curr(charger, uA);
+}
+
+static int sgm41542_get_pd_output_val(struct sgm41542 *charger,
+				      int *vol,
+				      int *cur)
+{
+	struct power_delivery_data pd_data;
+	int ret;
+
+	if (!charger->pd)
+		return -EINVAL;
+
+	memset(&pd_data, 0, sizeof(pd_data));
+	ret = power_delivery_get_data(charger->pd, &pd_data);
+	if (ret)
+		return ret;
+	if (!pd_data.online || !pd_data.voltage || !pd_data.current)
+		return -EINVAL;
+
+	*vol = pd_data.voltage;
+	*cur = pd_data.current;
+	charger->pd_online = pd_data.online;
+
+	return 0;
+}
+
+static void sgm41542_charger_input_current_init(struct sgm41542 *charger)
+{
+	int sdp_inputcurrent = 500 * 1000;
+	int dcp_inputcurrent = 2000 * 1000;
+	int pd_inputvol, pd_inputcurrent;
+	int ret;
+
+	if (!charger->pd) {
+		ret = uclass_get_device(UCLASS_PD, 0, &charger->pd);
+		if (ret) {
+			if (ret == -ENODEV)
+				printf("Can't find PD\n");
+			else
+				printf("Get UCLASS PD failed: %d\n", ret);
+			charger->pd = NULL;
+		}
+	}
+	if (!sgm41542_get_pd_output_val(charger, &pd_inputvol, &pd_inputcurrent)) {
 		sgm4154x_set_input_curr_lim(charger, pd_inputcurrent);
-        } else {
-                if (sgm41542_get_usb_type() > 1)
-					sgm4154x_set_input_curr_lim(charger, dcp_inputcurrent);
-                else
-					sgm4154x_set_input_curr_lim(charger, sdp_inputcurrent);
-        }
-#endif
-	printf("%s, %d\n", __func__, __LINE__);
-	if (sgm41542_get_usb_type() > 1)
-		sgm4154x_set_input_curr_lim(charger, 1000 * 1000);
-	else
-		sgm4154x_set_input_curr_lim(charger, 2000 * 1000);
-	printf("%s, %d\n", __func__, __LINE__);
+	} else {
+		SGM_DBG("normal adapter\n");
+		if (sgm41542_get_usb_type() == POWER_SUPPLY_TYPE_USB_DCP)
+			sgm4154x_set_input_curr_lim(charger, dcp_inputcurrent);
+		else if (sgm41542_get_usb_type() == POWER_SUPPLY_TYPE_USB_CDP)
+			sgm4154x_set_input_curr_lim(charger, dcp_inputcurrent);
+		else if (sgm41542_get_usb_type() == POWER_SUPPLY_TYPE_USB_FLOATING)
+			sgm4154x_set_input_curr_lim(charger, dcp_inputcurrent);
+		else
+			sgm4154x_set_input_curr_lim(charger, sdp_inputcurrent);
+	}
+}
+
+static bool sgm41542_charger_status(struct udevice *dev)
+{
+	struct sgm41542 *charger = dev_get_priv(dev);
+	int state_of_charger;
+	u16 value;
+	int i = 0;
+
+__retry:
+	value = sgm41542_read(charger, SGM4154x_CHRG_STAT);
+	state_of_charger = !!(value & SGM4154x_PG_STAT);
+	if (!state_of_charger && charger->pd_online) {
+		if (i < 3) {
+			i++;
+			mdelay(20);
+			goto __retry;
+		}
+	}
+
+	if ((state_of_charger) && (charger->init_count < 5)) {
+		sgm41542_charger_input_current_init(charger);
+		sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_1,
+				     SGM4154x_CHRG_EN,
+				     SGM4154x_CHRG_EN);
+		charger->init_count++;
+	}
+
+	SGM_DBG("dump register:\n");
+
+	return state_of_charger;
+}
+
+static void sgm41542_irq_handler(int irq, void *data)
+{
+//	int i;
+
+//	printf("sgm42542 irq!\n");
+//	for (i = 0; i < 0x0f; i++)
+//		SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
+
 }
 
 static int sgm41542_ofdata_to_platdata(struct udevice *dev)
 {
- //       struct sgm41542 *charger = dev_get_priv(dev);
+	struct sgm41542 *charger = dev_get_priv(dev);
+	u32 interrupt, phandle;
+	int ret;
 
-   //     charger->dev = dev;
-//        charger->ichg = dev_read_u32_default(dev, "ti,charge-current", 0);
+	charger->dev = dev;
+	charger->ichg = dev_read_u32_default(dev,
+					     "vbat-current-limit-microamp",
+					     0);
+	if (charger->ichg == 0)
+		charger->ichg = 3000 * 1000;
+	charger->vchg = dev_read_u32_default(dev,
+					     "vbat-voltage-limit-microamp",
+					     0);
+	if (charger->vchg == 0)
+		charger->vchg = 4400 * 1000;
+	SGM_DBG("charger->ichg: %d\n", charger->ichg);
+	SGM_DBG("charger->vchg: %d\n", charger->vchg);
 
-        return 0;
+	phandle = dev_read_u32_default(dev, "interrupt-parent", -ENODATA);
+	if (phandle == -ENODATA) {
+		printf("Read 'interrupt-parent' failed, ret=%d\n", phandle);
+		return phandle;
+	}
+
+	ret = dev_read_u32_array(dev, "interrupts", &interrupt, 1);
+	if (ret) {
+		printf("Read 'interrupts' failed, ret=%d\n", ret);
+		return ret;
+	}
+
+	charger->irq = phandle_gpio_to_irq(phandle, interrupt);
+	if (charger->irq < 0)
+		printf("Failed to request sgm42542 irq: %d\n", charger->irq);
+
+	return 0;
 }
 
 static int sgm41542_probe(struct udevice *dev)
 {
-        struct sgm41542 *charger = dev_get_priv(dev);
-//        int ret;
+	struct sgm41542 *charger = dev_get_priv(dev);
+	int i;
 
-
+	printf("41542 probe..............................\n");
 	charger->dev = dev;
+	SGM_DBG("dump register:\n");
+	for (i = 0; i < 0x0f; i++)
+	SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
+	printf("+++++++++++++++++++++++.\n");
+	/* disable watchdog */
+	sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_5,
+			     SGM4154x_WDT_TIMER_MASK,
+			     SGM4154x_WDT_TIMER_DISABLE);
+	sgm41542_update_bits(charger,  SGM4154x_CHRG_CTRL_a,
+					 0x01,
+			     0x00);
 
-	printf("soc: %d\n",
-	      sgm41542_read(charger, SGM4154x_CHRG_CTRL_b));
-
-
-	printf("41542 probe.................................\n");
-	#if 0
+	sgm4154x_set_ichrg_curr(charger, charger->ichg);
+	sgm4154x_set_chrg_volt(charger, charger->vchg);
+#if 0
 if (0) {
 	ret = uclass_get_device(UCLASS_PD, 0, &charger->pd);
-        if (ret) {
-                if (ret == -ENODEV)
-                        printf("Can't find PD\n");
-                else
-                        printf("Get UCLASS PD failed: %d\n", ret);
-
-                charger->pd = NULL;
-        }
-
-    } 
-#endif
-	printf("41542 probe.....11111111111111111...........\n");
-
-sgm41542_charger_current_init(charger);
-	printf("41542 probe.................................\n");
-
-        return 0;
+	if (ret) {
+		if (ret == -ENODEV)
+			printf("Can't find PD\n");
+		else
+			printf("Get UCLASS PD failed: %d\n", ret);
+		charger->pd = NULL;
+	}
 }
+	printf("41542 probe..............................\n");
+	for (i = 0; i < 0x0f; i++)
+		SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
+#endif
 
+	if (0) {// && charger->irq) {
+		SGM_DBG("enable sgm42542 irq\n");
+		irq_install_handler(charger->irq, sgm41542_irq_handler, dev);
+		irq_handler_enable(charger->irq);
+	}
+
+	return 0;
+}
 
 static const struct udevice_id charger_ids[] = {
 	{ .compatible = "sgm,sgm41542" },
@@ -372,6 +531,10 @@ static const struct udevice_id charger_ids[] = {
 static struct dm_fuel_gauge_ops charger_ops = {
 	.get_chrg_online = sgm41542_charger_status,
 	.capability = sgm41542_charger_capability,
+	.set_charger_voltage = sgm41542_set_charger_voltage,
+	.set_charger_enable = sgm41542_charger_enable,
+	.set_charger_disable = sgm41542_charger_disable,
+	.set_charger_current = sgm41542_charger_current,
 };
 
 U_BOOT_DRIVER(sgm41542_charger) = {
@@ -383,4 +546,3 @@ U_BOOT_DRIVER(sgm41542_charger) = {
 	.ofdata_to_platdata = sgm41542_ofdata_to_platdata,
 	.priv_auto_alloc_size = sizeof(struct sgm41542),
 };
-
