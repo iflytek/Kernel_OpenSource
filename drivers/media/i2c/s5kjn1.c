@@ -1759,8 +1759,8 @@ static int s5kjn1_enum_frame_interval(struct v4l2_subdev *sd,
 }
 
 #define CROP_START(SRC, DST) (((SRC) - (DST)) / 2 / 4 * 4)
-#define DST_WIDTH 4064
-#define DST_HEIGHT 3072
+#define DST_WIDTH 3904
+#define DST_HEIGHT 2992
 static int s5kjn1_get_selection(struct v4l2_subdev *sd,
 				struct v4l2_subdev_pad_config *cfg,
 				struct v4l2_subdev_selection *sel)
