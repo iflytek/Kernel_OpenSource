@@ -2344,6 +2344,9 @@ static int __maybe_unused rockchip_dw_pcie_resume(struct device *dev)
 	udelay(10);
 	reset_control_deassert(rk_pcie->rsts);
 
+	pr_err("%s %d lt rst_gpio low patch\n", __func__, __LINE__);
+	gpiod_set_value_cansleep(rk_pcie->rst_gpio, 0);
+
 	ret = rk_pcie_enable_power(rk_pcie);
 	if (ret)
 		return ret;
