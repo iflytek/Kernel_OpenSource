@@ -1141,10 +1141,51 @@ static const struct i2c_device_id vl6180_id[] = {
 };
 MODULE_DEVICE_TABLE(i2c, vl6180_id);
 
+static int vl6180_suspend(struct device *dev)
+{
+	return 0;
+}
+
+static int vl6180_resume(struct device *dev)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct iio_dev *indio_dev = i2c_get_clientdata(client);
+	struct vl6180_data *data = iio_priv(indio_dev);
+	int mode = data->mode;
+	int ret;
+
+	ret = vl6180_power_enable(data);
+	if (ret < 0)
+		return ret;
+
+	ret = vl6180_init(data);
+	if (ret < 0)
+		return ret;
+
+	atomic_set(&data->continuous_started, 0);
+	ret = vl6180_set_op_mode(data, mode);
+	if (ret < 0)
+		return ret;
+
+	if (data->use_irq) {
+		ret = vl6180_irq_setup(data);
+		if (ret < 0)
+			return ret;
+	}
+
+	return 0;
+}
+
+const struct dev_pm_ops vl6180_pm_ops = {
+	.suspend = vl6180_suspend,
+	.resume  = vl6180_resume,
+};
+
 static struct i2c_driver vl6180_driver = {
 	.driver = {
 		.name   = VL6180_DRV_NAME,
 		.of_match_table = vl6180_of_match,
+		.pm = &vl6180_pm_ops,
 	},
 	.probe  = vl6180_probe,
 	.id_table = vl6180_id,
