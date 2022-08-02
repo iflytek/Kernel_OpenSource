@@ -555,10 +555,16 @@ static int vl6180_power_enable(struct vl6180_data *data)
 
 	/* Power-up default is chip enable (CE). */
 	if (!IS_ERR_OR_NULL(data->chip_enable)) {
-		gpiod_set_value_cansleep(data->chip_enable, 0);
 		usleep_range(500, 1000);
 		gpiod_set_value_cansleep(data->chip_enable, 1);
 	}
+
+	/*
+	 * After the MCU boot sequence the device enters software standby,
+	 * host initialization can commence immediately after entering
+	 * software standby.
+	 */
+	usleep_range(500, 1000);
 
 	return 0;
 }
@@ -740,19 +746,6 @@ static int vl6180_init(struct vl6180_data *data)
 	struct i2c_client *client = data->client;
 	int ret;
 
-	ret = vl6180_power_enable(data);
-	if (ret) {
-		dev_err(&client->dev, "failed to configure power\n");
-		return ret;
-	}
-
-	/*
-	 * After the MCU boot sequence the device enters software standby,
-	 * host initialization can commence immediately after entering
-	 * software standby.
-	 */
-	usleep_range(500, 1000);
-
 	ret = vl6180_read_byte(client, VL6180_MODEL_ID);
 	if (ret < 0)
 		return ret;
@@ -923,8 +916,14 @@ static int vl6180_probe(struct i2c_client *client,
 	 */
 	data->avdd = devm_gpiod_get_optional(&client->dev, "avdd",
 					     GPIOD_OUT_HIGH);
-	data->chip_enable = devm_gpiod_get_optional(&client->dev, "chip-enable",
-						    GPIOD_OUT_HIGH);
+	data->chip_enable = devm_gpiod_get_optional(&client->dev,
+						    "chip-enable",
+						    GPIOD_OUT_LOW);
+	ret = vl6180_power_enable(data);
+	if (ret < 0) {
+		dev_err(&client->dev, "failed to configure power\n");
+		return ret;
+	}
 
 	ret = vl6180_init(data);
 	if (ret < 0)
