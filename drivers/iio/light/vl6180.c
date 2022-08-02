@@ -126,6 +126,7 @@ struct vl6180_data {
 	unsigned int als_it_ms;
 	struct gpio_desc *avdd;
 	struct gpio_desc *chip_enable;
+	u32 irq_type;
 
 	/* Ensure natural alignment of timestamp */
 	struct {
@@ -596,13 +597,6 @@ static int vl6180_range_init(struct vl6180_data *data)
 	u8 offset;
 	u8 xtalk = 3;
 
-	/* Enables polling for ‘New Sample ready’ when measurement completes */
-	ret = vl6180_write_byte(client, VL6180_SYS_MODE_GPIO1,
-				(VL6180_SYS_GPIO1_POLARITY |
-				 VL6180_SYS_GPIO1_SELECT));
-	if (ret < 0)
-		goto out;
-
 	/* Set the averaging sample period (compromise between lower noise and
 	 * increased execution time), 0x30 equals to 4.3 ms.
 	 */
@@ -802,6 +796,45 @@ static int vl6180_init(struct vl6180_data *data)
 	return vl6180_hold(data, false);
 }
 
+static int vl6180_irq_setup(struct vl6180_data *data)
+{
+	struct i2c_client *client = data->client;
+	u8 val;
+	int ret;
+
+	ret = vl6180_hold(data, true);
+	if (ret < 0)
+		return ret;
+
+	/* Enable ALS and Range ready interrupts */
+	ret = vl6180_write_byte(client, VL6180_INTR_CONFIG,
+				VL6180_ALS_READY | VL6180_RANGE_READY);
+	if (ret < 0)
+		return ret;
+
+	/* Setup GPIO1 mode */
+	switch (data->irq_type) {
+	case IRQF_TRIGGER_HIGH:
+	case IRQF_TRIGGER_RISING:
+		val = VL6180_SYS_GPIO1_POLARITY | VL6180_SYS_GPIO1_SELECT;
+		break;
+	case IRQF_TRIGGER_LOW:
+	case IRQF_TRIGGER_FALLING:
+		val = VL6180_SYS_GPIO1_SELECT;
+		break;
+	default:
+		dev_info(&client->dev, "mode %x unsupported\n",
+			 data->irq_type);
+		return -EINVAL;
+	}
+
+	ret = vl6180_write_byte(client, VL6180_SYS_MODE_GPIO1, val);
+	if (ret < 0)
+		return ret;
+
+	return vl6180_hold(data, false);
+}
+
 static irqreturn_t vl6180_irq_thread(int irq, void *priv)
 {
 	struct vl6180_data *data = priv;
@@ -892,7 +925,6 @@ static int vl6180_probe(struct i2c_client *client,
 	struct vl6180_data *data;
 	struct iio_dev *indio_dev;
 	struct iio_buffer *buffer;
-	u32 type;
 	int ret;
 
 	indio_dev = devm_iio_device_alloc(&client->dev, sizeof(*data));
@@ -938,11 +970,16 @@ static int vl6180_probe(struct i2c_client *client,
 		indio_dev->modes |= INDIO_BUFFER_SOFTWARE;
 		indio_dev->setup_ops = &vl6180_buffer_setup_ops;
 
-		type = irqd_get_trigger_type(irq_get_irq_data(client->irq));
+		data->irq_type =
+			irqd_get_trigger_type(irq_get_irq_data(client->irq));
+		ret = vl6180_irq_setup(data);
+		if (ret < 0)
+			return ret;
+
 		ret = devm_request_threaded_irq(&client->dev, client->irq,
 						NULL, vl6180_irq_thread,
-						type | IRQF_ONESHOT, "vl6180",
-						data);
+						data->irq_type | IRQF_ONESHOT,
+						"vl6180", data);
 		if (ret) {
 			dev_err(&client->dev,
 				"failed to request vl6180 IRQ\n");
