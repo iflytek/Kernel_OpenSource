@@ -76,6 +76,7 @@
 #define VL6180_RANGE_VHV_RECALIBRATE 0x02e
 #define VL6180_RANGE_VHV_REPEAT_RATE 0x031
 #define VL6180_READOUT_AVERAGING_SAMPLE_PERIOD 0x10a
+#define VL6180_INTERLEAVED_MODE_ENABLE 0x2a3
 
 /* bits of the SYS_MODE_GPIO1 register */
 #define VL6180_SYS_GPIO1_POLARITY BIT(5) /* active high */
@@ -119,6 +120,13 @@
 #define VL6180_ALS_GAIN_20 0x40
 #define VL6180_ALS_GAIN_40 0x47
 
+/* operating modes */
+#define VL6180_RANGE_SINGLE_SHOT 0
+#define VL6180_ALS_SINGLE_SHOT 1
+#define VL6180_RANGE_CONTINUOUS 2
+#define VL6180_ALS_CONTINUOUS 3
+#define VL6180_INTERLEAVED 4
+
 struct vl6180_data {
 	struct i2c_client *client;
 	struct mutex lock;
@@ -126,14 +134,13 @@ struct vl6180_data {
 	unsigned int als_it_ms;
 	struct gpio_desc *avdd;
 	struct gpio_desc *chip_enable;
+	int mode;
+	atomic_t continuous_started;
+	int use_irq;
 	u32 irq_type;
-
-	/* Ensure natural alignment of timestamp */
-	struct {
-		u16 channels[3];
-		u16 reserved;
-		s64 ts;
-	} scan;
+	int result_ready;
+	wait_queue_head_t result_ready_queue;
+	u16 channels[3];
 };
 
 enum { VL6180_ALS, VL6180_RANGE, VL6180_PROX };
@@ -213,6 +220,53 @@ static const struct vl6180_custom_data vl6180_custom_data_table[] = {
 	{ .reg = 0x1ac, .val = 0x3e, },
 	{ .reg = 0x1a7, .val = 0x1f, },
 	{ .reg = 0x030, .val = 0x00, },
+};
+
+/**
+ * struct vl6180_mode_regs - Registers for accessing channels
+ * @start_reg:			Conversion start register
+ * @start_val:			Data ready bit in status register
+ * @continuous:			Register word length
+ * @interleaved:		Register word length
+ */
+struct vl6180_mode_regs {
+	u16 start_reg;
+	u16 start_val;
+	bool continuous;
+	bool interleaved;
+};
+
+static const struct vl6180_mode_regs vl6180_mode_regs_table[] = {
+	[VL6180_RANGE_SINGLE_SHOT] = {
+		.start_reg = VL6180_RANGE_START,
+		.start_val = VL6180_STARTSTOP,
+		.continuous = false,
+		.interleaved = false,
+	},
+	[VL6180_ALS_SINGLE_SHOT] = {
+		.start_reg = VL6180_ALS_START,
+		.start_val = VL6180_STARTSTOP,
+		.continuous = false,
+		.interleaved = false,
+	},
+	[VL6180_RANGE_CONTINUOUS] = {
+		.start_reg = VL6180_RANGE_START,
+		.start_val = VL6180_MODE_CONT,
+		.continuous = true,
+		.interleaved = false,
+	},
+	[VL6180_ALS_CONTINUOUS] = {
+		.start_reg = VL6180_ALS_START,
+		.start_val = VL6180_MODE_CONT,
+		.continuous = true,
+		.interleaved = false,
+	},
+	[VL6180_INTERLEAVED] = {
+		.start_reg = VL6180_ALS_START,
+		.start_val = VL6180_MODE_CONT,
+		.continuous = true,
+		.interleaved = true,
+	},
 };
 
 static int vl6180_read(struct i2c_client *client, u16 cmd, void *databuf,
@@ -295,6 +349,71 @@ static int vl6180_write_word(struct i2c_client *client, u16 cmd, u16 val)
 	return 0;
 }
 
+static int vl6180_set_startstop(struct vl6180_data *data, int start)
+{
+	struct i2c_client *client = data->client;
+	int ret;
+
+	if ((start && atomic_read(&data->continuous_started)) ||
+	    (!start && !atomic_read(&data->continuous_started)))
+		return 0;
+
+	/*
+	 * NOTE: Setting START/STOP bit to 1 in continuous mode will either
+	 * start continuous operation (if stopped) or halt continuous operation
+	 * (if started).
+	 */
+	if (data->mode == VL6180_RANGE_CONTINUOUS)
+		ret = vl6180_write_byte(client, VL6180_RANGE_START,
+					VL6180_MODE_CONT | VL6180_STARTSTOP);
+	else if (data->mode == VL6180_ALS_CONTINUOUS ||
+		 data->mode == VL6180_INTERLEAVED)
+		ret = vl6180_write_byte(client, VL6180_ALS_START,
+					VL6180_MODE_CONT | VL6180_STARTSTOP);
+	else
+		return 0;
+
+	if (ret >= 0)
+		atomic_set(&data->continuous_started, start);
+
+	return ret;
+}
+
+static int vl6180_set_op_mode(struct vl6180_data *data, int mode)
+{
+	struct i2c_client *client = data->client;
+	int ret;
+
+	if (vl6180_mode_regs_table[mode].continuous) {
+		/*
+		 * ALS/Range results are only retrieved from interrupts in
+		 * continuous mode.
+		 */
+		if (!client->irq)
+			return -EOPNOTSUPP;
+
+		if (atomic_read(&data->continuous_started))
+			return 0;
+	}
+
+	ret = vl6180_write_byte(client, VL6180_INTERLEAVED_MODE_ENABLE,
+				!!vl6180_mode_regs_table[mode].interleaved);
+	if (ret < 0)
+		return ret;
+
+	ret = vl6180_write_byte(client,
+				vl6180_mode_regs_table[mode].start_reg,
+				vl6180_mode_regs_table[mode].start_val);
+	if (ret >= 0) {
+		if (vl6180_mode_regs_table[mode].continuous)
+			atomic_set(&data->continuous_started, 0);
+
+		data->mode = mode;
+	}
+
+	return ret;
+}
+
 static int vl6180_measure(struct vl6180_data *data, int addr)
 {
 	struct i2c_client *client = data->client;
@@ -302,6 +421,21 @@ static int vl6180_measure(struct vl6180_data *data, int addr)
 	u16 value;
 
 	mutex_lock(&data->lock);
+	if (data->use_irq) {
+		data->result_ready = 0;
+		/* Wait for the IRQ to indicate the conversion is complete */
+		ret = wait_event_timeout(data->result_ready_queue,
+					 data->result_ready,
+					 msecs_to_jiffies(400));
+		if (ret == 0) {
+			ret = -ETIMEDOUT;
+			goto fail;
+		}
+
+		value = data->channels[addr];
+		goto out;
+	}
+
 	/* Start single shot measurement */
 	ret = vl6180_write_byte(client,
 		vl6180_chan_regs_table[addr].start_reg, VL6180_STARTSTOP);
@@ -337,6 +471,7 @@ static int vl6180_measure(struct vl6180_data *data, int addr)
 	if (ret < 0)
 		goto fail;
 
+out:
 	ret = value;
 
 fail:
@@ -784,11 +919,6 @@ static int vl6180_init(struct vl6180_data *data)
 	if (ret < 0)
 		return ret;
 
-	ret = vl6180_write_byte(client, VL6180_RANGE_START,
-				(VL6180_STARTSTOP | VL6180_MODE_CONT));
-	if (ret < 0)
-		return ret;
-
 	ret = vl6180_write_byte(client, VL6180_OUT_OF_RESET, 0x00);
 	if (ret < 0)
 		return ret;
@@ -842,6 +972,12 @@ static irqreturn_t vl6180_irq_thread(int irq, void *priv)
 	struct iio_dev *indio_dev = i2c_get_clientdata(client);
 	int ret;
 	u8 val = 0;
+	/* Ensure natural alignment of timestamp */
+	struct {
+		u16 channels[3];
+		u16 reserved;
+		s64 ts;
+	} scan;
 
 	ret = vl6180_read_byte(client, VL6180_INTR_STATUS);
 	if (ret < 0)
@@ -861,20 +997,26 @@ static irqreturn_t vl6180_irq_thread(int irq, void *priv)
 	ret = vl6180_read_word(client, VL6180_ALS_VALUE);
 	if (ret < 0)
 		goto out;
-	data->scan.channels[VL6180_ALS] = ret;
+	scan.channels[VL6180_ALS] = ret;
 
 	ret = vl6180_read_byte(client, VL6180_RANGE_VALUE);
 	if (ret < 0)
 		goto out;
-	data->scan.channels[VL6180_RANGE] = ret;
+	scan.channels[VL6180_RANGE] = ret;
 
 	ret = vl6180_read_word(client, VL6180_RANGE_RATE);
 	if (ret < 0)
 		goto out;
-	data->scan.channels[VL6180_PROX] = ret;
+	scan.channels[VL6180_PROX] = ret;
 
-	iio_push_to_buffers_with_timestamp(indio_dev, &data->scan,
+	iio_push_to_buffers_with_timestamp(indio_dev, &scan,
 					   ktime_get_boottime_ns());
+
+	if (!data->result_ready) {
+		data->result_ready = 1;
+		memcpy(data->channels, scan.channels, sizeof(data->channels));
+		wake_up(&data->result_ready_queue);
+	}
 
 out:
 	return IRQ_HANDLED;
@@ -883,16 +1025,12 @@ out:
 static int vl6180_buffer_preenable(struct iio_dev *indio_dev)
 {
 	struct vl6180_data *data = iio_priv(indio_dev);
-	u8 val;
 	int ret;
 
-	ret = vl6180_read_byte(data->client, VL6180_INTR_CONFIG);
+	ret = vl6180_set_startstop(data, 1);
 	if (ret < 0)
 		return ret;
 
-	/* Enable ALS and Range ready interrupts */
-	val = ret | VL6180_ALS_READY | VL6180_RANGE_READY;
-	ret = vl6180_write_byte(data->client, VL6180_INTR_CONFIG, val);
 
 	return ret;
 }
@@ -900,18 +1038,8 @@ static int vl6180_buffer_preenable(struct iio_dev *indio_dev)
 static int vl6180_buffer_postdisable(struct iio_dev *indio_dev)
 {
 	struct vl6180_data *data = iio_priv(indio_dev);
-	u8 val;
-	int ret;
 
-	ret = vl6180_read_byte(data->client, VL6180_INTR_CONFIG);
-	if (ret < 0)
-		return ret;
-
-	/* Disable ALS and Range ready interrupts */
-	val = ret & ~(VL6180_ALS_READY | VL6180_RANGE_READY);
-	ret = vl6180_write_byte(data->client, VL6180_INTR_CONFIG, val);
-
-	return ret;
+	return vl6180_set_startstop(data, 0);
 }
 
 static const struct iio_buffer_setup_ops vl6180_buffer_setup_ops = {
@@ -925,6 +1053,7 @@ static int vl6180_probe(struct i2c_client *client,
 	struct vl6180_data *data;
 	struct iio_dev *indio_dev;
 	struct iio_buffer *buffer;
+	int mode;
 	int ret;
 
 	indio_dev = devm_iio_device_alloc(&client->dev, sizeof(*data));
@@ -935,6 +1064,8 @@ static int vl6180_probe(struct i2c_client *client,
 	i2c_set_clientdata(client, indio_dev);
 	data->client = client;
 	mutex_init(&data->lock);
+	atomic_set(&data->continuous_started, 0);
+	init_waitqueue_head(&data->result_ready_queue);
 
 	indio_dev->info = &vl6180_info;
 	indio_dev->channels = vl6180_channels;
@@ -961,6 +1092,13 @@ static int vl6180_probe(struct i2c_client *client,
 	if (ret < 0)
 		return ret;
 
+	if (of_property_read_u32(client->dev.of_node, "op-mode", &mode))
+		data->mode = VL6180_ALS_SINGLE_SHOT;
+
+	ret = vl6180_set_op_mode(data, mode);
+	if (ret < 0)
+		return ret;
+
 	if (client->irq) {
 		buffer = devm_iio_kfifo_allocate(&client->dev);
 		if (!buffer)
@@ -972,6 +1110,7 @@ static int vl6180_probe(struct i2c_client *client,
 
 		data->irq_type =
 			irqd_get_trigger_type(irq_get_irq_data(client->irq));
+		data->use_irq = 1;
 		ret = vl6180_irq_setup(data);
 		if (ret < 0)
 			return ret;
