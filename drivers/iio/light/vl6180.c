@@ -32,6 +32,7 @@
 #include <linux/iio/triggered_buffer.h>
 #include <linux/iio/kfifo_buf.h>
 #include <linux/iio/buffer.h>
+#include <linux/sensor-dev.h>
 
 #define VL6180_DRV_NAME "vl6180"
 
@@ -140,6 +141,9 @@ struct vl6180_data {
 	u32 irq_type;
 	int result_ready;
 	wait_queue_head_t result_ready_queue;
+	int target_distance;
+	int p2p_offset;
+	int calibrated;
 	u16 channels[3];
 };
 
@@ -310,6 +314,22 @@ static int vl6180_read_word(struct i2c_client *client, u16 cmd)
 	return be16_to_cpu(data);
 }
 
+static int vl6180_read_cdata(struct vl6180_data *data)
+{
+	struct sensor_calibration_data cdata;
+	int ret;
+
+	ret = sensor_calibration_data_read(&cdata);
+	if (ret < 0)
+		goto out;
+
+	data->calibrated = cdata.is_distance_calibrated;
+	data->p2p_offset = cdata.part_to_part_offset;
+
+out:
+	return ret;
+}
+
 static int vl6180_write_byte(struct i2c_client *client, u16 cmd, u8 val)
 {
 	u8 buf[3];
@@ -347,6 +367,23 @@ static int vl6180_write_word(struct i2c_client *client, u16 cmd, u16 val)
 	}
 
 	return 0;
+}
+
+static int vl6180_write_cdata(struct vl6180_data *data)
+{
+	struct sensor_calibration_data cdata;
+
+	/*
+	 * NOTE: It also return -1 if the id of sensor calibration data is
+	 * not exist. To emulate this situation, do not check the return
+	 * value.
+	 */
+	sensor_calibration_data_read(&cdata);
+
+	cdata.is_distance_calibrated = data->calibrated;
+	cdata.part_to_part_offset = data->p2p_offset;
+
+	return sensor_calibration_data_write(&cdata);
 }
 
 static int vl6180_set_startstop(struct vl6180_data *data, int start)
@@ -414,13 +451,26 @@ static int vl6180_set_op_mode(struct vl6180_data *data, int mode)
 	return ret;
 }
 
+static int vl6180_set_p2p_offset(struct vl6180_data *data, int val)
+{
+	int ret;
+
+	ret = vl6180_write_byte(data->client,
+				VL6180_RANGE_PART_TO_PART_RANGE_OFFSET,
+				(s8)val);
+
+	if (ret >= 0)
+		data->p2p_offset = val;
+
+	return ret;
+}
+
 static int vl6180_measure(struct vl6180_data *data, int addr)
 {
 	struct i2c_client *client = data->client;
 	int tries = 20, ret;
 	u16 value;
 
-	mutex_lock(&data->lock);
 	if (data->use_irq) {
 		data->result_ready = 0;
 		/* Wait for the IRQ to indicate the conversion is complete */
@@ -475,8 +525,6 @@ out:
 	ret = value;
 
 fail:
-	mutex_unlock(&data->lock);
-
 	return ret;
 }
 
@@ -542,7 +590,10 @@ static int vl6180_read_raw(struct iio_dev *indio_dev,
 
 	switch (mask) {
 	case IIO_CHAN_INFO_RAW:
+		mutex_lock(&data->lock);
 		ret = vl6180_measure(data, chan->address);
+		mutex_unlock(&data->lock);
+
 		if (ret < 0)
 			return ret;
 		*val = ret;
@@ -583,10 +634,84 @@ static int vl6180_read_raw(struct iio_dev *indio_dev,
 	}
 }
 
+static ssize_t in_distance_calibrate_store(struct device *dev,
+					   struct device_attribute *attr,
+					   const char *buf, size_t len)
+{
+	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
+	struct vl6180_data *data = iio_priv(indio_dev);
+	bool value;
+	int i, ave_range, sum = 0;
+	int ret;
+
+	if (kstrtobool(buf, &value) || !value)
+		return -EINVAL;
+
+	mutex_lock(&data->lock);
+
+	ret = vl6180_set_p2p_offset(data, 0);
+	if (ret < 0)
+		goto out;
+
+	/*
+	 * Perform a minimum of 10 range measurements and compute the target
+	 * average range.
+	 */
+	for (i = 0; i < 10; ++i) {
+		ret = vl6180_measure(data, VL6180_RANGE);
+		if (ret < 0)
+			goto out;
+
+		sum += ret;
+	}
+	ave_range = sum / 10;
+
+	/*
+	 * NOTE: The new offset value should be stored on system and written
+	 * to the VL6180.
+	 */
+	ret = vl6180_set_p2p_offset(data, data->target_distance - ave_range);
+	if (ret < 0)
+		goto out;
+
+	data->calibrated = 1;
+	ret = vl6180_write_cdata(data);
+
+out:
+	mutex_unlock(&data->lock);
+
+	return ret < 0 ? ret : len;
+}
+
+static ssize_t in_distance_caliboffset_show(struct device *dev,
+					   struct device_attribute *attr,
+					   char *buf)
+{
+	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
+	struct vl6180_data *data = iio_priv(indio_dev);
+	int offset = 0;
+	int ret;
+
+	mutex_lock(&data->lock);
+
+	if (!vl6180_read_cdata(data) && data->calibrated)
+		offset = data->p2p_offset;
+
+	ret = sprintf(buf, "%d\n", offset);
+
+	mutex_unlock(&data->lock);
+
+	return ret;
+}
+
 static IIO_CONST_ATTR(als_gain_available, "1 1.25 1.67 2.5 5 10 20 40");
+static IIO_DEVICE_ATTR_WO(in_distance_calibrate, 0);
+static IIO_DEVICE_ATTR_RO(in_distance_caliboffset, 0);
 
 static struct attribute *vl6180_attributes[] = {
 	&iio_const_attr_als_gain_available.dev_attr.attr,
+	&iio_dev_attr_in_distance_calibrate.dev_attr.attr,
+	&iio_dev_attr_in_distance_caliboffset.dev_attr.attr,
 	NULL
 };
 
@@ -664,6 +789,13 @@ static int vl6180_write_raw(struct iio_dev *indio_dev,
 	struct vl6180_data *data = iio_priv(indio_dev);
 
 	switch (mask) {
+	case IIO_CHAN_INFO_RAW:
+		if (chan->type != IIO_DISTANCE)
+			return -EINVAL;
+
+		data->target_distance = val;
+		return 0;
+
 	case IIO_CHAN_INFO_INT_TIME:
 		return vl6180_set_it(data, val, val2);
 
@@ -677,9 +809,25 @@ static int vl6180_write_raw(struct iio_dev *indio_dev,
 	}
 }
 
+static int vl6180_write_raw_get_fmt(struct iio_dev *indio_dev,
+				    struct iio_chan_spec const *chan,
+				    long mask)
+{
+	switch (mask) {
+	case IIO_CHAN_INFO_RAW:
+		return IIO_VAL_INT;
+	case IIO_CHAN_INFO_INT_TIME:
+	case IIO_CHAN_INFO_HARDWAREGAIN:
+		return IIO_VAL_FRACTIONAL;
+	default:
+		return -EINVAL;
+	}
+}
+
 static const struct iio_info vl6180_info = {
 	.read_raw = vl6180_read_raw,
 	.write_raw = vl6180_write_raw,
+	.write_raw_get_fmt = vl6180_write_raw_get_fmt,
 	.attrs = &vl6180_attribute_group,
 };
 
@@ -729,7 +877,6 @@ static int vl6180_range_init(struct vl6180_data *data)
 	struct i2c_client *client = data->client;
 	int ret;
 	u8 enables;
-	u8 offset;
 	u8 xtalk = 3;
 
 	/* Set the averaging sample period (compromise between lower noise and
@@ -844,17 +991,6 @@ static int vl6180_range_init(struct vl6180_data *data)
 	/* Cover glass ignore */
 	ret = vl6180_write_byte(client,
 				VL6180_RANGE_RANGE_IGNORE_VALID_HEIGHT, 0xff);
-	if (ret < 0)
-		goto out;
-
-	ret = vl6180_read_byte(client, VL6180_RANGE_PART_TO_PART_RANGE_OFFSET);
-	if (ret < 0)
-		goto out;
-
-	/* Apply default calibration on part to part offset */
-	offset = ret / 4;
-	ret = vl6180_write_byte(client, VL6180_RANGE_PART_TO_PART_RANGE_OFFSET,
-				offset);
 	if (ret < 0)
 		goto out;
 
@@ -1031,6 +1167,9 @@ static int vl6180_buffer_preenable(struct iio_dev *indio_dev)
 	if (ret < 0)
 		return ret;
 
+	/* Apply default calibration on part to part offset */
+	if (!vl6180_read_cdata(data) && data->calibrated)
+		ret = vl6180_set_p2p_offset(data, data->p2p_offset);
 
 	return ret;
 }
