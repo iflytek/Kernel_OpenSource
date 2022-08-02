@@ -241,12 +241,11 @@ static int husb311_pm_resume(struct device *dev)
 	u8 pwr;
 
 	/*
-	 * When the power of husb311 is lost or i2c read failed in PM S/R
-	 * process, we must reset the tcpm port first to ensure the devices
-	 * can attach again.
+	 * When i2c read failed in PM S/R process, we must reset the tcpm port first to
+	 * ensure the devices can attach again.
 	 */
 	ret = husb311_read8(chip, HUSB311_TCPC_POWER, &pwr);
-	if (pwr & BIT(0) || ret < 0) {
+	if (ret < 0) {
 		ret = husb311_sw_reset(chip);
 		if (ret < 0) {
 			dev_err(chip->dev, "fail to soft reset, ret = %d\n", ret);
