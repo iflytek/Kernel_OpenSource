@@ -1987,6 +1987,79 @@ static int st_lsm6dsr_input_init(struct st_lsm6dsr_hw *hw)
 	return 0;
 }
 
+static void st_lsm6dsr_resume_work(struct work_struct *work)
+{
+#ifdef ST_LSM6DSR_PM_IMPLEMENTED
+	struct st_lsm6dsr_hw *hw = container_of(work, struct st_lsm6dsr_hw,
+						wakeup_work);
+	struct st_lsm6dsr_sensor *sensor;
+	int i, err = 0;
+
+	dev_info(hw->dev, "Resuming device\n");
+
+#ifdef CONFIG_IIO_ST_LSM6DSR_MAY_WAKEUP
+	if (device_may_wakeup(dev))
+		disable_irq_wake(hw->irq);
+#endif
+
+#ifdef ST_LSM6DSR_PM_REGULATOR_CTL
+	err = st_lsm6dsr_reset_device(hw);
+	if (err < 0)
+		return;
+
+	err = st_lsm6dsr_init_device(hw);
+	if (err < 0)
+		return;
+
+	err = st_lsm6dsr_irq_setup(hw);
+	if (err < 0)
+		return;
+
+	err = st_lsm6dsr_init_fsm(hw);
+	if (err < 0)
+		return;
+#else
+	err = st_lsm6dsr_restore_regs(hw);
+	if (err < 0)
+		return;
+#endif
+
+	// power on suspened sensors
+	for (i = 0; i < ST_LSM6DSR_ID_MAX; i++) {
+		if (!hw->iio_devs[i])
+			continue;
+
+		sensor = iio_priv(hw->iio_devs[i]);
+		if (!(hw->suspend_mask & BIT(sensor->id)))
+			continue;
+
+		if (sensor->id == ST_LSM6DSR_ID_EXT0 ||
+		    sensor->id == ST_LSM6DSR_ID_EXT1)
+			err = st_lsm6dsr_shub_set_enable(sensor, true);
+		else
+			err = st_lsm6dsr_sensor_set_enable(sensor, true);
+
+		if (err < 0)
+			return;
+
+		if (sensor->id == ST_LSM6DSR_ID_STEP_COUNTER ||
+		    sensor->id == ST_LSM6DSR_ID_GYRO ||
+		    sensor->id == ST_LSM6DSR_ID_ACC ||
+		    sensor->id == ST_LSM6DSR_ID_EXT0 ||
+		    sensor->id == ST_LSM6DSR_ID_EXT1) {
+			err = st_lsm6dsr_set_fifo_mode(hw,
+						       ST_LSM6DSR_FIFO_CONT);
+			if (err < 0)
+				return;
+		}
+
+		hw->suspend_mask &= ~BIT(sensor->id);
+	}
+
+	st_lsm6dsr_reset_hwts(hw);
+#endif
+}
+
 static void data_work_func(struct work_struct *work)
 {
 	int err;
@@ -2184,6 +2257,7 @@ int st_lsm6dsr_probe(struct device *dev, int irq,
 	if (err < 0)
 		return err;
 
+	INIT_WORK(&hw->wakeup_work, st_lsm6dsr_resume_work);
 	INIT_DELAYED_WORK(&data_work, data_work_func);
 	schedule_delayed_work(&data_work, 10);
 
@@ -2333,76 +2407,9 @@ static int __maybe_unused st_lsm6dsr_suspend(struct device *dev)
  */
 static int __maybe_unused st_lsm6dsr_resume(struct device *dev)
 {
-#ifdef ST_LSM6DSR_PM_IMPLEMENTED
 	struct st_lsm6dsr_hw *hw = dev_get_drvdata(dev);
-	struct st_lsm6dsr_sensor *sensor;
-	int i, err = 0;
 
-	dev_info(dev, "Resuming device\n");
-
-#ifdef CONFIG_IIO_ST_LSM6DSR_MAY_WAKEUP
-	if (device_may_wakeup(dev))
-		disable_irq_wake(hw->irq);
-#endif
-
-#ifdef ST_LSM6DSR_PM_REGULATOR_CTL
-	err = st_lsm6dsr_reset_device(hw);
-	if (err < 0)
-		return err;
-
-	err = st_lsm6dsr_init_device(hw);
-	if (err < 0)
-		return err;
-
-	err = st_lsm6dsr_irq_setup(hw);
-	if (err < 0)
-		return err;
-
-	err = st_lsm6dsr_init_fsm(hw);
-	if (err < 0)
-		return err;
-#else
-	err = st_lsm6dsr_restore_regs(hw);
-	if (err < 0)
-		return err;
-#endif
-
-	// power on suspened sensors
-	for (i = 0; i < ST_LSM6DSR_ID_MAX; i++) {
-		if (!hw->iio_devs[i])
-			continue;
-
-		sensor = iio_priv(hw->iio_devs[i]);
-		if (!(hw->suspend_mask & BIT(sensor->id)))
-			continue;
-
-		if (sensor->id == ST_LSM6DSR_ID_EXT0 ||
-		    sensor->id == ST_LSM6DSR_ID_EXT1)
-			err = st_lsm6dsr_shub_set_enable(sensor, true);
-		else
-			err = st_lsm6dsr_sensor_set_enable(sensor, true);
-
-		if (err < 0)
-			return err;
-
-		if (sensor->id == ST_LSM6DSR_ID_STEP_COUNTER ||
-		    sensor->id == ST_LSM6DSR_ID_GYRO ||
-		    sensor->id == ST_LSM6DSR_ID_ACC ||
-		    sensor->id == ST_LSM6DSR_ID_EXT0 ||
-		    sensor->id == ST_LSM6DSR_ID_EXT1) {
-			err = st_lsm6dsr_set_fifo_mode(hw,
-						       ST_LSM6DSR_FIFO_CONT);
-			if (err < 0)
-				return err;
-		}
-
-		hw->suspend_mask &= ~BIT(sensor->id);
-	}
-
-	err = st_lsm6dsr_reset_hwts(hw);
-	if (err < 0)
-		return err;
-#endif
+	schedule_work(&hw->wakeup_work);
 
 	return 0;
 }

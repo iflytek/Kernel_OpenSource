@@ -470,6 +470,8 @@ struct st_lsm6dsr_hw {
 
 	const struct st_lsm6dsr_transfer_function *tf;
 	struct st_lsm6dsr_transfer_buffer tb;
+
+	struct work_struct wakeup_work;
 };
 
 /**
