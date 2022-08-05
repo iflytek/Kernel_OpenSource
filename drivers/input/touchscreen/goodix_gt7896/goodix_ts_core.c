@@ -1962,7 +1962,7 @@ static int goodix_ts_fb_notifier_callback(struct notifier_block *self,
 			int *blank = fb_event->data;
 
 			if (*blank == FB_BLANK_UNBLANK)
-				goodix_ts_resume(core_data);
+				schedule_work(&core_data->wakeup_work);
 			else if (*blank == FB_BLANK_POWERDOWN)
 				goodix_ts_suspend(core_data);
 		}
@@ -1995,7 +1995,9 @@ static int goodix_ts_pm_resume(struct device *dev)
 	struct goodix_ts_core *core_data =
 		dev_get_drvdata(dev);
 
-	return goodix_ts_resume(core_data);
+	schedule_work(&core_data->wakeup_work);
+
+	return 0;
 }
 #endif
 #endif
@@ -2206,6 +2208,15 @@ static void goodix_fw_delay_update(struct work_struct *work)
 }
 #endif
 
+static void goodix_ts_resume_work(struct work_struct *work)
+{
+	struct goodix_ts_core *core_data = container_of(work,
+							struct goodix_ts_core,
+							wakeup_work);
+
+	goodix_ts_resume(core_data);
+}
+
 /**
  * goodix_ts_probe - called by kernel when Goodix touch
  *  platform driver is added.
@@ -2292,6 +2303,8 @@ static int goodix_ts_probe(struct platform_device *pdev)
 		if (ret < 0)
 			ts_err("failur to tp_suspend_nodet obj");
 	//end
+
+	INIT_WORK(&core_data->wakeup_work, goodix_ts_resume_work);
 
 #if GOODIX_BRL_DELAY_UPDATE
 	INIT_DELAYED_WORK(&core_data->update_work, goodix_fw_delay_update);

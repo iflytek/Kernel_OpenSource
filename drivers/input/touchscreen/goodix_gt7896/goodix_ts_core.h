@@ -460,6 +460,7 @@ struct goodix_ts_core {
 #if GOODIX_BRL_DELAY_UPDATE
 	struct delayed_work update_work;
 #endif
+	struct work_struct wakeup_work;
 };
 
 /* external module structures */
