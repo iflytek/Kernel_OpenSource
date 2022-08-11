@@ -181,9 +181,14 @@ static irqreturn_t es8326_irq(int irq, void *dev_id)
 static const SNDRV_CTL_TLVD_DECLARE_DB_SCALE(dac_vol_tlv, -9550, 50, 0);
 static const SNDRV_CTL_TLVD_DECLARE_DB_SCALE(adc_vol_tlv, -9550, 50, 0);
 static const SNDRV_CTL_TLVD_DECLARE_DB_SCALE(adc_pga_tlv, 0, 600, 0);
+static const SNDRV_CTL_TLVD_DECLARE_DB_SCALE(amic_pga_tlv, 0, 300, 0);
 static const SNDRV_CTL_TLVD_DECLARE_DB_SCALE(softramp_rate, 0, 100, 0);
 static const SNDRV_CTL_TLVD_DECLARE_DB_SCALE(drc_target_tlv, -3200, 200, 0);
 static const SNDRV_CTL_TLVD_DECLARE_DB_SCALE(drc_recovery_tlv, -125, 250, 0);
+static const DECLARE_TLV_DB_RANGE(bst_tlv,
+		0, 0, TLV_DB_SCALE_ITEM(0, 0, 0),
+		1, 1, TLV_DB_SCALE_ITEM(600, 0, 0)
+);
 
 static const char *const winsize[] = {
 	"0.25db/2  LRCK",
@@ -222,6 +227,8 @@ static const struct snd_kcontrol_new es8326_snd_controls[] = {
 
 	SOC_DOUBLE_R_TLV("ADC Capture Volume", 0x2C, 0x2D, 0, 0xff, 0,
 			 adc_vol_tlv),
+	SOC_SINGLE_TLV("AMIC 6DB Boost", 0x23, 0x7, 1, 0, bst_tlv),
+	SOC_SINGLE_TLV("AMIC PGA Gain", 0x23, 0, 0x0A, 0, amic_pga_tlv),
 	SOC_DOUBLE_TLV("ADC PGA Gain", 0x29, 4, 0, 5, 0, adc_pga_tlv),
 	SOC_SINGLE_TLV("ADC Ramp Rate", 0x2e, 0, 0x0f, 0,
 		       softramp_rate),
