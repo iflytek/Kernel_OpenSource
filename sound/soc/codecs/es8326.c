@@ -251,6 +251,8 @@ static const struct snd_soc_dapm_widget es8326_dapm_widgets[] = {
 	SND_SOC_DAPM_PGA("RHPMIX", 0x25, 3, 0, NULL, 0),
 	SND_SOC_DAPM_SUPPLY("HPOR Cal", 0x27, 7, 1, NULL, 0),
 	SND_SOC_DAPM_SUPPLY("HPOL Cal", 0x27, 3, 1, NULL, 0),
+	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "MicBias", 0x1b,
+			 0, 0x0c, 0x0c, 0),
 	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "HPOR Supply", 0x27,
 			 0, 0x70, 0x70, 0),
 	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "HPOL Supply", 0x27,
@@ -737,10 +739,10 @@ static int es8326_probe(struct snd_soc_component *component)
 	snd_soc_component_write(component, 0x29, 0x00);
 	/* snd_soc_component_write(component,0x2A,0x00); */
 	/* snd_soc_component_write(component,0x2B,0x44); */
-	snd_soc_component_write(component, 0x2A, es8326->mic2_src);
+	snd_soc_component_write(component, 0x2A, es8326->mic1_src);
 	snd_soc_component_write(component, 0x2B, es8326->mic2_src);
-	snd_soc_component_write(component, 0x2C, 0xFF);
-	snd_soc_component_write(component, 0x2D, 0xFF);
+	snd_soc_component_write(component, 0x2C, 0xBF);
+	snd_soc_component_write(component, 0x2D, 0xBF);
 	snd_soc_component_write(component, 0x2E, 0x00);
 	snd_soc_component_write(component, 0x4A, 0x00);
 	snd_soc_component_write(component, 0x4D, 0x08);
@@ -757,6 +759,7 @@ static int es8326_probe(struct snd_soc_component *component)
 	snd_soc_component_write(component, 0x15, 0x00);
 	snd_soc_component_write(component, 0x00, 0x80);
 	snd_soc_component_write(component, 0x27, 0x77);
+	snd_soc_component_write(component, 0x1b, 0x70);
 
 	es8326_set_bias_level(component, SND_SOC_BIAS_STANDBY);
 	return 0;
