@@ -252,9 +252,9 @@ static const struct snd_soc_dapm_widget es8326_dapm_widgets[] = {
 	SND_SOC_DAPM_SUPPLY("HPOR Cal", 0x27, 7, 1, NULL, 0),
 	SND_SOC_DAPM_SUPPLY("HPOL Cal", 0x27, 3, 1, NULL, 0),
 	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "HPOR Supply", 0x27,
-			 4, (7 << 4), (7 << 4), 0),
+			 0, 0x70, 0x70, 0),
 	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "HPOL Supply", 0x27,
-			 0, 7, 7, 0),
+			 0, 0x07, 0x07, 0),
 	SND_SOC_DAPM_OUTPUT("HPOL"),
 	SND_SOC_DAPM_OUTPUT("HPOR"),
 };
