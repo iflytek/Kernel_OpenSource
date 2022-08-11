@@ -652,7 +652,7 @@ static struct snd_soc_dai_driver es8326_dai = {
 	.playback = {
 		     .stream_name = "Playback",
 		     .channels_min = 1,
-		     .channels_max = 2,
+		     .channels_max = 4,
 		     .rates = es8326_RATES,
 		     .formats = es8326_FORMATS,
 		     },
