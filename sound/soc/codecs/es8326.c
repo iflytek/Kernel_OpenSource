@@ -779,10 +779,12 @@ static void es8326_enable_jack_detect(struct snd_soc_component *component,
 	es8326->jack = jack;
 	mutex_unlock(&es8326->lock);
 
-	/* Enable irq and sync initial jack state */
-	enable_irq(es8326->irq);
-	queue_delayed_work(system_power_efficient_wq,
-			   &es8326->hpdet_work, msecs_to_jiffies(10));
+	if (es8326->irq  > 0) {
+		/* Enable irq and sync initial jack state */
+		enable_irq(es8326->irq);
+		queue_delayed_work(system_power_efficient_wq,
+				&es8326->hpdet_work, msecs_to_jiffies(10));
+	}
 }
 
 static void es8326_disable_jack_detect(struct snd_soc_component *component)
@@ -792,7 +794,8 @@ static void es8326_disable_jack_detect(struct snd_soc_component *component)
 	if (!es8326->jack)
 		return;
 
-	disable_irq(es8326->irq);
+	if (es8326->irq  > 0)
+		disable_irq(es8326->irq);
 
 	mutex_lock(&es8326->lock);
 	if (es8326->jack->status & SND_JACK_MICROPHONE)
@@ -911,22 +914,25 @@ static int es8326_i2c_probe(struct i2c_client *i2c,
 	}
 	dev_dbg(&i2c->dev, "mclk-rate %u", es8326->mclk_rate);
 
-	INIT_DELAYED_WORK(&es8326->hpdet_work, es8326_hpdetect_work);
 
 	es8326->irq = i2c->irq;
-	ret = devm_request_threaded_irq(&i2c->dev, es8326->irq, NULL, es8326_irq,
-					IRQF_TRIGGER_RISING |
-					IRQF_TRIGGER_FALLING |
-					IRQF_ONESHOT,
-					"es8326", es8326);
-	if (ret < 0) {
-		dev_err(&i2c->dev, "Getting irq failed.");
-		return -EINVAL;
+
+	if (es8326->irq > 0) {
+		INIT_DELAYED_WORK(&es8326->hpdet_work, es8326_hpdetect_work);
+		ret = devm_request_threaded_irq(&i2c->dev, es8326->irq, NULL, es8326_irq,
+						IRQF_TRIGGER_RISING |
+						IRQF_TRIGGER_FALLING |
+						IRQF_ONESHOT,
+						"es8326", es8326);
+		if (ret < 0) {
+			dev_err(&i2c->dev, "Getting irq failed.");
+			return -EINVAL;
+		}
+
+		disable_irq(es8326->irq);
+		dev_info(&i2c->dev, "Getting irq success.");
+
 	}
-
-	disable_irq(es8326->irq);
-	dev_info(&i2c->dev, "Getting irq success.");
-
 	return snd_soc_register_component(&i2c->dev, &soc_codec_dev_es8326,
 					  &es8326_dai, 1);
 }
