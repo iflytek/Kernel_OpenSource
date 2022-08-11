@@ -601,31 +601,37 @@ static int es8326_set_bias_level(struct snd_soc_component *component,
 	case SND_SOC_BIAS_STANDBY:
 		dev_dbg(component->dev, "%s SND_SOC_BIAS_STANDBY\n", __func__);
 		snd_soc_component_write(component, 0x15, 0x1F);
+		snd_soc_component_write(component, 0x27, 0x00);
 		snd_soc_component_write(component, 0x25, 0x11);
-		snd_soc_component_write(component, 0x00, 0x20);
+		snd_soc_component_write(component, 0x00, 0x00);
 		snd_soc_component_write(component, 0x17, 0xF8);
 		snd_soc_component_write(component, 0x16, 0xFB);
-		snd_soc_component_write(component, 0x18, 0x00);
-		snd_soc_component_write(component, 0x24, 0x0F);
-		snd_soc_component_write(component, 0x58, 0x08);
+		snd_soc_component_write(component, 0x18, 0x02);
+		snd_soc_component_write(component, 0x24, 0x8F);
+		snd_soc_component_write(component, 0x03, 0x05);
+		snd_soc_component_write(component, 0x57, 0x00);
+		snd_soc_component_write(component, 0x59, 0x0E);
 		snd_soc_component_write(component, 0x5A, 0x00);
 		snd_soc_component_write(component, 0x5B, 0x00);
-		snd_soc_component_write(component, 0x00, 0x2F);
+		snd_soc_component_write(component, 0x00, 0x8F);
 		snd_soc_component_write(component, 0x01, 0x00);
 		break;
 	case SND_SOC_BIAS_OFF:
 		dev_dbg(component->dev, "%s SND_SOC_BIAS_OFF\n", __func__);
 		snd_soc_component_write(component, 0x15, 0x1F);
+		snd_soc_component_write(component, 0x27, 0x00);
 		snd_soc_component_write(component, 0x25, 0x11);
-		snd_soc_component_write(component, 0x00, 0x20);
+		snd_soc_component_write(component, 0x00, 0x00);
 		snd_soc_component_write(component, 0x17, 0xF8);
 		snd_soc_component_write(component, 0x16, 0xFB);
-		snd_soc_component_write(component, 0x18, 0x00);
-		snd_soc_component_write(component, 0x24, 0x0F);
-		snd_soc_component_write(component, 0x58, 0x08);
+		snd_soc_component_write(component, 0x18, 0x02);
+		snd_soc_component_write(component, 0x24, 0x8F);
+		snd_soc_component_write(component, 0x03, 0x05);
+		snd_soc_component_write(component, 0x57, 0x00);
+		snd_soc_component_write(component, 0x59, 0x0E);
 		snd_soc_component_write(component, 0x5A, 0x00);
 		snd_soc_component_write(component, 0x5B, 0x00);
-		snd_soc_component_write(component, 0x00, 0x2F);
+		snd_soc_component_write(component, 0x00, 0x8F);
 		snd_soc_component_write(component, 0x01, 0x00);
 		break;
 	}
