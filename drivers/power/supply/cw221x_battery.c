@@ -378,7 +378,7 @@ static int cw_get_temp(struct cw_battery *cw_bat)
 	temp = (int)reg_val * 10 / 2 - 400;
 	cw_bat->temp = temp;
 
-	//cw_bat->temp = 550;
+	//cw_bat->temp = 50;
 	return 0;
 }
 
@@ -765,7 +765,7 @@ static int cw_battery_get_property(struct power_supply *psy,
 		val->intval = cw_bat->ui_soc;
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY_LEVEL:
-		if (cw_bat->ui_soc < 1 && !power_supply_is_system_supplied())
+		if (cw_bat->ui_soc < 1 && (!power_supply_is_system_supplied())/* ||cw_bat->cw_current < 0)*/)
 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_CRITICAL;
 		else if (cw_bat->ui_soc <= 20)
 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_LOW;
@@ -780,7 +780,7 @@ static int cw_battery_get_property(struct power_supply *psy,
 		if (cw_bat->ui_soc == 100 * 1000)
 			val->intval = POWER_SUPPLY_STATUS_FULL;
 		else {
-			if (power_supply_am_i_supplied(psy))
+			if (power_supply_is_system_supplied())
 				val->intval = POWER_SUPPLY_STATUS_CHARGING;
 			else
 				val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
