@@ -1641,6 +1641,7 @@ static int __s5kjn1_power_on(struct s5kjn1 *s5kjn1)
 		goto disable_clk;
 	}
 
+	usleep_range(200, 210);
 	if (!IS_ERR(s5kjn1->reset_gpio))
 		gpiod_direction_output(s5kjn1->reset_gpio, 1);
 
