@@ -523,7 +523,7 @@ static int sys_batttery_temperature_agro(struct udevice *dev)
 		if ((temperature > 0) && (temperature < 600)) {
 			charger_set_enable(charger);
 			if (temperature < 150)
-				charger_set_current(charger, 2000 * 1000);
+				charger_set_current(charger, 2400 * 1000);
 			else
 				charger_set_current(charger, 3000 * 1000);
 			if (temperature > 450)
