@@ -9,6 +9,9 @@
  * V0.0X01.0X02
  * 1. set binning output 32 pixel aligned.
  * 2. fix channel info omitted copy from user issue.
+ * V0.0X01.0X03
+ * 1. set crop from 4064x3072 to 3904x2992.
+ * 2. change mipi freq to fix wifi emi issue.
  */
 //#define DEBUG
 #include <linux/clk.h>
@@ -41,9 +44,9 @@
 #endif
 
 #define MIPI_FREQ_696M			696000000
-#define MIPI_FREQ_828M			828000000
+#define MIPI_FREQ_736M			736000000
 
-#define PIXEL_RATE_WITH_828M		(MIPI_FREQ_828M / 10 * 4 * 2)
+#define PIXEL_RATE_WITH_736M		(MIPI_FREQ_736M / 10 * 4 * 2)
 
 #define OF_CAMERA_HDR_MODE		"rockchip,camera-hdr-mode"
 
@@ -482,14 +485,14 @@ static const struct regval s5kjn1_10bit_4080x3072_dphy_30fps_regs[] = {
 	{0x0308, 0x0008},
 	{0x030A, 0x0001},
 	{0x030C, 0x0000},
-	{0x030E, 0x0004},
-	{0x0310, 0x008A},
+	{0x030E, 0x0003},
+	{0x0310, 0x005C},
 	{0x0312, 0x0000},
 	{0x080E, 0x0000},
-	{0x0340, 0x0FD6},
-	{0x0342, 0x11E8},
+	{0x0340, 0x0C60},
+	{0x0342, 0x1700},
 	{0x0702, 0x0000},
-	{0x0202, 0x0f00},
+	{0x0202, 0x0100},
 	{0x0200, 0x0100},
 	{0x0D00, 0x0101},
 	{0x0D02, 0x0101},
@@ -855,9 +858,9 @@ static const struct s5kjn1_mode supported_modes_dphy[] = {
 			.numerator = 10000,
 			.denominator = 300000,
 		},
-		.exp_def = 0x0f00,
-		.hts_def = 0x11e8,
-		.vts_def = 0x0fd6,
+		.exp_def = 0x0100,
+		.hts_def = 0x1700,
+		.vts_def = 0x0c60,//0x0c60: 30fps; 0x1300: 25fps; 0x17c1:20FPS; 0x1fac:15FPS;0x2F82:10fps;0x5F04:5fps;
 		.mipi_freq_idx = 1,
 		.bpp = 10,
 		.reg_list = s5kjn1_10bit_4080x3072_dphy_30fps_regs,
@@ -886,7 +889,7 @@ static const struct s5kjn1_mode supported_modes_dphy[] = {
 
 static const s64 link_freq_items[] = {
 	MIPI_FREQ_696M,
-	MIPI_FREQ_828M
+	MIPI_FREQ_736M
 };
 
 static const char * const s5kjn1_test_pattern_menu[] = {
@@ -1915,7 +1918,7 @@ static int s5kjn1_initialize_controls(struct s5kjn1 *s5kjn1)
 	/* pixel rate = link frequency * 2 * lanes / BITS_PER_SAMPLE */
 	s5kjn1->pixel_rate = v4l2_ctrl_new_std(handler, NULL,
 			V4L2_CID_PIXEL_RATE,
-			0, PIXEL_RATE_WITH_828M,
+			0, PIXEL_RATE_WITH_736M,
 			1, dst_pixel_rate);
 
 	__v4l2_ctrl_s_ctrl(s5kjn1->link_freq,
