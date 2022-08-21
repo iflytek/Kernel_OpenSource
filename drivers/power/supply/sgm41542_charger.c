@@ -1363,16 +1363,16 @@ static void sgm_battery_work(struct work_struct *work)
 
 	for (addr = 0x0; addr <= SGM4154x_CHRG_CTRL_f; addr++) {
 		regmap_read(sgm->regmap, addr, &val);
-		printk("[0x%x]: 0x%x\n", addr, val);
+		//printk("[0x%x]: 0x%x\n", addr, val);
 	}
 
-	printk("alamtimer...xxxxxxxxxxsgm_timer_funcxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: %d\n", MSEC_PER_SEC);
+	//printk("alamtimer...xxxxxxxxxxsgm_timer_funcxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: %d\n", MSEC_PER_SEC);
 
 	sgm4154x_watchdog_timer_reset(sgm);
 
 	for (addr = 0x0; addr <= SGM4154x_CHRG_CTRL_f; addr++) {
 		regmap_read(sgm->regmap, addr, &val);
-		printk("[0x%x]: 0x%x\n", addr, val);
+		//printk("[0x%x]: 0x%x\n", addr, val);
 	}
 	if (sgm->alarm_enable)
 		queue_delayed_work(sgm->sgm_monitor_wq, &sgm->sgm_delay_work,

@@ -337,15 +337,15 @@ static int cw_get_capacity(struct cw_battery *cw_bat)
 	int ret;
 
 	ret = cw_read_word(cw_bat->client, REG_SOC_INT, reg_val);
-	printk("111111xxxxxxCW221x[%d]\n", __LINE__);
+	//printk("111111xxxxxxCW221x[%d]\n", __LINE__);
 
 	if (ret < 0)
 		return ret;
 	soc_h = reg_val[0];
 	soc_l = reg_val[1];
 	ui_soc = ((soc_h * 256 + soc_l) * 100) / (ui_100 * 256);
-	printk("22222xxxxxxCW221x[%d]: UI_SOC = %d,  0x%x, 0x%x  larger 100!\n", __LINE__, 
-	ui_soc, soc_h, soc_l);
+	//printk("22222xxxxxxCW221x[%d]: UI_SOC = %d,  0x%x, 0x%x  larger 100!\n", __LINE__, 
+	//ui_soc, soc_h, soc_l);
 
 	/* remainder = (((soc_h * 256 + soc_l) * 100 * 100) / (ui_100 * 256)) % 100; */
 	if (ui_soc >= 100) {
