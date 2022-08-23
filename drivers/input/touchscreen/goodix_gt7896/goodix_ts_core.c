@@ -1228,8 +1228,8 @@ static void goodix_ts_report_pen(struct input_dev *dev,
 		input_report_key(dev, pen_data->coords.tool_type, 0);
 	}
 	if (pen_data->coords.status) {
-		input_report_abs(dev, ABS_X, (1350 - pen_data->coords.y));
-		input_report_abs(dev, ABS_Y, pen_data->coords.x);
+		input_report_abs(dev, ABS_X, pen_data->coords.x);
+		input_report_abs(dev, ABS_Y, pen_data->coords.y);
 		input_report_abs(dev, ABS_PRESSURE, pen_data->coords.p);
 	}
 	/* report pen button */
