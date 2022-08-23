@@ -5009,6 +5009,11 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
 	enum typec_cc_status old_cc1, old_cc2;
 	enum tcpm_state new_state;
 
+	/* Fix some cable both cc is TYPEC_CC_RP_DEF  */
+	if (tcpm_cc_is_sink(cc1)) {
+		cc2 = TYPEC_CC_OPEN;
+	}
+
 	old_cc1 = port->cc1;
 	old_cc2 = port->cc2;
 	port->cc1 = cc1;
