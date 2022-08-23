@@ -237,21 +237,23 @@
 		width-mm = <254>;
 		height-mm = <169>;
 
+		/* zhaosheng change to 90hz */
 		panel-timing {
-			clock-frequency = <264936000>;
+			clock-frequency = <401472000>;
 			hactive = <2560>;
 			vactive = <1600>;
 			hfront-porch = <48>;
-			hsync-len = <32>;
-			hback-porch = <20>;
+			hsync-len = <40>;
+			hback-porch = <72>;
 			vfront-porch = <3>;
-			vsync-len = <6>;
-			vback-porch = <51>;
+			vsync-len = <4>;
+			vback-porch = <33>;
 			hsync-active = <0>;
 			vsync-active = <0>;
 			de-active = <0>;
 			pixelclk-active = <0>;
 		};
+		/* zhaosheng change end */
 
 		port {
 			panel_in_edp: endpoint {
@@ -361,6 +363,8 @@
 &edp0 {
 	//support-psr;
 	force-hpd;
+	min-refresh-rate = <30>;
+	max-refresh-rate = <90>;
 	status = "okay";
 
 	ports {
