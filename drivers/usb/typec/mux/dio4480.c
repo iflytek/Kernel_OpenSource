@@ -163,14 +163,14 @@ static int dio4480_detect_callback(struct dio4480_chip *chip)
 			dev_err(chip->dev, "3 pole SENSE->SBU2, SBU1 open\n");
 			break;
 		case 4:
-			headphone = true;
+			headphone = false;
 			microphone = true;
 			/* automatically configure if it is 4 pole audio jack */
 			dev_err(chip->dev,
 				"4 pole OMTP: MIC->SBU1, SENSE->SBU2\n");
 			break;
 		case 8:
-			headphone = true;
+			headphone = false;
 			microphone = true;
 			/* automatically configure if it is 4 pole audio jack */
 			dev_err(chip->dev,
@@ -318,6 +318,11 @@ static int dio4480_probe(struct i2c_client *client, const struct i2c_device_id *
 	sched_set_fifo(chip->wq->task);
 
 	kthread_init_work(&chip->audio_work, dio4480_audio_work);
+
+	if (extcon_get_state(chip->edev, EXTCON_MECHANICAL)) {
+		chip->mode = 1;
+		kthread_queue_work(chip->wq, &chip->audio_work);
+	}
 
 	return 0;
 }
