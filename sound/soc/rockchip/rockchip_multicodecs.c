@@ -753,16 +753,19 @@ static int rk_multicodecs_probe(struct platform_device *pdev)
 	if (IS_ERR(mc_data->hp_det_gpio))
 		return PTR_ERR(mc_data->hp_det_gpio);
 
-	mc_data->extcon = devm_extcon_dev_allocate(&pdev->dev, headset_extcon_cable);
-	if (IS_ERR(mc_data->extcon)) {
-		dev_err(&pdev->dev, "allocate extcon failed\n");
-		return PTR_ERR(mc_data->extcon);
-	}
+	if (mc_data->hp_det_gpio)
+	{
+		mc_data->extcon = devm_extcon_dev_allocate(&pdev->dev, headset_extcon_cable);
+		if (IS_ERR(mc_data->extcon)) {
+			dev_err(&pdev->dev, "allocate extcon failed\n");
+			return PTR_ERR(mc_data->extcon);
+		}
 
-	ret = devm_extcon_dev_register(&pdev->dev, mc_data->extcon);
-	if (ret) {
-		dev_err(&pdev->dev, "failed to register extcon: %d\n", ret);
-		return ret;
+		ret = devm_extcon_dev_register(&pdev->dev, mc_data->extcon);
+		if (ret) {
+			dev_err(&pdev->dev, "failed to register extcon: %d\n", ret);
+			return ret;
+		}
 	}
 
 	ret = snd_soc_of_parse_audio_routing(card, "rockchip,audio-routing");
