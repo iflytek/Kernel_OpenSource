@@ -121,7 +121,7 @@
 		rockchip,android-charge-on = <1>;
 		rockchip,uboot-low-power-voltage = <3500>;
 		rockchip,screen-on-voltage = <3600>;
-		rockchip,uboot-exit-charge-level = <3>;
+		rockchip,uboot-exit-charge-level = <5>;
 		rockchip,uboot-exit-charge-auto = <0>;
 		rockchip,system-suspend = <0>;
 		regulator-on-in-mem = <&vdd_log_s0>, <&vcc_2v0_pldo_s3>,
@@ -136,6 +136,26 @@
 			<&vdd_cpu_big1_mem_s0>, <&vdd_cpu_big0_mem_s0>, <&vdd_cpu_lit_mem_s0>,
 			<&vddq_ddr_s0>, <&vdd_ddr_s0>, <&vdd_ddr_pll_s0>,
 			<&avdd_1v2_s0>, <&vdd_0v75_s0>, <&vcc_3v3_s3>;
+		status = "okay";
+	};
+
+	bt-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,format = "dsp_a";
+		simple-audio-card,bitclock-inversion = <1>;
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,name = "rockchip,bt";
+		simple-audio-card,cpu {
+			sound-dai = <&i2s2_2ch>;
+		};
+		simple-audio-card,codec {
+			sound-dai = <&bt_sco>;
+		};
+	};
+
+	bt_sco: bt-sco {
+		compatible = "delta,dfbmcs320";
+		#sound-dai-cells = <0>;
 		status = "okay";
 	};
 
@@ -515,14 +535,6 @@
 		interrupts = <RK_PA3 IRQ_TYPE_LEVEL_HIGH>;
 	};
 
-	/* add by wbw begin */
-	mag_ak09973: ak09973@10 {
-		status = "okay";
-		compatible = "stk,ak09973";
-		reg = <0x10>;
-	};
-	/* add by wbw end */
-
 	vl6180: vl6180@29 {
 		compatible = "st,vl6180";
 		status = "okay";
@@ -532,6 +544,7 @@
 		interrupt-parent = <&gpio3>;
 		interrupts = <RK_PA4 IRQ_TYPE_EDGE_RISING>;
 		chip-enable-gpios = <&gpio3 RK_PA5 GPIO_ACTIVE_HIGH>;
+		op-mode = <2>;
 	};
 
 	ucs12cm0: ucs12cm0@38 {
@@ -541,14 +554,23 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&ucs12cm0_irq>;
 		interrupt-parent = <&gpio3>;
-		interrupts = <RK_PA2 IRQ_TYPE_LEVEL_LOW>;
+		interrupts = <RK_PA2 IRQ_TYPE_EDGE_FALLING>;
 	};
+
+	/* add by wbw begin */
+	mag_ak09973: ak09973@10 {
+		status = "okay";
+		compatible = "stk,ak09973";
+		reg = <0x10>;
+	};
+	/* add by wbw end */
 };
 
 &i2c4 {
 	status = "okay";
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c4m3_xfer>;
+	clock-frequency=<400000>;
 
 	goodix_touch@5d {
 		compatible = "goodix,brl-generic";
@@ -881,6 +903,9 @@
 		&i2s1m0_sdi2
 		&i2s1m0_sdo1>;
 };
+&i2s2_2ch {
+	status = "okay";
+};
 
 &iep {
 	status = "okay";
@@ -1001,7 +1026,7 @@
 		};
 
 		vl6180_irq: vl6180-irq {
-			rockchip,pins = <3 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>;
+			rockchip,pins = <3 RK_PA4 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 
 		ucs12cm0_irq: ucs12cm0-irq {
