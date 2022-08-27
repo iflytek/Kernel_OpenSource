@@ -207,9 +207,9 @@
 		status = "okay";
 		reg = <0x0c>;
 		avdd-supply = <&afvdd2v8_48m>;
-		rockchip,vcm-max-current = <120>; // max 120mA output current 
-		rockchip,vcm-start-current = <30>; // starting current
-		rockchip,vcm-rated-current = <100>; // rate current
+		rockchip,vcm-max-current = <1023>; // max 1023dac output current
+		rockchip,vcm-start-current = <236>; // starting current
+		rockchip,vcm-rated-current = <370>; // rate current
 		/* normal mode parameters */
 		/* S[3:2]: Codes per step, S[1:0]: Step period */
 		rockchip,vcm-step-mode = <0x8>;
