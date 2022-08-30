@@ -200,6 +200,7 @@
 	status = "okay";
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c5m3_xfer>;
+	clock-frequency=<400000>;
 
 	cn3927v: cn3927v@c {
 		compatible = "chipnext,cn3927v";
