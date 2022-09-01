@@ -1843,7 +1843,7 @@ static int rockchip_i2s_tdm_rx_path_prepare(struct rk_i2s_tdm_dev *i2s_tdm,
 	return rockchip_i2s_tdm_path_prepare(i2s_tdm, np, 1);
 }
 
-int rockchip_i2s_tdm_get_fifo_count(struct device *dev, int stream)
+static int rockchip_i2s_tdm_get_fifo_count(struct device *dev, int stream)
 {
 	struct rk_i2s_tdm_dev *i2s_tdm = dev_get_drvdata(dev);
 	int val = 0;
@@ -1860,8 +1860,6 @@ int rockchip_i2s_tdm_get_fifo_count(struct device *dev, int stream)
 
 	return val;
 }
-
-EXPORT_SYMBOL_GPL(rockchip_i2s_tdm_get_fifo_count);
 
 static const struct snd_dlp_config dconfig = {
 	.get_fifo_count = rockchip_i2s_tdm_get_fifo_count,

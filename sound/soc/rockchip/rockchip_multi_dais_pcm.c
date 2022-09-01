@@ -7,7 +7,6 @@
  *
  */
 
-#include <linux/kref.h>
 #include <linux/module.h>
 #include <linux/dmaengine.h>
 #include <linux/dma-mapping.h>
@@ -17,163 +16,34 @@
 #include <sound/soc.h>
 
 #include "rockchip_multi_dais.h"
-#include "rockchip_dlp.h"
 
-#ifdef DLP_DBG
-#define dlp_info(args...)		pr_info(args)
-#else
-#define dlp_info(args...)		no_printk(args)
-#endif
-
-#define PBUF_CNT	2
 #define MAX_FIFO_SIZE	32 /* max fifo size in frames */
 #define SND_DMAENGINE_MPCM_DRV_NAME "snd_dmaengine_mpcm"
-
-/* MUST: dlp_text should be match to enum dlp_mode */
-static const char *const dlp_text[] = {
-	"Disabled",
-	"2CH: 1 Loopback + 1 Mic",
-	"2CH: 1 Mic + 1 Loopback",
-	"2CH: 1 Mic + 1 Loopback-mixed",
-	"2CH: 2 Loopbacks",
-	"4CH: 2 Mics + 2 Loopbacks",
-	"4CH: 2 Mics + 1 Loopback-mixed",
-	"6CH: 4 Mics + 2 Loopbacks",
-	"6CH: 4 Mics + 1 Loopback-mixed",
-	"8CH: 6 Mics + 2 Loopbacks",
-	"8CH: 6 Mics + 1 Loopback-mixed",
-	"10CH: 8 Mics + 2 Loopbacks",
-	"10CH: 8 Mics + 1 Loopback-mixed",
-};
-
-enum dlp_mode {
-	DLP_MODE_DISABLED,
-	DLP_MODE_2CH_1LP_1MIC,		/* replace cap-ch-0  with play-ch-0 */
-	DLP_MODE_2CH_1MIC_1LP,		/* replace cap-ch-1  with play-ch-1 */
-	DLP_MODE_2CH_1MIC_1LP_MIX,	/* replace cap-ch-1  with play-ch-all-mix */
-	DLP_MODE_2CH_2LP,		/* replace cap-ch-0/1 with play-ch-01 */
-	DLP_MODE_4CH_2MIC_2LP,		/* replace cap-ch-3/4 with play-ch-01 */
-	DLP_MODE_4CH_2MIC_1LP_MIX,	/* replace cap-ch-3  with play-ch-all-mix */
-	DLP_MODE_6CH_4MIC_2LP,		/* replace cap-ch-5/6 with play-ch-01 */
-	DLP_MODE_6CH_4MIC_1LP_MIX,	/* replace cap-ch-5  with play-ch-all-mix */
-	DLP_MODE_8CH_6MIC_2LP,		/* replace cap-ch-7/8 with play-ch-01 */
-	DLP_MODE_8CH_6MIC_1LP_MIX,	/* replace cap-ch-7  with play-ch-all-mix */
-	DLP_MODE_10CH_8MIC_2LP,		/* replace cap-ch-9/10 with play-ch-01 */
-	DLP_MODE_10CH_8MIC_1LP_MIX,	/* replace cap-ch-9  with play-ch-all-mix */
-};
 
 struct dmaengine_mpcm {
 	struct rk_mdais_dev *mdais;
 	struct dma_chan *tx_chans[MAX_DAIS];
 	struct dma_chan *rx_chans[MAX_DAIS];
 	struct snd_soc_component component;
-	const struct snd_dlp_config *config;
-	struct list_head ref_list;
-	enum dlp_mode mode;
-	spinlock_t lock;
 };
 
 struct dmaengine_mpcm_runtime_data {
-	struct dmaengine_mpcm *parent;
-	struct dmaengine_mpcm_runtime_data *ref;
 	struct dma_chan *chans[MAX_DAIS];
-	struct kref refcount;
-	struct list_head node;
 	dma_cookie_t cookies[MAX_DAIS];
 	unsigned int *channel_maps;
 	int num_chans;
 	unsigned int pos;
 	unsigned int master_chan;
 	bool start_flag;
-	char *buf;
-	snd_pcm_uframes_t buf_sz;
-	snd_pcm_uframes_t period_sz;
-	snd_pcm_uframes_t hw_ptr;
-	snd_pcm_sframes_t hw_ptr_delta; /* play-ptr - cap-ptr */
-	unsigned long period_elapsed;
-	unsigned int frame_bytes;
-	unsigned int channels;
-	unsigned int buf_ofs;
-	int stream;
 #ifdef CONFIG_SND_SOC_ROCKCHIP_VAD
 	unsigned int vpos;
 	unsigned int vresidue_bytes;
 #endif
 };
 
-static inline void mpcm_activate(struct dmaengine_mpcm *pcm)
-{
-	spin_lock(&pcm->lock);
-	pcm->component.active++;
-	spin_unlock(&pcm->lock);
-}
-
-static inline void mpcm_deactivate(struct dmaengine_mpcm *pcm)
-{
-	spin_lock(&pcm->lock);
-	pcm->component.active--;
-	spin_unlock(&pcm->lock);
-}
-
-static inline bool dlp_mode_channels_match(struct dmaengine_mpcm *pcm,
-					   int ch, int *expected)
-{
-	*expected = 0;
-
-	switch (pcm->mode) {
-	case DLP_MODE_DISABLED:
-		return true;
-	case DLP_MODE_2CH_1LP_1MIC:
-	case DLP_MODE_2CH_1MIC_1LP:
-	case DLP_MODE_2CH_1MIC_1LP_MIX:
-	case DLP_MODE_2CH_2LP:
-		*expected = 2;
-		return (ch == 2);
-	case DLP_MODE_4CH_2MIC_2LP:
-	case DLP_MODE_4CH_2MIC_1LP_MIX:
-		*expected = 4;
-		return (ch == 4);
-	case DLP_MODE_6CH_4MIC_2LP:
-	case DLP_MODE_6CH_4MIC_1LP_MIX:
-		*expected = 6;
-		return (ch == 6);
-	case DLP_MODE_8CH_6MIC_2LP:
-	case DLP_MODE_8CH_6MIC_1LP_MIX:
-		*expected = 8;
-		return (ch == 8);
-	case DLP_MODE_10CH_8MIC_2LP:
-	case DLP_MODE_10CH_8MIC_1LP_MIX:
-		*expected = 10;
-		return (ch == 10);
-	default:
-		return false;
-	}
-}
-
-static inline ssize_t dlp_channels_to_bytes(struct dmaengine_mpcm_runtime_data *prtd,
-					    int channels)
-{
-	return (prtd->frame_bytes / prtd->channels) * channels;
-}
-
-static inline ssize_t dlp_frames_to_bytes(struct dmaengine_mpcm_runtime_data *prtd,
-					  snd_pcm_sframes_t size)
-{
-	return size * prtd->frame_bytes;
-}
-
-static inline snd_pcm_sframes_t dlp_bytes_to_frames(struct dmaengine_mpcm_runtime_data *prtd,
-						    ssize_t size)
-{
-	return size / prtd->frame_bytes;
-}
-
 static inline struct dmaengine_mpcm_runtime_data *substream_to_prtd(
 	const struct snd_pcm_substream *substream)
 {
-	if (!substream->runtime)
-		return NULL;
-
 	return substream->runtime->private_data;
 }
 
@@ -209,152 +79,6 @@ static struct device *dmaengine_dma_dev(struct dmaengine_mpcm *pcm,
 	return chan->device->dev;
 }
 
-static int dlp_get_offset_size(struct dmaengine_mpcm_runtime_data *prtd,
-			       enum dlp_mode mode, int *ofs, int *size, bool *mix)
-{
-	bool is_playback = prtd->stream == SNDRV_PCM_STREAM_PLAYBACK;
-	int ret = 0;
-
-	switch (mode) {
-	case DLP_MODE_2CH_1LP_1MIC:
-		*ofs = 0;
-		*size = dlp_channels_to_bytes(prtd, 1);
-		break;
-	case DLP_MODE_2CH_1MIC_1LP:
-		*ofs = dlp_channels_to_bytes(prtd, 1);
-		*size = dlp_channels_to_bytes(prtd, 1);
-		break;
-	case DLP_MODE_2CH_1MIC_1LP_MIX:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_frames_to_bytes(prtd, 1);
-			if (mix)
-				*mix = true;
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 1);
-			*size = dlp_channels_to_bytes(prtd, 1);
-		}
-		break;
-	case DLP_MODE_2CH_2LP:
-		*ofs = 0;
-		*size = dlp_channels_to_bytes(prtd, 2);
-		break;
-	case DLP_MODE_4CH_2MIC_2LP:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_channels_to_bytes(prtd, 2);
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 2);
-			*size = dlp_channels_to_bytes(prtd, 2);
-		}
-		break;
-	case DLP_MODE_4CH_2MIC_1LP_MIX:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_frames_to_bytes(prtd, 1);
-			if (mix)
-				*mix = true;
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 2);
-			*size = dlp_channels_to_bytes(prtd, 1);
-		}
-		break;
-	case DLP_MODE_6CH_4MIC_2LP:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_channels_to_bytes(prtd, 2);
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 4);
-			*size = dlp_channels_to_bytes(prtd, 2);
-		}
-		break;
-	case DLP_MODE_6CH_4MIC_1LP_MIX:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_frames_to_bytes(prtd, 1);
-			if (mix)
-				*mix = true;
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 4);
-			*size = dlp_channels_to_bytes(prtd, 1);
-		}
-		break;
-	case DLP_MODE_8CH_6MIC_2LP:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_channels_to_bytes(prtd, 2);
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 6);
-			*size = dlp_channels_to_bytes(prtd, 2);
-		}
-		break;
-	case DLP_MODE_8CH_6MIC_1LP_MIX:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_frames_to_bytes(prtd, 1);
-			if (mix)
-				*mix = true;
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 6);
-			*size = dlp_channels_to_bytes(prtd, 1);
-		}
-		break;
-	case DLP_MODE_10CH_8MIC_2LP:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_channels_to_bytes(prtd, 2);
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 8);
-			*size = dlp_channels_to_bytes(prtd, 2);
-		}
-		break;
-	case DLP_MODE_10CH_8MIC_1LP_MIX:
-		if (is_playback) {
-			*ofs = 0;
-			*size = dlp_frames_to_bytes(prtd, 1);
-			if (mix)
-				*mix = true;
-		} else {
-			*ofs = dlp_channels_to_bytes(prtd, 8);
-			*size = dlp_channels_to_bytes(prtd, 1);
-		}
-		break;
-	default:
-		*ofs = 0;
-		*size = 0;
-		if (mix)
-			*mix = false;
-		ret = -EINVAL;
-	}
-
-	return ret;
-}
-
-static int dlp_mix_frame_buffer(struct dmaengine_mpcm_runtime_data *prtd, void *buf)
-{
-	int sample_bytes = dlp_channels_to_bytes(prtd, 1);
-	int16_t *p16 = (int16_t *)buf, v16 = 0;
-	int32_t *p32 = (int32_t *)buf, v32 = 0;
-	int i = 0;
-
-	switch (sample_bytes) {
-	case 2:
-		for (i = 0; i < prtd->channels; i++)
-			v16 += (p16[i] / prtd->channels);
-		p16[0] = v16;
-		break;
-	case 4:
-		for (i = 0; i < prtd->channels; i++)
-			v32 += (p32[i] / prtd->channels);
-		p32[0] = v32;
-		break;
-	default:
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
 static void snd_dmaengine_mpcm_set_config_from_dai_data(
 	const struct snd_pcm_substream *substream,
 	const struct snd_dmaengine_dai_dma_data *dma_data,
@@ -376,13 +100,9 @@ static void snd_dmaengine_mpcm_set_config_from_dai_data(
 static void dmaengine_mpcm_dma_complete(void *arg)
 {
 	struct snd_pcm_substream *substream = arg;
-	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
-	struct dmaengine_mpcm *pcm = prtd->parent;
-
-	if (!substream->runtime)
-		return;
-
 #ifdef CONFIG_SND_SOC_ROCKCHIP_VAD
+	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
+
 	if (snd_pcm_vad_attached(substream) &&
 	    substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
 		void *buf = substream->runtime->dma_area + prtd->pos;
@@ -396,10 +116,6 @@ static void dmaengine_mpcm_dma_complete(void *arg)
 		prtd->pos = 0;
 
 #endif
-	spin_lock(&pcm->lock);
-	prtd->period_elapsed++;
-	prtd->hw_ptr = prtd->period_elapsed * prtd->period_sz;
-	spin_unlock(&pcm->lock);
 	snd_pcm_period_elapsed(substream);
 }
 
@@ -600,112 +316,6 @@ static int dmaengine_mpcm_prepare_single_and_submit(struct snd_pcm_substream *su
 }
 #endif
 
-static snd_pcm_uframes_t dmaengine_mpcm_raw_pointer(struct snd_soc_component *component,
-						    struct snd_pcm_substream *substream)
-{
-	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
-	struct dma_tx_state state;
-	unsigned int buf_size;
-	unsigned int pos = 0;
-	unsigned int master = prtd->master_chan;
-
-	buf_size = snd_pcm_lib_buffer_bytes(substream);
-	dmaengine_tx_status(prtd->chans[master], prtd->cookies[master], &state);
-	if (state.residue > 0 && state.residue <= buf_size)
-		pos = buf_size - state.residue;
-
-	return bytes_to_frames(substream->runtime, pos);
-}
-
-static int dmaengine_pcm_lp_setup(struct snd_soc_component *component,
-				  struct snd_pcm_substream *substream)
-{
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-	int bstream = SNDRV_PCM_STREAM_LAST - substream->stream;
-	struct snd_pcm_str *bro = &substream->pcm->streams[bstream];
-	struct snd_pcm_substream *bsubstream = bro->substream;
-	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
-	struct dmaengine_mpcm_runtime_data *brtd = substream_to_prtd(bsubstream);
-	struct device *mdev = pcm->mdais->dais[prtd->master_chan].dev;
-	bool is_playback = substream->stream == SNDRV_PCM_STREAM_PLAYBACK;
-	snd_pcm_uframes_t a = 0, b = 0, fifo_a = 0, fifo_b = 0;
-	snd_pcm_sframes_t delta = 0;
-
-	if (pcm->mode == DLP_MODE_DISABLED)
-		return -EINVAL;
-
-	fifo_a = pcm->config->get_fifo_count(mdev, substream->stream);
-	a = dmaengine_mpcm_raw_pointer(component, substream);
-
-	if (bsubstream->runtime && snd_pcm_running(bsubstream)) {
-		fifo_b = pcm->config->get_fifo_count(mdev, bstream);
-		b = dmaengine_mpcm_raw_pointer(component, bsubstream);
-
-		a = (prtd->period_elapsed * prtd->period_sz) + (a % prtd->period_sz);
-		b = (brtd->period_elapsed * brtd->period_sz) + (b % brtd->period_sz);
-
-		fifo_a = dlp_bytes_to_frames(prtd, fifo_a * 4);
-		fifo_b = dlp_bytes_to_frames(brtd, fifo_b * 4);
-
-		delta = is_playback ? (a - fifo_a) - (b + fifo_b) : (b - fifo_b) - (a + fifo_a);
-
-		/* push valid playback into ref list */
-		spin_lock(&pcm->lock);
-		if (is_playback) {
-			prtd->hw_ptr_delta = delta;
-			kref_get(&prtd->refcount);
-			list_add_tail(&prtd->node, &pcm->ref_list);
-		} else {
-			brtd->hw_ptr_delta = delta;
-			kref_get(&brtd->refcount);
-			list_add_tail(&brtd->node, &pcm->ref_list);
-		}
-		spin_unlock(&pcm->lock);
-	}
-
-	if (is_playback)
-		dlp_info("START-P: DMA-P: %lu, DMA-C: %lu, FIFO-P: %lu, FIFO-C: %lu, DELTA: %ld\n",
-			 a, b, fifo_a, fifo_b, delta);
-	else
-		dlp_info("START-C: DMA-P: %lu, DMA-C: %lu, FIFO-P: %lu, FIFO-C: %lu, DELTA: %ld\n",
-			 b, a, fifo_b, fifo_a, delta);
-
-	return 0;
-}
-
-static void dmaengine_pcm_lp_release(struct snd_soc_component *component,
-				     struct snd_pcm_substream *substream)
-{
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
-	struct snd_pcm_runtime *runtime = substream->runtime;
-	snd_pcm_uframes_t appl_ptr, hw_ptr;
-
-	if (pcm->mode == DLP_MODE_DISABLED)
-		return;
-
-	/* any data in FIFOs will be gone ,so don't care */
-	appl_ptr = READ_ONCE(runtime->control->appl_ptr);
-	hw_ptr = dmaengine_mpcm_raw_pointer(component, substream);
-	spin_lock(&pcm->lock);
-	hw_ptr = (prtd->period_elapsed * prtd->period_sz) + (hw_ptr % prtd->period_sz);
-	prtd->hw_ptr = hw_ptr;
-	spin_unlock(&pcm->lock);
-
-	/*
-	 * playback:
-	 *
-	 * snd_pcm_drop:  hw_ptr will be smaller than appl_ptr
-	 * snd_pcm_drain, hw_ptr will be equal to appl_ptr
-	 *
-	 * anyway, we should use the smaller one, obviously, it's hw_ptr.
-	 */
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
-		dlp_info("STOP-P: applptr: %lu, hwptr: %lu\n", appl_ptr, hw_ptr);
-	else
-		dlp_info("STOP-C: applptr: %lu, hwptr: %lu\n", appl_ptr, hw_ptr);
-}
-
 static int snd_dmaengine_mpcm_trigger(struct snd_soc_component *component,
 				      struct snd_pcm_substream *substream, int cmd)
 {
@@ -727,19 +337,16 @@ static int snd_dmaengine_mpcm_trigger(struct snd_soc_component *component,
 		if (ret)
 			return ret;
 		mpcm_dma_async_issue_pending(prtd);
-		dmaengine_pcm_lp_setup(component, substream);
 		break;
 	case SNDRV_PCM_TRIGGER_RESUME:
 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
 		mpcm_dmaengine_resume(prtd);
 		break;
 	case SNDRV_PCM_TRIGGER_SUSPEND:
-		if (runtime->info & SNDRV_PCM_INFO_PAUSE) {
+		if (runtime->info & SNDRV_PCM_INFO_PAUSE)
 			mpcm_dmaengine_pause(prtd);
-		} else {
-			dmaengine_pcm_lp_release(component, substream);
+		else
 			mpcm_dmaengine_terminate_all(prtd);
-		}
 		prtd->start_flag = false;
 		break;
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
@@ -747,7 +354,6 @@ static int snd_dmaengine_mpcm_trigger(struct snd_soc_component *component,
 		prtd->start_flag = false;
 		break;
 	case SNDRV_PCM_TRIGGER_STOP:
-		dmaengine_pcm_lp_release(component, substream);
 		mpcm_dmaengine_terminate_all(prtd);
 		prtd->start_flag = false;
 		break;
@@ -762,7 +368,6 @@ static int dmaengine_mpcm_hw_params(struct snd_soc_component *component,
 				    struct snd_pcm_substream *substream,
 				    struct snd_pcm_hw_params *params)
 {
-	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
 	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
 	struct dma_chan *chan;
 	struct snd_dmaengine_dai_dma_data *dma_data;
@@ -771,17 +376,6 @@ static int dmaengine_mpcm_hw_params(struct snd_soc_component *component,
 	unsigned int *maps;
 	int frame_bytes;
 	int ret, num, i, sz;
-	bool is_playback = substream->stream == SNDRV_PCM_STREAM_PLAYBACK;
-	int ch_req = params_channels(params), ch_exp = 0;
-	unsigned int buf_bytes;
-
-	/* mode should match to channels */
-	if (!is_playback && !dlp_mode_channels_match(pcm, ch_req, &ch_exp)) {
-		dev_err(pcm->mdais->dev,
-			"capture %d ch, expected: %d ch for loopback mode-%d\n",
-			ch_req, ch_exp, pcm->mode);
-		return -EINVAL;
-	}
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		maps = pcm->mdais->playback_channel_maps;
@@ -835,23 +429,6 @@ static int dmaengine_mpcm_hw_params(struct snd_soc_component *component,
 		if (ret)
 			return ret;
 	}
-	prtd->frame_bytes = snd_pcm_format_size(params_format(params),
-						params_channels(params));
-	prtd->period_sz = params_period_size(params);
-	prtd->buf_sz = params_buffer_size(params);
-	prtd->channels = params_channels(params);
-
-	buf_bytes = prtd->frame_bytes * params_buffer_size(params);
-
-	if (is_playback) {
-		buf_bytes *= PBUF_CNT;
-		prtd->buf_sz *= PBUF_CNT;
-	}
-
-	prtd->buf = kzalloc(buf_bytes, GFP_KERNEL);
-	if (!prtd->buf)
-		return -ENOMEM;
-
 	return snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(params));
 }
 
@@ -957,44 +534,11 @@ static int dmaengine_mpcm_open(struct snd_soc_component *component,
 			prtd->chans[i] = pcm->rx_chans[i];
 	}
 
-	dlp_info("PRTD-CREATE: 0x%px (%s)\n",
-		 prtd, substream->stream ? "C" : "P");
-
-	kref_init(&prtd->refcount);
-	prtd->parent = pcm;
-	prtd->stream = substream->stream;
-
 	prtd->num_chans = pcm->mdais->num_dais;
 	prtd->start_flag = false;
 	substream->runtime->private_data = prtd;
 
-	mpcm_activate(pcm);
-
 	return 0;
-}
-
-static void dmaengine_free_prtd(struct kref *ref)
-{
-	struct dmaengine_mpcm_runtime_data *prtd =
-		container_of(ref, struct dmaengine_mpcm_runtime_data, refcount);
-
-	dlp_info("PRTD-FREE: 0x%px\n", prtd);
-
-	kfree(prtd->buf);
-	kfree(prtd);
-}
-
-static void free_ref_list(struct snd_soc_component *component)
-{
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-	struct dmaengine_mpcm_runtime_data *prtd, *_pt;
-
-	spin_lock(&pcm->lock);
-	list_for_each_entry_safe(prtd, _pt, &pcm->ref_list, node) {
-		list_del(&prtd->node);
-		kref_put(&prtd->refcount, dmaengine_free_prtd);
-	}
-	spin_unlock(&pcm->lock);
 }
 
 static int dmaengine_mpcm_new(struct snd_soc_component *component, struct snd_soc_pcm_runtime *rtd)
@@ -1078,273 +622,12 @@ static int dmaengine_mpcm_hw_free(struct snd_soc_component *component,
 static int dmaengine_mpcm_close(struct snd_soc_component *component,
 				struct snd_pcm_substream *substream)
 {
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
 	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
 
-	/*
-	 * free residue playback ref list for capture when close
-	 */
-	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
-		free_ref_list(component);
-
-	/*
-	 * kref put should be after hw_ptr updated when stop,
-	 * ops->trigger: SNDRV_PCM_TRIGGER_STOP -> ops->close
-	 * obviously, it is!
-	 */
-	kref_put(&prtd->refcount, dmaengine_free_prtd);
-
-	mpcm_deactivate(pcm);
+	kfree(prtd);
 
 	return 0;
 }
-
-static struct dmaengine_mpcm_runtime_data *get_ref(struct snd_soc_component *component)
-{
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-	struct dmaengine_mpcm_runtime_data *pref = NULL;
-
-	spin_lock(&pcm->lock);
-	if (!list_empty(&pcm->ref_list)) {
-		pref = list_first_entry(&pcm->ref_list, struct dmaengine_mpcm_runtime_data, node);
-		list_del(&pref->node);
-	}
-	spin_unlock(&pcm->lock);
-
-	return pref;
-}
-
-static int process_capture(struct snd_soc_component *component,
-			   struct snd_pcm_substream *substream,
-			   unsigned long hwoff,
-			   void __user *buf, unsigned long bytes)
-{
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
-	struct dmaengine_mpcm_runtime_data *pref = NULL;
-	void *dma_ptr = runtime->dma_area + hwoff;
-	snd_pcm_sframes_t frames = dlp_bytes_to_frames(prtd, bytes);
-	snd_pcm_sframes_t frames_consumed = 0, frames_residue = 0, frames_tmp = 0;
-	snd_pcm_sframes_t ofs = 0;
-	snd_pcm_uframes_t appl_ptr;
-	char *cbuf = prtd->buf, *pbuf = NULL;
-	int ofs_cap, ofs_play, size_cap, size_play;
-	int i = 0, j = 0, ret = 0;
-	bool free_ref = false, mix = false;
-
-	appl_ptr = READ_ONCE(runtime->control->appl_ptr);
-
-	memcpy(cbuf, dma_ptr, bytes);
-#ifdef DLP_DBG
-	/* DBG: mark STUB in ch-REC for trace each read */
-	memset(cbuf, 0x22, dlp_channels_to_bytes(prtd, 1));
-#endif
-	ret = dlp_get_offset_size(prtd, pcm->mode, &ofs_cap, &size_cap, NULL);
-	if (ret) {
-		dlp_info("fail to get dlp cap offset\n");
-		return -EINVAL;
-	}
-
-	/* clear channel-LP_CHN */
-	for (i = 0; i < frames; i++) {
-		cbuf = prtd->buf + dlp_frames_to_bytes(prtd, i) + ofs_cap;
-		memset(cbuf, 0x0, size_cap);
-	}
-
-start:
-	if (!prtd->ref)
-		prtd->ref = get_ref(component);
-	pref = prtd->ref;
-
-	/* do nothing if play stop */
-	if (!pref)
-		return 0;
-
-	ret = dlp_get_offset_size(pref, pcm->mode, &ofs_play, &size_play, &mix);
-	if (ret) {
-		dlp_info("fail to get dlp play offset\n");
-		return 0;
-	}
-
-	ofs = appl_ptr + pref->hw_ptr_delta;
-
-	/*
-	 * if playback stop, kref_put ref, and we can check this to
-	 * know if playback stopped, then free prtd->ref if data consumed.
-	 *
-	 */
-	if (kref_read(&pref->refcount) == 1) {
-		if (ofs >= pref->hw_ptr) {
-			kref_put(&pref->refcount, dmaengine_free_prtd);
-			prtd->ref = NULL;
-			return 0;
-		} else if ((ofs + frames) > pref->hw_ptr) {
-			dlp_info("applptr: %8lu, ofs': %7ld, refhwptr: %lu, frames: %lu (*)\n",
-				 appl_ptr, ofs, pref->hw_ptr, frames);
-			/*
-			 * should ignore the data that after play stop
-			 * and care about if the next ref start in the
-			 * same window
-			 */
-			frames_tmp = pref->hw_ptr - ofs;
-			frames_residue = frames - frames_tmp;
-			frames = frames_tmp;
-			free_ref = true;
-		}
-	}
-
-	/*
-	 * should ignore the data that before play start:
-	 *
-	 * frames:
-	 * +---------------------------------------------+
-	 * |      ofs<0       |         ofs>0            |
-	 * +---------------------------------------------+
-	 *
-	 */
-	if ((ofs + frames) <= 0)
-		return 0;
-
-	/* skip if ofs < 0 and fixup ofs */
-	j = 0;
-	if (ofs < 0) {
-		dlp_info("applptr: %8lu, ofs: %8ld, frames: %lu (*)\n",
-			 appl_ptr, ofs, frames);
-		j = -ofs;
-		frames += ofs;
-		ofs = 0;
-	}
-
-	ofs %= pref->buf_sz;
-
-	dlp_info("applptr: %8lu, ofs: %8ld, frames: %lu\n", appl_ptr, ofs, frames);
-
-	for (i = 0; i < frames; i++, j++) {
-		cbuf = prtd->buf + dlp_frames_to_bytes(prtd, j + frames_consumed) + ofs_cap;
-		pbuf = pref->buf + dlp_frames_to_bytes(pref, ((i + ofs) % pref->buf_sz)) + ofs_play;
-		if (mix)
-			dlp_mix_frame_buffer(pref, pbuf);
-		memcpy(cbuf, pbuf, size_cap);
-	}
-
-	appl_ptr += frames;
-	frames_consumed += frames;
-
-	if (free_ref) {
-		kref_put(&pref->refcount, dmaengine_free_prtd);
-		prtd->ref = NULL;
-		free_ref = false;
-		if (frames_residue) {
-			frames = frames_residue;
-			frames_residue = 0;
-			goto start;
-		}
-	}
-
-	return 0;
-}
-
-static int process_playback(struct snd_soc_component *component,
-			    struct snd_pcm_substream *substream,
-			    unsigned long hwoff,
-			    void __user *buf, unsigned long bytes)
-{
-	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
-	char *pbuf = prtd->buf + prtd->buf_ofs;
-
-	if (copy_from_user(pbuf, buf, bytes))
-		return -EFAULT;
-
-	prtd->buf_ofs += bytes;
-	prtd->buf_ofs %= dlp_frames_to_bytes(prtd, prtd->buf_sz);
-
-	return 0;
-}
-
-static int dmaengine_process(struct snd_soc_component *component,
-			     struct snd_pcm_substream *substream,
-			     unsigned long hwoff,
-			     void __user *buf, unsigned long bytes)
-{
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-	int ret = 0;
-
-	if (pcm->mode == DLP_MODE_DISABLED)
-		return -EINVAL;
-
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
-		ret = process_playback(component, substream, hwoff, buf, bytes);
-	else
-		ret = process_capture(component, substream, hwoff, buf, bytes);
-
-	return ret;
-}
-
-static int dmaengine_copy_user(struct snd_soc_component *component,
-			       struct snd_pcm_substream *substream,
-			       int channel, unsigned long hwoff,
-			       void __user *buf, unsigned long bytes)
-{
-	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
-	struct snd_pcm_runtime *runtime = substream->runtime;
-	bool is_playback = substream->stream == SNDRV_PCM_STREAM_PLAYBACK;
-	void *dma_ptr = runtime->dma_area + hwoff +
-			channel * (runtime->dma_bytes / runtime->channels);
-	int ret;
-
-	if (is_playback)
-		if (copy_from_user(dma_ptr, buf, bytes))
-			return -EFAULT;
-
-	ret = dmaengine_process(component, substream, hwoff, buf, bytes);
-	if (!ret)
-		dma_ptr = prtd->buf;
-
-	if (!is_playback)
-		if (copy_to_user(buf, dma_ptr, bytes))
-			return -EFAULT;
-
-	return 0;
-}
-
-static SOC_ENUM_SINGLE_EXT_DECL(dlp_mode, dlp_text);
-
-static int dmaengine_dlp_mode_get(struct snd_kcontrol *kcontrol,
-				  struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-
-	ucontrol->value.enumerated.item[0] = pcm->mode;
-
-	return 0;
-}
-
-static int dmaengine_dlp_mode_put(struct snd_kcontrol *kcontrol,
-				  struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
-	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-	unsigned int mode = ucontrol->value.enumerated.item[0];
-
-	/* MUST: do not update mode while stream is running */
-	if (snd_soc_component_active(component))
-		return -EPERM;
-
-	if (mode == pcm->mode)
-		return 0;
-
-	pcm->mode = mode;
-
-	return 1;
-}
-
-static const struct snd_kcontrol_new dmaengine_dlp_controls[] = {
-	SOC_ENUM_EXT("Software Digital Loopback Mode", dlp_mode,
-		     dmaengine_dlp_mode_get,
-		     dmaengine_dlp_mode_put),
-};
 
 static const struct snd_soc_component_driver dmaengine_mpcm_platform = {
 	.name		= SND_DMAENGINE_MPCM_DRV_NAME,
@@ -1357,9 +640,6 @@ static const struct snd_soc_component_driver dmaengine_mpcm_platform = {
 	.hw_free	= dmaengine_mpcm_hw_free,
 	.trigger	= snd_dmaengine_mpcm_trigger,
 	.pointer	= dmaengine_mpcm_pointer,
-	.copy_user	= dmaengine_copy_user,
-	.controls	= dmaengine_dlp_controls,
-	.num_controls	= ARRAY_SIZE(dmaengine_dlp_controls),
 };
 
 static void dmaengine_mpcm_release_chan(struct dmaengine_mpcm *pcm)
@@ -1373,12 +653,6 @@ static void dmaengine_mpcm_release_chan(struct dmaengine_mpcm *pcm)
 			dma_release_channel(pcm->rx_chans[i]);
 	}
 }
-
-//TEMP
-extern int rockchip_i2s_tdm_get_fifo_count(struct device *dev, int stream);
-static const struct snd_dlp_config dconfig = {
-	.get_fifo_count = rockchip_i2s_tdm_get_fifo_count,
-};
 
 int snd_dmaengine_mpcm_register(struct rk_mdais_dev *mdais)
 {
@@ -1414,11 +688,6 @@ int snd_dmaengine_mpcm_register(struct rk_mdais_dev *mdais)
 			pcm->rx_chans[i] = chan;
 		}
 	}
-
-	pcm->config = &dconfig;
-
-	INIT_LIST_HEAD(&pcm->ref_list);
-	spin_lock_init(&pcm->lock);
 
 	ret = snd_soc_component_initialize(&pcm->component, &dmaengine_mpcm_platform,
 					   dev);
