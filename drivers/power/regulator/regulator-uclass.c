@@ -568,6 +568,11 @@ int regulators_enable_boot_on(bool verbose)
 			if (skip)
 				continue;
 		}
+		//workaround: reduce boot up max current, regulator will be opened by display driver
+		if (!strcmp(uc_pdata->name, "vcc_lcd_bl_boost") || !strcmp(uc_pdata->name, "vcc3v3_lcd_edp")) {
+			printf("regulators_enable_boot_on skip %s enabled!!!!!!!!!\n", uc_pdata->name);
+			continue;
+		}
 
 		/* Probe and init */
 		ret = device_probe(dev);
