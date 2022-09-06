@@ -18,12 +18,16 @@
 
 #include "rockchip_pdm.h"
 
-#define PDM_DMA_BURST_SIZE	(8) /* size * width: 8*4 = 32 bytes */
-#define PDM_SIGNOFF_CLK_100M	(100000000)
-#define PDM_SIGNOFF_CLK_300M	(300000000)
-#define PDM_PATH_MAX		(4)
-#define PDM_DEFAULT_RATE	(48000)
-#define PDM_DEFAULT_DELAY	(20)
+#define PDM_DMA_BURST_SIZE		(8) /* size * width: 8*4 = 32 bytes */
+#define PDM_SIGNOFF_CLK_100M		(100000000)
+#define PDM_SIGNOFF_CLK_300M		(300000000)
+#define PDM_PATH_MAX			(4)
+#define PDM_DEFAULT_RATE		(48000)
+#define PDM_START_DELAY_MS_DEFAULT	(20)
+#define PDM_START_DELAY_MS_MIN		(0)
+#define PDM_START_DELAY_MS_MAX		(1000)
+#define PDM_FILTER_DELAY_MS_MIN		(20)
+#define PDM_FILTER_DELAY_MS_MAX		(1000)
 
 enum rk_pdm_version {
 	RK_PDM_RK3229,
@@ -39,8 +43,8 @@ struct rk_pdm_dev {
 	struct regmap *regmap;
 	struct snd_dmaengine_dai_dma_data capture_dma_data;
 	struct reset_control *reset;
-	unsigned int delay_ms;
-	unsigned int samplerate;
+	unsigned int start_delay_ms;
+	unsigned int filter_delay_ms;
 	enum rk_pdm_version version;
 };
 
@@ -184,14 +188,28 @@ static inline struct rk_pdm_dev *to_info(struct snd_soc_dai *dai)
 	return snd_soc_dai_get_drvdata(dai);
 }
 
+static void rockchip_pdm_drop_fifo(struct rk_pdm_dev *pdm)
+{
+	int cnt, val, i;
+
+	/* drop the dirty data */
+	regmap_read(pdm->regmap, PDM_FIFO_CTRL, &cnt);
+	for (i = 0; i < PDM_FIFO_CNT(cnt); i++)
+		regmap_read(pdm->regmap, PDM_RXFIFO_DATA, &val);
+}
+
 static void rockchip_pdm_rxctrl(struct rk_pdm_dev *pdm, int on)
 {
 	if (on) {
+		rockchip_pdm_drop_fifo(pdm);
 		regmap_update_bits(pdm->regmap, PDM_DMA_CTRL,
 				   PDM_DMA_RD_MSK, PDM_DMA_RD_EN);
 	} else {
 		regmap_update_bits(pdm->regmap, PDM_DMA_CTRL,
 				   PDM_DMA_RD_MSK, PDM_DMA_RD_DIS);
+		regmap_update_bits(pdm->regmap, PDM_SYSCONFIG,
+				   PDM_RX_MASK | PDM_RX_CLR_MASK,
+				   PDM_RX_STOP | PDM_RX_CLR_WR);
 	}
 }
 
@@ -257,8 +275,6 @@ static int rockchip_pdm_set_samplerate(struct rk_pdm_dev *pdm, unsigned int samp
 		regmap_update_bits(pdm->regmap, PDM_CLK_CTRL, PDM_DS_RATIO_MSK, val);
 	}
 
-	regmap_update_bits(pdm->regmap, PDM_CLK_CTRL, PDM_CLK_EN, PDM_CLK_EN);
-	usleep_range(pdm->delay_ms * 1000, (pdm->delay_ms + 10) * 1000);
 	regmap_update_bits(pdm->regmap, PDM_HPF_CTRL,
 			   PDM_HPF_CF_MSK, PDM_HPF_60HZ);
 	regmap_update_bits(pdm->regmap, PDM_HPF_CTRL,
@@ -384,109 +400,97 @@ static int rockchip_pdm_trigger(struct snd_pcm_substream *substream, int cmd,
 	return ret;
 }
 
-static int rockchip_pdm_delay_info(struct snd_kcontrol *kcontrol,
-				   struct snd_ctl_elem_info *uinfo)
+static int rockchip_pdm_start_delay_info(struct snd_kcontrol *kcontrol,
+					 struct snd_ctl_elem_info *uinfo)
 {
 	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	uinfo->count = 1;
-	uinfo->value.integer.min = 0;
-	uinfo->value.integer.max = 1000;
+	uinfo->value.integer.min = PDM_START_DELAY_MS_MIN;
+	uinfo->value.integer.max = PDM_START_DELAY_MS_MAX;
 	uinfo->value.integer.step = 1;
 
 	return 0;
 }
 
-static int rockchip_pdm_delay_get(struct snd_kcontrol *kcontrol,
-				  struct snd_ctl_elem_value *ucontrol)
+static int rockchip_pdm_start_delay_get(struct snd_kcontrol *kcontrol,
+					struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dai *dai = snd_kcontrol_chip(kcontrol);
 	struct rk_pdm_dev *pdm = snd_soc_dai_get_drvdata(dai);
 
-	ucontrol->value.integer.value[0] = pdm->delay_ms;
+	ucontrol->value.integer.value[0] = pdm->start_delay_ms;
 
 	return 0;
 }
 
-static int rockchip_pdm_delay_put(struct snd_kcontrol *kcontrol,
-				  struct snd_ctl_elem_value *ucontrol)
+static int rockchip_pdm_start_delay_put(struct snd_kcontrol *kcontrol,
+					struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dai *dai = snd_kcontrol_chip(kcontrol);
 	struct rk_pdm_dev *pdm = snd_soc_dai_get_drvdata(dai);
 
-	if ((ucontrol->value.integer.value[0] < 0) ||
-	    (ucontrol->value.integer.value[0] > 1000))
+	if ((ucontrol->value.integer.value[0] < PDM_START_DELAY_MS_MIN) ||
+	    (ucontrol->value.integer.value[0] > PDM_START_DELAY_MS_MAX))
 		return -EINVAL;
 
-
-	pdm->delay_ms = ucontrol->value.integer.value[0];
+	pdm->start_delay_ms = ucontrol->value.integer.value[0];
 
 	return 1;
 }
 
-static int rockchip_pdm_samplerate_info(struct snd_kcontrol *kcontrol,
-				   struct snd_ctl_elem_info *uinfo)
+static int rockchip_pdm_filter_delay_info(struct snd_kcontrol *kcontrol,
+					  struct snd_ctl_elem_info *uinfo)
 {
 	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
 	uinfo->count = 1;
-	uinfo->value.integer.min = 8000;
-	uinfo->value.integer.max = 192000;
+	uinfo->value.integer.min = PDM_FILTER_DELAY_MS_MIN;
+	uinfo->value.integer.max = PDM_FILTER_DELAY_MS_MAX;
+	uinfo->value.integer.step = 1;
 
 	return 0;
 }
 
-static int rockchip_pdm_samplerate_get(struct snd_kcontrol *kcontrol,
-				  struct snd_ctl_elem_value *ucontrol)
+static int rockchip_pdm_filter_delay_get(struct snd_kcontrol *kcontrol,
+					 struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dai *dai = snd_kcontrol_chip(kcontrol);
 	struct rk_pdm_dev *pdm = snd_soc_dai_get_drvdata(dai);
 
-	ucontrol->value.integer.value[0] = pdm->samplerate;
+	ucontrol->value.integer.value[0] = pdm->filter_delay_ms;
 
 	return 0;
 }
 
-static bool is_supported_rates(unsigned int rate)
-{
-
-	if ((rate == 8000) || (rate == 11025) || (rate == 16000) ||
-	    (rate == 22050) || (rate == 32000) || (rate == 44100) ||
-	    (rate == 48000) || (rate == 64000) || (rate == 88200) ||
-	    (rate == 96000) || (rate == 176400) || (rate == 192000))
-		return true;
-	else
-		return false;
-}
-
-static int rockchip_pdm_samplerate_put(struct snd_kcontrol *kcontrol,
-				  struct snd_ctl_elem_value *ucontrol)
+static int rockchip_pdm_filter_delay_put(struct snd_kcontrol *kcontrol,
+					 struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dai *dai = snd_kcontrol_chip(kcontrol);
 	struct rk_pdm_dev *pdm = snd_soc_dai_get_drvdata(dai);
 
-	if (!is_supported_rates(ucontrol->value.integer.value[0]))
+	if ((ucontrol->value.integer.value[0] < PDM_FILTER_DELAY_MS_MIN) ||
+	    (ucontrol->value.integer.value[0] > PDM_FILTER_DELAY_MS_MAX))
 		return -EINVAL;
 
-	pdm->samplerate = ucontrol->value.integer.value[0];
+	pdm->filter_delay_ms = ucontrol->value.integer.value[0];
 
-	return 0;
+	return 1;
 }
 
-static struct snd_kcontrol_new rockchip_pdm_controls[] = {
+static const struct snd_kcontrol_new rockchip_pdm_controls[] = {
 	{
 		.iface = SNDRV_CTL_ELEM_IFACE_PCM,
-		.name = "PDM Start delay ms",
-		.info = rockchip_pdm_delay_info,
-		.get = rockchip_pdm_delay_get,
-		.put = rockchip_pdm_delay_put,
+		.name = "PDM Start Delay Ms",
+		.info = rockchip_pdm_start_delay_info,
+		.get = rockchip_pdm_start_delay_get,
+		.put = rockchip_pdm_start_delay_put,
 	},
 	{
 		.iface = SNDRV_CTL_ELEM_IFACE_PCM,
-		.name = "PDM Init SampleRate",
-		.info = rockchip_pdm_samplerate_info,
-		.get = rockchip_pdm_samplerate_get,
-		.put = rockchip_pdm_samplerate_put,
+		.name = "PDM Filter Delay Ms",
+		.info = rockchip_pdm_filter_delay_info,
+		.get = rockchip_pdm_filter_delay_get,
+		.put = rockchip_pdm_filter_delay_put,
 	},
-
 };
 
 static int rockchip_pdm_dai_probe(struct snd_soc_dai *dai)
@@ -494,22 +498,38 @@ static int rockchip_pdm_dai_probe(struct snd_soc_dai *dai)
 	struct rk_pdm_dev *pdm = to_info(dai);
 
 	dai->capture_dma_data = &pdm->capture_dma_data;
-	snd_soc_add_dai_controls(dai, rockchip_pdm_controls, ARRAY_SIZE(rockchip_pdm_controls));
+	snd_soc_add_dai_controls(dai, rockchip_pdm_controls,
+				 ARRAY_SIZE(rockchip_pdm_controls));
 	return 0;
 }
 
 static void rockchip_pdm_shutdown(struct snd_pcm_substream *substream,
-				struct snd_soc_dai *dai)
+				  struct snd_soc_dai *dai)
 {
 	struct rk_pdm_dev *pdm = to_info(dai);
 
 	if (substream->stream != SNDRV_PCM_STREAM_CAPTURE)
 		return;
 
-	regmap_update_bits(pdm->regmap, PDM_SYSCONFIG,
-			   PDM_RX_MASK | PDM_RX_CLR_MASK,
-			   PDM_RX_STOP | PDM_RX_CLR_WR);
+	regmap_update_bits(pdm->regmap, PDM_CLK_CTRL, PDM_CLK_MSK, PDM_CLK_DIS);
+}
 
+static int rockchip_pdm_prepare(struct snd_pcm_substream *substream,
+				struct snd_soc_dai *dai)
+{
+	struct rk_pdm_dev *pdm = to_info(dai);
+
+	if (substream->stream != SNDRV_PCM_STREAM_CAPTURE)
+		return 0;
+
+	regmap_update_bits(pdm->regmap, PDM_SYSCONFIG, PDM_RX_MASK, PDM_RX_START);
+	/*
+	 * after xfer start, a necessary delay for filter to init and will drop
+	 * the dirty data in the trigger-START late.
+	 */
+	usleep_range((pdm->filter_delay_ms) * 1000, (pdm->filter_delay_ms + 1) * 1000);
+
+	return 0;
 }
 
 static int rockchip_pdm_startup(struct snd_pcm_substream *substream,
@@ -520,20 +540,22 @@ static int rockchip_pdm_startup(struct snd_pcm_substream *substream,
 	if (substream->stream != SNDRV_PCM_STREAM_CAPTURE)
 		return 0;
 
-	rockchip_pdm_set_samplerate(pdm, pdm->samplerate);
-	usleep_range(pdm->delay_ms * 1000, (pdm->delay_ms + 10) * 1000);
-	regmap_update_bits(pdm->regmap, PDM_SYSCONFIG,
-			   PDM_RX_MASK, PDM_RX_START);
-	usleep_range(pdm->delay_ms * 1000, (pdm->delay_ms + 10) * 1000);
+	regmap_update_bits(pdm->regmap, PDM_CLK_CTRL, PDM_CLK_MSK, PDM_CLK_EN);
+	/*
+	 * a necessary delay for dmics wake-up after clk enabled, and drop the
+	 * dirty data in this duration.
+	 */
+	usleep_range((pdm->start_delay_ms + 1) * 1000, (pdm->start_delay_ms + 2) * 1000);
 
 	return 0;
-
 }
+
 static const struct snd_soc_dai_ops rockchip_pdm_dai_ops = {
 	.startup = rockchip_pdm_startup,
 	.shutdown = rockchip_pdm_shutdown,
 	.set_fmt = rockchip_pdm_set_fmt,
 	.trigger = rockchip_pdm_trigger,
+	.prepare = rockchip_pdm_prepare,
 	.hw_params = rockchip_pdm_hw_params,
 };
 
@@ -703,7 +725,6 @@ static const struct of_device_id rockchip_pdm_match[] __maybe_unused = {
 };
 MODULE_DEVICE_TABLE(of, rockchip_pdm_match);
 
-
 static int rockchip_pdm_path_parse(struct rk_pdm_dev *pdm, struct device_node *node)
 {
 	unsigned int path[PDM_PATH_MAX];
@@ -770,8 +791,8 @@ static int rockchip_pdm_probe(struct platform_device *pdev)
 	pdm->dev = &pdev->dev;
 	dev_set_drvdata(&pdev->dev, pdm);
 
-	pdm->delay_ms = PDM_DEFAULT_DELAY;
-	pdm->samplerate = PDM_DEFAULT_RATE;
+	pdm->start_delay_ms = PDM_START_DELAY_MS_DEFAULT;
+	pdm->filter_delay_ms = PDM_FILTER_DELAY_MS_MIN;
 
 	pdm->clk = devm_clk_get(&pdev->dev, "pdm_clk");
 	if (IS_ERR(pdm->clk))
@@ -801,6 +822,7 @@ static int rockchip_pdm_probe(struct platform_device *pdev)
 		goto err_suspend;
 	}
 
+	rockchip_pdm_set_samplerate(pdm, PDM_DEFAULT_RATE);
 	rockchip_pdm_rxctrl(pdm, 0);
 
 	ret = rockchip_pdm_path_parse(pdm, node);
