@@ -27,7 +27,7 @@
 };
 
 &chosen {
-	bootargs = "earlycon=uart8250,mmio32,0xfeb50000 console=ttyFIQ0 irqchip.gicv3_pseudo_nmi=1 bootdeay=10 mtdparts=sfc_nor:0x00040000@0x00180000(vnvm),0x00600000@0x00200000(uboot)";
+	bootargs = "earlycon=uart8250,mmio32,0xfeb50000 console=ttyFIQ0 irqchip.gicv3_pseudo_nmi=1 bootdeay=10 mtdparts=sfc_nor:0x00100000@0x00010000(reserved),0x00040000@0x00180000(vnvm),0x00600000@0x00200000(uboot)";
 };
 
 &combphy2_psu {
