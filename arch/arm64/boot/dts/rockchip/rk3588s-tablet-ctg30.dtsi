@@ -655,7 +655,7 @@
 		interrupt-parent = <&gpio0>;
 		interrupts = <RK_PD5 IRQ_TYPE_EDGE_FALLING>; /* IRQ_TYPE_LEVEL_LOW>;*/
 		input-voltage-limit-microvolt = <4500000>;
-		input-current-limit-microamp = <3000000>;
+		input-current-limit-microamp = <2000000>;
 		monitored-battery = <&bat>;
 		regulators {
 			vbus5v0_typec: vbus5v0-typec {
@@ -707,7 +707,7 @@
 		sc,sc8551,bus-ovp-threshold = <12000>;
 		sc,sc8551,bus-ocp-threshold = <4500>;
 
-		sc,sc8551,ac-ovp-threshold = <17>;
+		sc,sc8551,ac-ovp-threshold = <13>;
 		sc,sc8551,sense-resistor-mohm = <2>;
 	};
 
