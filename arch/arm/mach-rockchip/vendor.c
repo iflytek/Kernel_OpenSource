@@ -198,7 +198,7 @@ static int mtd_vendor_storage_init(struct blk_desc *dev_desc)
 		ret = blk_dread(dev_desc, s_flash_info.part_offset + offset,
 				FLASH_VENDOR_INFO_SIZE >> 9,
 				(u8 *)buf);
-		debug("%s: read %x version = %x\n", __func__,
+		printf("%s: read %x version = %x\n", __func__,
 		      s_flash_info.part_offset + offset,
 		      vendor_info.hdr->version);
 		if (ret == (FLASH_VENDOR_INFO_SIZE >> 9) && vendor_info.hdr->tag == VENDOR_TAG &&
@@ -210,7 +210,7 @@ static int mtd_vendor_storage_init(struct blk_desc *dev_desc)
 		}
 	}
 
-	debug("%s: s_flash_info.version = %x %x\n", __func__, s_flash_info.version, s_flash_info.blk_offset);
+	printf("%s: s_flash_info.version = %x %x\n", __func__, s_flash_info.version, s_flash_info.blk_offset);
 	if (s_flash_info.version) {
 		for (offset = s_flash_info.blk_size  - s_flash_info.ops_size;
 		     offset >= 0;
@@ -219,6 +219,9 @@ static int mtd_vendor_storage_init(struct blk_desc *dev_desc)
 					s_flash_info.blk_offset + offset,
 					1,
 					(u8 *)buf);
+			printf("00 %s: read %x version = %x\n", __func__,
+			      s_flash_info.part_offset + s_flash_info.blk_offset  + offset,
+			      vendor_info.hdr->version);
 
 			/* the page is not programmed */
 			if (ret == 1 && vendor_info.hdr->tag == 0xFFFFFFFF)
@@ -234,7 +237,7 @@ static int mtd_vendor_storage_init(struct blk_desc *dev_desc)
 					s_flash_info.blk_offset + offset,
 					FLASH_VENDOR_INFO_SIZE >> 9,
 					(u8 *)buf);
-			debug("%s: read %x version = %x\n", __func__,
+			printf("%s: read %x version = %x\n", __func__,
 			      s_flash_info.part_offset + s_flash_info.blk_offset  + offset,
 			      vendor_info.hdr->version);
 
@@ -265,7 +268,7 @@ static int mtd_vendor_write(struct blk_desc *dev_desc,
 	int ret, count = 0, err = 0;
 
 re_write:
-	debug("[Vendor INFO]:%s page_offset=0x%x count = %x\n", __func__, s_flash_info.part_offset +
+	printf("[Vendor INFO]:%s page_offset=0x%x count = %x\n", __func__, s_flash_info.part_offset +
 	      s_flash_info.blk_offset + s_flash_info.page_offset, count);
 	if (s_flash_info.page_offset >= s_flash_info.blk_size) {
 		s_flash_info.blk_offset += s_flash_info.blk_size;
@@ -675,7 +678,7 @@ int vendor_storage_write(u16 id, void *pbuf, u16 size)
 	/* If item already exist, update the item data */
 	for (i = 0; i < vendor_info.hdr->item_num; i++) {
 		if ((item + i)->id == id) {
-			debug("[Vendor INFO]:Find the matching item, id=%d\n", id);
+			printf("[Vendor INFO]:Find the matching item, id=%d\n", id);
 			offset = (item + i)->offset;
 			memcpy((vendor_info.data + offset), pbuf, size);
 			(item + i)->size = size;
@@ -684,6 +687,7 @@ int vendor_storage_write(u16 id, void *pbuf, u16 size)
 			vendor_info.hdr->next_index++;
 			if (vendor_info.hdr->next_index >= part_num)
 				vendor_info.hdr->next_index = 0;
+			printf("[Vendor INFO]:write version=%x index = %x\n", vendor_info.hdr->version, vendor_info.hdr->next_index);
 			cnt = vendor_ops((u8 *)vendor_info.hdr, part_size * next_index, part_size, 1);
 			return (cnt == part_size) ? size : -EIO;
 		}
@@ -694,7 +698,7 @@ int vendor_storage_write(u16 id, void *pbuf, u16 size)
 	 */
 	if ((vendor_info.hdr->item_num < max_item_num) &&
 	    (vendor_info.hdr->free_size >= align_size)) {
-		debug("[Vendor INFO]:Create new Item, id=%d\n", id);
+		printf("[Vendor INFO]:Create new Item, id=%d\n", id);
 		item = vendor_info.item + vendor_info.hdr->item_num;
 		item->id = id;
 		item->offset = vendor_info.hdr->free_offset;
