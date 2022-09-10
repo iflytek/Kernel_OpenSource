@@ -30,7 +30,7 @@
 #include <linux/extcon.h>
 #include <linux/alarmtimer.h>
 
-static int dbg_enable;
+static int dbg_enable = 1;
 
 module_param_named(dbg_level, dbg_enable, int, 0644);
 
@@ -41,6 +41,7 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 		} \
 	} while (0)
 
+#define VERSIONS 20220830
 /*
  * Regard CM_JIFFIES_SMALL jiffies is small enough to ignore for
  * delayed works so that we can run delayed works with CM_JIFFIES_SMALL
@@ -60,15 +61,17 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 #define TAPER_TIMEOUT			(5000 / PM_WORK_RUN_INTERVAL)
 #define IBUS_CHANGE_TIMEOUT		(500 / PM_WORK_RUN_INTERVAL)
 
-#define FC_VOLTAGE_STEP		(20 * 1000)
-#define FC_CURRENT_STEP		(50 * 1000)
+#define FC_VOLTAGE_STEP			(20 * 1000)
+#define FC_CURRENT_STEP			(50 * 1000)
 
 #define USB_SDP_INPUT_CURRENT		(500 * 1000)
 #define USB_DCP_INPUT_CURRENT		(2000 * 1000)
 #define USB_CDP_INPUT_CURRENT		(1500 * 1000)
 #define USB_TYPE_C_INPUT_CURRENT	(900 * 1000)
 #define USB_PPS_INPUT_CURRENT		(1000 * 1000)
-#define SW_FC_CURRENT_STEP	(100 * 1000)
+#define SW_FC_CURRENT_STEP		(100 * 1000)
+
+#define FC_VOLTAGE_THRESHOLD_VALUE	(50 * 1000)
 
 enum polling_modes {
 	CM_POLL_DISABLE = 0,
@@ -322,6 +325,9 @@ struct charger_manager {
 	/* About in-suspend (suspend-again) monitoring */
 	int fc2_taper_timer;
 
+	int is_fast_charge;
+	int is_charge;
+
 	unsigned long next_polling;
 	u64 charging_start_time;
 	u64 charging_end_time;
@@ -350,8 +356,8 @@ static const unsigned char *pm_debug_str[] = {
 	"PPS_PM_STATE_FC_ENTRY_1",
 	"PPS_PM_STATE_FC_ENTRY_2",
 	"PPS_PM_STATE_FC_TUNE",
-	"PPS_PM_STATE_FC_JEITA"
-	"PPS_PM_STATE_FC_EXIT",
+	"PPS_PM_STATE_FC_JEITA",
+	"PPS_PM_STATE_FC_EXIT"
 };
 
 static struct {
@@ -359,7 +365,6 @@ static struct {
 	u64 extcon_type;
 } extcon_mapping[] = {
 	/* Current textual representations */
-//	{ "USB", EXTCON_USB },
 	{ "SDP", EXTCON_CHG_USB_SDP },
 	{ "DCP", EXTCON_CHG_USB_DCP },
 	{ "CDP", EXTCON_CHG_USB_CDP },
@@ -547,7 +552,7 @@ static int set_sw_charger_disable(struct charger_manager *cm)
 }
 
 static int set_sw_charger_input_limit_current(struct charger_manager *cm,
-						int input_current_ua)
+					      int input_current_ua)
 {
 	union power_supply_propval val;
 	struct power_supply *psy;
@@ -573,7 +578,7 @@ static int set_sw_charger_input_limit_current(struct charger_manager *cm,
 }
 
 static int set_sw_charger_voltage(struct charger_manager *cm,
-						int voltage_uv)
+				  int voltage_uv)
 {
 	union power_supply_propval val;
 	struct power_supply *psy;
@@ -599,7 +604,7 @@ static int set_sw_charger_voltage(struct charger_manager *cm,
 }
 
 static int set_sw_charger_current(struct charger_manager *cm,
-						int current_ua)
+				  int current_ua)
 {
 	union power_supply_propval val;
 	struct power_supply *psy;
@@ -649,8 +654,6 @@ static int get_sw_charger_current_max(struct charger_manager *cm)
 
 	return val.intval;
 }
-
-
 
 static int get_sw_charger_input_limit_current(struct charger_manager *cm)
 {
@@ -973,7 +976,7 @@ static void cm_charge_pump_move_state(struct charger_manager *cm,
 				      enum cm_pps_state state)
 {
 	CM_DBG("state change:%s -> %s\n",
-		pm_debug_str[cm->state], pm_debug_str[state]);
+	       pm_debug_str[cm->state], pm_debug_str[state]);
 
 	cm->state = state;
 }
@@ -987,9 +990,10 @@ static void cm_charge_limit_update(struct charger_manager *cm)
 
 	info = cm->desc->info;
 	fc_config = cm->fc_config;
+
 	if (fc_config->jeita_charge_support) {
-			fc_config->vbat_lmt = min(info.constant_charge_voltage_max_uv,  fc_config->jeita_charge_voltage);
-			fc_config->ibat_lmt = min(info.constant_charge_current_max_ua,  fc_config->jeita_charge_current);
+		fc_config->vbat_lmt = min(info.constant_charge_voltage_max_uv, fc_config->jeita_charge_voltage);
+		fc_config->ibat_lmt = min(info.constant_charge_current_max_ua, fc_config->jeita_charge_current);
 	} else {
 		fc_config->vbat_lmt = info.constant_charge_voltage_max_uv;
 		fc_config->ibat_lmt = info.constant_charge_current_max_ua;
@@ -999,16 +1003,8 @@ static void cm_charge_limit_update(struct charger_manager *cm)
 	if (fc_config->vbat_now <= 0)
 		fc_config->vbat_now = cm->cp.vbat_volt;
 	fc_config->ibat_now = get_battery_current(cm);
-	/*if (fc_config->ibat_now <= 0)
-		fc_config->ibat_now = cm->cp.ibat_curr;*/
-#if 0
-	if ((fc_config->vbat_now >= fc_config->vbat_lmt) && (fc_config->sw_ovp_flag == 1)) {
-		fc_config->sw_ovp_flag = 1;
-		if (fc_config->sw_charge_current > 2000 * 1000)
-			fc_config->sw_charge_current -= 500 * 1000;
-	}
-#endif
-	if ((fc_config->vbat_now >= fc_config->vbat_lmt) && (fc_config->sw_ovp_flag == 0))
+
+	if ((fc_config->vbat_now >= fc_config->vbat_lmt/* - FC_VOLTAGE_THRESHOLD_VALUE */) && (fc_config->sw_ovp_flag == 0))
 		fc_config->sw_ovp_flag = 1;
 
 	ibus_dcdc_lmt = get_sw_charger_input_limit_current(cm);
@@ -1044,11 +1040,11 @@ static void cm_charge_limit_update(struct charger_manager *cm)
 
 	fc_config->adaper_power_lmt = val.intval * 1000;
 
-	fc_config->ibus_lmt =fc_config->ibat_lmt >> 1;
+	fc_config->ibus_lmt = fc_config->ibat_lmt >> 1;
 
 	CM_DBG("jeita: jeita_charge_voltage: %d\n"
-			"jeita_charge_current: %d\n"
-			"jeita_temperature: %d\n",
+	       "jeita_charge_current: %d\n"
+	       "jeita_temperature: %d\n",
 	       fc_config->jeita_charge_voltage,
 	       fc_config->jeita_charge_current,
 	       fc_config->jeita_temperature);
@@ -1139,9 +1135,9 @@ static int cm_charge_pump_algo(struct charger_manager *cm)
 	fc_config = cm->fc_config;
 
 	/* battery voltage loop*/
-	if (fc_config->vbat_now > fc_config->vbat_lmt)
+	if (fc_config->vbat_now > fc_config->vbat_lmt - FC_VOLTAGE_THRESHOLD_VALUE)
 		step_vbat = -fc2_steps;
-	else if (fc_config->vbat_now < fc_config->vbat_lmt - 10 * 1000)
+	else if (fc_config->vbat_now < fc_config->vbat_lmt - FC_VOLTAGE_THRESHOLD_VALUE - 10 * 1000)
 		step_vbat = fc2_steps;
 
 	/* battery charge current loop*/
@@ -1168,7 +1164,7 @@ static int cm_charge_pump_algo(struct charger_manager *cm)
 
 	if (cm->cp.ibus_curr > fc_config->ibus_cp_lmt)
 		step_ibus = 0;
-	printk("cm->cp.ibus_curr: %d,: fc_config->ibus_cp_lmt%d\n", cm->cp.ibus_curr, fc_config->ibus_cp_lmt);
+	CM_DBG("cm->cp.ibus_curr: %d,: fc_config->ibus_cp_lmt%d\n", cm->cp.ibus_curr, fc_config->ibus_cp_lmt);
 	/* the adaper voltage loop */
 	if (cm->cp.request_voltage + FC_VOLTAGE_STEP < fc_config->adapter_volt_max_lmt)
 		step_bat_reg = fc2_steps;
@@ -1215,8 +1211,8 @@ static int cm_charge_pump_algo(struct charger_manager *cm)
 	}
 
 	/* charge pump taper charge */
-	if ((fc_config->vbat_now > (fc_config->vbat_lmt - FC_VOLTAGE_STEP))
-			&& (fc_config->ibus_cp < fc_config->fc_taper_current)) {
+	if ((fc_config->vbat_now > (fc_config->vbat_lmt - FC_VOLTAGE_THRESHOLD_VALUE - FC_VOLTAGE_STEP))
+			&& ((fc_config->ibus_cp < fc_config->fc_taper_current)/* || (fc_config->ibat_now < 3000 * 1000)*/)) {
 		if (cm->fc2_taper_timer++ > TAPER_TIMEOUT) {
 			CM_DBG("charge pump taper charging done\n");
 			cm->fc2_taper_timer = 0;
@@ -1269,13 +1265,13 @@ static void cm_sw_fast_charge_algo(struct charger_manager *cm)
 	else
 		step_otp_charge = sw_fc_steps;
 
-	if (fc_config->ibat_lmt /2 < cm->cp.request_current)
+	if (fc_config->ibat_lmt / 2 < cm->cp.request_current)
 		step_ocp_charge = -sw_fc_steps;
 	else
 		step_ocp_charge = sw_fc_steps;
 
 	if (fc_config->sw_ovp_flag == 1) {
-		if (fc_config->vbat_now >= fc_config->vbat_lmt)
+		if (fc_config->vbat_now >= fc_config->vbat_lmt)/* FC_VOLTAGE_THRESHOLD_VALUE */
 			step_ovp_charge = -sw_fc_steps;
 		else
 			step_ovp_charge = 0;
@@ -1283,7 +1279,8 @@ static void cm_sw_fast_charge_algo(struct charger_manager *cm)
 		step_ovp_charge = sw_fc_steps;
 
 	if (fc_config->jeita_charge_support)
-		charge_current = min(min(fc_config->jeita_charge_current, fc_config->ibat_lmt), fc_config->sw_charge_current);
+		charge_current = min(min(fc_config->jeita_charge_current, fc_config->ibat_lmt),
+				     fc_config->sw_charge_current);
 	else
 		charge_current = min(fc_config->ibat_lmt, fc_config->sw_charge_current);
 
@@ -1294,7 +1291,8 @@ static void cm_sw_fast_charge_algo(struct charger_manager *cm)
 	charge_current += steps * SW_FC_CURRENT_STEP;
 	CM_DBG(">>>>>>charge_current: %d\n", charge_current);
 
-	if ((fc_config->sw_charge_current >= SW_FC_CURRENT_STEP) && (charge_current <= fc_config->sw_charge_current_max)) {
+	if ((fc_config->sw_charge_current >= SW_FC_CURRENT_STEP) &&
+	    (charge_current <= fc_config->sw_charge_current_max)) {
 		fc_config->sw_charge_current = charge_current;
 		if (steps == 1)
 			set_sw_charger_enable(cm);
@@ -1305,15 +1303,15 @@ static void cm_sw_fast_charge_algo(struct charger_manager *cm)
 			set_sw_charger_disable(cm);
 	}
 	CM_DBG(">>>>>>>fast_charge_algo:setp: %d\n"
-			">>>>>> step_otp_charge: %d\n"
-			">>>>>>>step_ocp_charge: %d\n"
-			">>>>>>>step_ovp_charge: %d\n"
-			">>>>>>>sw_charge_status: %d\n",
-			steps,
-			step_otp_charge,
-			step_ocp_charge,
-			step_ovp_charge,
-			fc_config->sw_charge_status);
+		">>>>>> step_otp_charge: %d\n"
+		">>>>>>>step_ocp_charge: %d\n"
+		">>>>>>>step_ovp_charge: %d\n"
+		">>>>>>>sw_charge_status: %d\n",
+		steps,
+		step_otp_charge,
+		step_ocp_charge,
+		step_ovp_charge,
+		fc_config->sw_charge_status);
 }
 
 static void cm_sw_fast_charge_entry(struct charger_manager *cm)
@@ -1321,13 +1319,14 @@ static void cm_sw_fast_charge_entry(struct charger_manager *cm)
 	struct power_supply_battery_info info;
 	struct fastcharge_config *fc_config;
 	union power_supply_propval val;
-	int adapter_volt_max;
 
 	info = cm->desc->info;
 	fc_config = cm->fc_config;
 
 	if (fc_config->jeita_charge_support && fc_config->jeita_disable_charge) {
-		CM_DBG("the temperature: %d.%d\n", fc_config->jeita_temperature / 10, fc_config->jeita_temperature % 10);
+		CM_DBG("the temperature: %d.%d\n",
+		       fc_config->jeita_temperature / 10,
+		       fc_config->jeita_temperature % 10);
 		power_supply_get_property(cm->desc->tcpm_psy,
 					  POWER_SUPPLY_PROP_CURRENT_MAX,
 					  &val);
@@ -1338,8 +1337,8 @@ static void cm_sw_fast_charge_entry(struct charger_manager *cm)
 	} else {
 		if (fc_config->jeita_charge_support) {
 			set_sw_charger_voltage(cm, fc_config->jeita_charge_voltage);
-			fc_config->sw_charge_current =min(fc_config->jeita_charge_current, 
-				fc_config->sw_charge_current_max);
+			fc_config->sw_charge_current = min(fc_config->jeita_charge_current,
+							   fc_config->sw_charge_current_max);
 			set_sw_charger_current(cm, fc_config->sw_charge_current);
 			set_sw_charger_enable(cm);
 		}
@@ -1365,10 +1364,9 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 	switch (cm->state) {
 	case PPS_PM_STATE_ENTRY:
 		recover = false;
-		//cm->desc->polling_interval_ms = 3000;
-		
 		if (fc_config->jeita_charge_support && fc_config->jeita_disable_charge) {
-			CM_DBG("the temperature: %d.%d\n", fc_config->jeita_temperature / 10, fc_config->jeita_temperature % 10);
+			CM_DBG("the temperature: %d.%d\n", fc_config->jeita_temperature / 10,
+			       fc_config->jeita_temperature % 10);
 			power_supply_get_property(cm->desc->tcpm_psy,
 						  POWER_SUPPLY_PROP_CURRENT_MAX,
 						  &val);
@@ -1377,23 +1375,23 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 				set_sw_charger_disable(cm);
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_JEITA);
 			cm->desc->polling_interval_ms = 3000;
-			break;
 		} else {
 			if (fc_config->jeita_charge_support) {
 				set_sw_charger_voltage(cm, fc_config->jeita_charge_voltage);
-				fc_config->sw_charge_current =min(fc_config->jeita_charge_current, 
-					fc_config->sw_charge_current_max);
+				fc_config->sw_charge_current = min(fc_config->jeita_charge_current,
+								   fc_config->sw_charge_current_max);
 				set_sw_charger_current(cm, fc_config->sw_charge_current);
 				if (!cm->fc_config->sw_charge_status)
 					set_sw_charger_enable(cm);
 			} else {
 				set_sw_charger_voltage(cm, fc_config->vbat_lmt);
-				fc_config->sw_charge_current =fc_config->sw_charge_current_max;
+				fc_config->sw_charge_current = fc_config->sw_charge_current_max;
 				set_sw_charger_current(cm, fc_config->sw_charge_current);
 				if (!cm->fc_config->sw_charge_status)
 					set_sw_charger_enable(cm);
 			}
-		} 
+		}
+
 		if (0)
 			cm_sw_fast_charge_entry(cm);
 		if (cm->cp.vbat_volt < info.precharge_voltage_max_uv) {
@@ -1409,8 +1407,8 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_EXIT);
 		} else {
 			pr_info("batt_volt-%d is ok, start flash charging\n",
-					cm->cp.vbat_volt);
-			
+				cm->cp.vbat_volt);
+
 			cm->desc->polling_interval_ms = 300;
 
 			val.intval = 2;
@@ -1418,28 +1416,10 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 						  POWER_SUPPLY_PROP_ONLINE,
 						  &val);
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_ENTRY);
-			/* if (fc_config->ibat_lmt /2 < cm->cp.request_current) {
-				CM_DBG("PPS_PM_STATE_ENTRY: disable SW charge\n");
-				set_sw_charger_disable(cm);
-			} else {
-				CM_DBG("PPS_PM_STATE_ENTRY: enable SW charge\n");
-				set_sw_charger_enable(cm);
-			} */
 		}
 		break;
 	case PPS_PM_STATE_FC_ENTRY:
 		CM_DBG("PPS_PM_STATE_FC_ENTRY:\n");
-		/*
-		bat_voltage = fc_config->vbat_now - fc_config->ibat_now / 1000 * info.factory_internal_resistance_uohm;
-		ibat_max = min( fc_config->ibat_lmt, 2 * fc_config->sw_input_current);
-		vbus_volt_init_up = ibat_max / 1000 * info.factory_internal_resistance_uohm;
-
-		cm->cp.request_voltage = bat_voltage * 2 + 2 * vbus_volt_init_up + ibat_max / 2 * 100 /1000;
-
-		CM_DBG("cm->cp.request_voltage: %d,cm->cp.vbat_volt: %d, vbus_volt_init_up: %d, bat_voltage: %d\n",
-			cm->cp.request_voltage, cm->cp.vbat_volt, vbus_volt_init_up, 
-			bat_voltage); 
-		*/
 		set_sw_charger_input_limit_current(cm, USB_PPS_INPUT_CURRENT);
 		mdelay(10);
 		power_supply_get_property(cm->desc->tcpm_psy,
@@ -1450,35 +1430,32 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 		cm->cp.request_current = min(cm->cp.ibus_max + fc_config->ibus_dcdc_lmt, val.intval);
 
 		bat_voltage = fc_config->vbat_now - fc_config->ibat_now / 1000 * info.factory_internal_resistance_uohm;
-		ibat_max = min( fc_config->ibat_lmt, 2 * cm->cp.request_current);/// 2 * fc_config->sw_input_current);
+		ibat_max = min(fc_config->ibat_lmt, 2 * cm->cp.request_current);
 		vbus_volt_init_up = ibat_max / 1000 * info.factory_internal_resistance_uohm;
-		/* cm->cp.request_voltage = bat_voltage * 2 + 2 * vbus_volt_init_up + ibat_max / 2 * 100 /1000; */
-		cm->cp.request_voltage = bat_voltage * 2 + 15 *  vbus_volt_init_up / 10 + ibat_max / 2 * 100 /1000;
+		/* cm->cp.request_voltage = bat_voltage * 2 + 2 * vbus_volt_init_up + ibat_max / 2 * 100 / 1000; */
+		cm->cp.request_voltage = bat_voltage * 2 + 15 * vbus_volt_init_up / 10 + ibat_max / 2 * 100 / 1000;
 
 		CM_DBG("cm->cp.request_voltage: %d,cm->cp.vbat_volt: %d, vbus_volt_init_up: %d, bat_voltage: %d\n",
-			cm->cp.request_voltage, cm->cp.vbat_volt, vbus_volt_init_up, 
-			bat_voltage); 
+			cm->cp.request_voltage, cm->cp.vbat_volt, vbus_volt_init_up, bat_voltage);
 
 		adapter_volt_max = fc_config->adaper_power_lmt / (cm->cp.request_current / 1000);
 		cm->cp.request_voltage = min(cm->cp.request_voltage, adapter_volt_max * 1000);
-		/*if (cm->fc_config->vbat_lmt > cm->cp.vbat_volt)
-			set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
-		else
-			set_sw_charger_voltage(cm, cm->cp.vbat_volt + 100 * 1000); */
 
 		set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
 		if (fc_config->jeita_charge_support) {
-			fc_config->sw_charge_current =min(fc_config->jeita_charge_current, 
-				fc_config->sw_charge_current_max);
+			fc_config->sw_charge_current = min(fc_config->jeita_charge_current,
+							   fc_config->sw_charge_current_max);
 			set_sw_charger_current(cm, fc_config->sw_charge_current);
 		}
-		if ((fc_config->ibat_lmt /2 < cm->cp.request_current)  || (fc_config->sw_ovp_flag)){
+		if ((fc_config->jeita_charge_support && fc_config->jeita_disable_charge) ||
+		    (fc_config->ibat_lmt / 2 < cm->cp.request_current) || (fc_config->sw_ovp_flag)) {
 			CM_DBG("PPS_PM_STATE_ENTRY: disable SW charge\n");
 			if (cm->fc_config->sw_charge_status)
 				set_sw_charger_disable(cm);
 		} else {
 			CM_DBG("PPS_PM_STATE_ENTRY: enable SW charge\n");
-			if (!cm->fc_config->sw_charge_status)
+			if ((!cm->fc_config->sw_charge_status) &&
+			    (fc_config->jeita_charge_support && !fc_config->jeita_disable_charge))
 				set_sw_charger_enable(cm);
 		}
 
@@ -1503,45 +1480,28 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 
 		break;
 	case PPS_PM_STATE_FC_ENTRY_1:
-		CM_DBG("111111PPS_PM_STATE_FC_ENTRY_1: old cm->cp.request_voltage: %d\n", cm->cp.request_voltage);
+		CM_DBG("PPS_PM_STATE_FC_ENTRY_1: old cm->cp.request_voltage: %d\n", cm->cp.request_voltage);
 		set_sw_charger_input_limit_current(cm, USB_PPS_INPUT_CURRENT);
-		/* Vbattery - OCV */
-		#if 0
-		CM_DBG("PPS_PM_STATE_FC_ENTRY_1:%d\n", __LINE__);
-		if ((cm->cp.vbat_volt < fc_config->vbat_lmt) &&
-			(fc_config->ibat_now + 500 * 1000 < fc_config->ibat_lmt)) {
-			ibat_max =2 * max( cm->cp.request_current -USB_PPS_INPUT_CURRENT - cm->cp.ibus_curr, 0);
-			ibat_max = min(ibat_max, fc_config->ibat_lmt - 2 * USB_PPS_INPUT_CURRENT);
-			ibat_max = max(0, ibat_max);
-			CM_DBG("PPS_PM_STATE_FC_ENTRY_1: cm->cp.request_current: %d, 	cm->cp.ibus_curr: %d\n", cm->cp.request_current, cm->cp.ibus_curr);
-			//bat_res = fc_config->ibat_lmt /  fc_config->ibat_now * info.factory_internal_resistance_uohm;
-			vbus_volt_init_up = (2 * ibat_max) / 1000 * info.factory_internal_resistance_uohm;
-			//vbus_volt_init_up *= ((bat_res - info.factory_internal_resistance_uohm) / info.factory_internal_resistance_uohm);
-		}
-		#endif
-				CM_DBG("PPS_PM_STATE_FC_ENTRY_1:%d\n", __LINE__);
 
-		cm->cp.request_voltage += cm->cp.request_voltage - cm->cp.vbus_volt;// + vbus_volt_init_up;// + fc_config->cable_resistance * 	cm->cp.ibus_curr / 1000;
+		cm->cp.request_voltage += cm->cp.request_voltage - cm->cp.vbus_volt;
 
 		adapter_volt_max = fc_config->adaper_power_lmt / (cm->cp.request_current / 1000);
 		cm->cp.request_voltage = min(cm->cp.request_voltage, adapter_volt_max * 1000);
-		/* if (cm->fc_config->vbat_lmt > cm->cp.vbat_volt)
-			set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
-		else
-			set_sw_charger_voltage(cm, cm->cp.vbat_volt + 50 * 1000); */
 		set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
-		if (fc_config->jeita_charge_support){
-			fc_config->sw_charge_current =min(fc_config->jeita_charge_current, 
-					fc_config->sw_charge_current_max);
+		if (fc_config->jeita_charge_support) {
+			fc_config->sw_charge_current = min(fc_config->jeita_charge_current,
+							   fc_config->sw_charge_current_max);
 			set_sw_charger_current(cm, fc_config->sw_charge_current);
 		}
-		if ((fc_config->ibat_lmt /2 < cm->cp.request_current)  || (fc_config->sw_ovp_flag)){
-			CM_DBG("PPS_PM_STATE_FC_ENTRY_1: disable SW charge\n");
+		if ((fc_config->jeita_charge_support && fc_config->jeita_disable_charge) ||
+		    (fc_config->ibat_lmt / 2 < cm->cp.request_current) || (fc_config->sw_ovp_flag)) {
+			CM_DBG("PPS_PM_STATE_ENTRY: disable SW charge\n");
 			if (cm->fc_config->sw_charge_status)
 				set_sw_charger_disable(cm);
 		} else {
-			CM_DBG("PPS_PM_STATE_FC_ENTRY_1: enable SW charge\n");
-			if (!cm->fc_config->sw_charge_status)
+			CM_DBG("PPS_PM_STATE_ENTRY: enable SW charge\n");
+			if ((!cm->fc_config->sw_charge_status) &&
+			    (fc_config->jeita_charge_support && !fc_config->jeita_disable_charge))
 				set_sw_charger_enable(cm);
 		}
 
@@ -1557,41 +1517,39 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 		cm->desc->polling_interval_ms = 300;
 		CM_DBG("PPS_PM_STATE_FC_ENTRY_1: request_voltage:%d, request_current:%d\n",
 		       cm->cp.request_voltage, cm->cp.request_current);
-		CM_DBG("PPS_PM_STATE_FC_ENTRY_1: cm->cp.vbus_volt: %d vbus_volt_init_up: %d, bat_res: %d, factory_internal_resistance_uohm: %d\n",
-		     cm->cp.vbus_volt,  vbus_volt_init_up, bat_res, info.factory_internal_resistance_uohm);
+		CM_DBG("PPS_PM_STATE_FC_ENTRY_1: cm->cp.vbus_volt: %d vbus_volt_init_up: %d\n"
+		       "bat_res: %d, factory_internal_resistance_uohm: %d\n",
+		       cm->cp.vbus_volt, vbus_volt_init_up, bat_res,
+		       info.factory_internal_resistance_uohm);
 		cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_ENTRY_2);
 		break;
 	case PPS_PM_STATE_FC_ENTRY_2:
-		CM_DBG("PPS_PM_STATE_FC_ENTRY_2: request_voltage:%d,vbus_volt:  %d, %d\n",
+		CM_DBG("PPS_PM_STATE_FC_ENTRY_2: request_voltage:%d,vbus_volt: %d, %d\n",
 			cm->cp.request_voltage, cm->cp.vbus_volt, cm->cp.vbat_volt);
 		set_sw_charger_input_limit_current(cm, USB_PPS_INPUT_CURRENT);
-		/* if (cm->fc_config->vbat_lmt > cm->cp.vbat_volt)
-			set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
-		else
-			set_sw_charger_voltage(cm, cm->cp.vbat_volt + 50 * 1000); */
 		set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
 		if (fc_config->jeita_charge_support) {
-			fc_config->sw_charge_current =min(fc_config->jeita_charge_current, 
-				fc_config->sw_charge_current_max);
+			fc_config->sw_charge_current = min(fc_config->jeita_charge_current,
+							   fc_config->sw_charge_current_max);
 			set_sw_charger_current(cm, fc_config->sw_charge_current);
 		}
-		if ((fc_config->ibat_lmt /2 < cm->cp.request_current)  || (fc_config->sw_ovp_flag)){
-			CM_DBG("PPS_PM_STATE_FC_ENTRY_2: disable SW charge\n");
+		if ((fc_config->jeita_charge_support && fc_config->jeita_disable_charge) ||
+		    (fc_config->ibat_lmt / 2 < cm->cp.request_current) || (fc_config->sw_ovp_flag)) {
+			CM_DBG("PPS_PM_STATE_ENTRY: disable SW charge\n");
 			if (cm->fc_config->sw_charge_status)
 				set_sw_charger_disable(cm);
 		} else {
-			CM_DBG("PPS_PM_STATE_FC_ENTRY_2: enable SW charge\n");
-			if (!cm->fc_config->sw_charge_status)
+			CM_DBG("PPS_PM_STATE_ENTRY: enable SW charge\n");
+			if ((!cm->fc_config->sw_charge_status) &&
+			    (fc_config->jeita_charge_support && !fc_config->jeita_disable_charge))
 				set_sw_charger_enable(cm);
 		}
 
 		if (cm->cp.vbus_error_low) {
 			tune_vbus_retry++;
 			cm->cp.request_voltage += FC_VOLTAGE_STEP * 2;
-			/* adapter_volt_max =
-				fc_config->adaper_power_lmt / (cm->cp.request_current / 1000); */
 
-			val.intval  = cm->cp.request_voltage;
+			val.intval = cm->cp.request_voltage;
 			power_supply_set_property(cm->desc->tcpm_psy,
 						  POWER_SUPPLY_PROP_VOLTAGE_NOW,
 						  &val);
@@ -1638,23 +1596,10 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 		} else {
 			if (!cm->cp.charge_enabled)
 				set_cp_enable(cm);
+
+			cm_sw_fast_charge_algo(cm);
 			cm->cp.request_voltage = min(cm->cp.request_voltage, cm->cp.vbus_max);
 
-			/* if (cm->fc_config->vbat_lmt >= cm->cp.vbat_volt)
-				set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
-			else
-				set_sw_charger_voltage(cm, cm->cp.vbat_volt + 50 * 1000); */
-			/*set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
-			 if (fc_config->jeita_charge_support)
-				set_sw_charger_current(cm, fc_config->jeita_charge_current);
-
-			if ((fc_config->ibat_lmt /2 < cm->cp.request_current)  || (fc_config->sw_ovp_flag)){
-				CM_DBG("PPS_PM_STATE_FC_TUNE: disable SW charge\n");
-				set_sw_charger_disable(cm);
-			} else {
-				CM_DBG("PPS_PM_STATE_FC_TUNE: enable SW charge\n");
-				set_sw_charger_enable(cm);
-			} */
 			cm_sw_fast_charge_algo(cm);
 
 			CM_DBG("cm->cp.vbat_volt: %d\n", cm->cp.vbat_volt);
@@ -1673,14 +1618,22 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 		break;
 	case PPS_PM_STATE_FC_JEITA:
 		CM_DBG("PPS_PM_STATE_FC_JEITA:%d\n", cm->fc_config->jeita_temperature);
+
+		if (!cm->cp.charge_enabled) {
+			power_supply_get_property(cm->desc->tcpm_psy,
+						  POWER_SUPPLY_PROP_CURRENT_MAX,
+						  &val);
+			set_sw_charger_input_limit_current(cm, val.intval);
+		}
+
 		if (cm->fc_config->jeita_disable_charge && cm->cp.charge_enabled) {
 			set_cp_disable(cm);
 			if (cm->fc_config->sw_charge_status)
 				set_sw_charger_disable(cm);
-			set_sw_charger_voltage(cm,  cm->fc_config->vbat_lmt);
+			set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt);
 			if (fc_config->jeita_charge_support) {
-				fc_config->sw_charge_current =min(fc_config->jeita_charge_current, 
-					fc_config->sw_charge_current_max);
+				fc_config->sw_charge_current = min(fc_config->jeita_charge_current,
+								   fc_config->sw_charge_current_max);
 				set_sw_charger_current(cm, fc_config->sw_charge_current);
 			}
 			val.intval = 1;
@@ -1689,6 +1642,7 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 						  &val);
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_JEITA);
 		}
+
 		if (!cm->fc_config->jeita_disable_charge) {
 			CM_DBG("EXIT PPS_PM_STATE_FC_JEITA:%d\n", cm->fc_config->jeita_temperature);
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_ENTRY);
@@ -1700,17 +1654,19 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 			set_cp_disable(cm);
 			if (cm->fc_config->sw_charge_status)
 				set_sw_charger_disable(cm);
-			set_sw_charger_voltage(cm,  cm->fc_config->vbat_lmt);
+			set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt);
 			if (fc_config->jeita_charge_support) {
-				fc_config->sw_charge_current =min(fc_config->jeita_charge_current, 
-					fc_config->sw_charge_current_max);
+				fc_config->sw_charge_current = min(fc_config->jeita_charge_current,
+								   fc_config->sw_charge_current_max);
 				set_sw_charger_current(cm, fc_config->sw_charge_current);
 			}
-			set_sw_charger_enable(cm);
+			if ((!cm->fc_config->sw_charge_status) &&
+			    (fc_config->jeita_charge_support && !fc_config->jeita_disable_charge))
+				set_sw_charger_enable(cm);
 		} else {
 			power_supply_get_property(cm->desc->tcpm_psy,
-				  POWER_SUPPLY_PROP_CURRENT_MAX,
-				  &val);
+						  POWER_SUPPLY_PROP_CURRENT_MAX,
+						  &val);
 			set_sw_charger_input_limit_current(cm, val.intval);
 		}
 
@@ -1822,30 +1778,31 @@ static void cm_jeita_poller(struct work_struct *work)
 	if (cm->fc_config->jeita_status != status) {
 		set_sw_charger_voltage(cm, cm->fc_config->jeita_charge_voltage);
 		if ((cm->fc_config->jeita_status == CM_JEITA_COLD) ||
-		     (cm->fc_config->jeita_status == CM_JEITA_HOT))
-		     if (cm->fc_config->sw_charge_status)
+		     (cm->fc_config->jeita_status == CM_JEITA_HOT)) {
+			if (cm->fc_config->sw_charge_status)
 				set_sw_charger_disable(cm);
-		else {
-			cm->fc_config->sw_charge_current =min(cm->fc_config->jeita_charge_current, 
-			cm->fc_config->sw_charge_current_max);
+		} else {
+			cm->fc_config->sw_charge_current = min(cm->fc_config->jeita_charge_current,
+							       cm->fc_config->sw_charge_current_max);
 			set_sw_charger_current(cm, cm->fc_config->sw_charge_current);
 			if (!cm->fc_config->sw_charge_status)
 				set_sw_charger_enable(cm);
 		}
 		status = cm->fc_config->jeita_status;
 	} else {
-			set_sw_charger_voltage(cm, cm->fc_config->jeita_charge_voltage);
-			cm->fc_config->sw_charge_current =min(cm->fc_config->jeita_charge_current, 
-			cm->fc_config->sw_charge_current_max);
-			set_sw_charger_current(cm, cm->fc_config->sw_charge_current);
-			if (!cm->fc_config->sw_charge_status)
-				set_sw_charger_enable(cm);
+		set_sw_charger_voltage(cm, cm->fc_config->jeita_charge_voltage);
+		cm->fc_config->sw_charge_current = min(cm->fc_config->jeita_charge_current,
+						       cm->fc_config->sw_charge_current_max);
+		set_sw_charger_current(cm, cm->fc_config->sw_charge_current);
+
+		if (!cm->fc_config->sw_charge_status && !cm->fc_config->jeita_disable_charge)
+			set_sw_charger_enable(cm);
 	}
 
 	if (cm->attached)
 		queue_delayed_work(cm->cm_wq,
-						    &cm->cm_jeita_work,
-						    msecs_to_jiffies(5 * 1000));
+				   &cm->cm_jeita_work,
+				   msecs_to_jiffies(5 * 1000));
 	else
 		status = CM_JEITA_GOOD;
 }
@@ -1884,7 +1841,7 @@ static int charger_extcon_notifier(struct notifier_block *self,
 	struct charger_desc *desc = cm->desc;
 	struct fastcharge_config *fc_config;
 	union power_supply_propval val;
-	int current_ua;
+	int tcpm_wait = 0;
 
 	/*
 	 * The newly state of charger cable.
@@ -1895,14 +1852,35 @@ static int charger_extcon_notifier(struct notifier_block *self,
 
 	CM_DBG("%s, %d\n", __func__, cm->attached);
 	if (event) {
+		cm->is_charge = 1;
+		pm_stay_awake(cm->dev);
+
+		if (extcon_get_state(desc->extcon_dev, EXTCON_CHG_USB_DCP) > 0) {
+			CM_DBG("EXTCON_CHG_USB_DCP\n");
+			power_supply_get_property(desc->tcpm_psy,
+						  POWER_SUPPLY_PROP_ONLINE,
+						  &val);
+			while (tcpm_wait++ < 30) {
+				if (!val.intval)
+					break;
+				power_supply_get_property(desc->tcpm_psy,
+							  POWER_SUPPLY_PROP_ONLINE,
+							  &val);
+				if (!val.intval)
+					break;
+				mdelay(10);
+			}
+		}
+
 		power_supply_get_property(desc->tcpm_psy,
 					  POWER_SUPPLY_PROP_USB_TYPE,
 					  &val);
+
 		switch (val.intval) {
 		case POWER_SUPPLY_USB_TYPE_PD:
+			cm->is_fast_charge = 1;
 			CM_DBG("POWER_SUPPLY_USB_TYPE_PD\n");
 			fc_config->charge_type = CHARGE_TYPE_PD;
-			CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
 			power_supply_get_property(cm->desc->tcpm_psy,
 						  POWER_SUPPLY_PROP_VOLTAGE_MAX,
 						  &val);
@@ -1911,50 +1889,33 @@ static int charger_extcon_notifier(struct notifier_block *self,
 						  POWER_SUPPLY_PROP_CURRENT_MAX,
 						  &val);
 			fc_config->adapter_curr_max_lmt = val.intval;
-
-			CM_DBG("adapter_volt_max_lmt:%d\n", fc_config->adapter_volt_max_lmt);
 			CM_DBG("adapter_curr_max_lmt:%d\n", fc_config->adapter_curr_max_lmt);
 			set_sw_charger_input_limit_current(cm, fc_config->adapter_curr_max_lmt);
 			CM_DBG("USB-TYPE: POWER_SUPPLY_USB_TYPE_PD\n");
 		break;
-		/*
-		case POWER_SUPPLY_USB_TYPE_C:
-			CM_DBG("POWER_SUPPLY_USB_TYPE_C\n");
-			fc_config->adaper_power_init_flag = 0;
-			power_supply_get_property(cm->desc->tcpm_psy,
-						  POWER_SUPPLY_PROP_CURRENT_MAX,
-						  &val);
-			fc_config->adapter_curr_max_lmt = val.intval;
-			set_sw_charger_input_limit_current(cm, USB_TYPE_C_INPUT_CURRENT);
-			CM_DBG("USB-TYPE: POWER_SUPPLY_USB_TYPE_C\n");
-		break; */
-
 		case POWER_SUPPLY_USB_TYPE_PD_PPS:
+			cm->is_fast_charge = 1;
 			CM_DBG("POWER_SUPPLY_USB_TYPE_PD_PPS\n");
 			fc_config->charge_type = CHARGE_TYPE_PPS;
 			CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
 			cm->fc_charger_enabled = 1;
-		//	set_sw_charger_input_limit_current(cm, USB_PPS_INPUT_CURRENT);
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_ENTRY);
 			/*
-			 * Setup work for controlling charger(regulator)
+			 * Setup work for controlling charger
 			 * according to charger cable.
 			 */
-			pm_stay_awake(cm->dev);
-
 			queue_work(cm->cm_wq, &cm->wq);
 		break;
-
 		default:
 			fc_config->adaper_power_init_flag = 0;
 			power_supply_get_property(cm->desc->tcpm_psy,
 						  POWER_SUPPLY_PROP_CURRENT_MAX,
 						  &val);
-			if ((val.intval == 1500 * 1000) || (val.intval == 3000 * 1000) || (val.intval == 900 * 1000)) {
+			if ((val.intval == 1500 * 1000) ||
+			    (val.intval == 3000 * 1000) ||
+			    (val.intval == 900 * 1000)) {
 				CM_DBG("POWER_SUPPLY_USB_TYPE_C\n");
 				fc_config->charge_type = CHARGE_TYPE_TYPE_C;
-						CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
-
 				fc_config->adapter_curr_max_lmt = val.intval;
 				set_sw_charger_input_limit_current(cm, USB_TYPE_C_INPUT_CURRENT);
 				CM_DBG("USB-TYPE: POWER_SUPPLY_USB_TYPE_C\n");
@@ -1962,22 +1923,15 @@ static int charger_extcon_notifier(struct notifier_block *self,
 				if (extcon_get_state(desc->extcon_dev, EXTCON_CHG_USB_SDP) > 0) {
 					CM_DBG("EXTCON_CHG_USB_SDP\n");
 					fc_config->charge_type = CHARGE_TYPE_NORMAL;
-							CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
-
 					set_sw_charger_input_limit_current(cm, USB_SDP_INPUT_CURRENT);
 				} else if (extcon_get_state(desc->extcon_dev, EXTCON_CHG_USB_DCP) > 0) {
-						CM_DBG("EXTCON_CHG_USB_DCP\n");
-						fc_config->charge_type = CHARGE_TYPE_NORMAL;
-								CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
-
-						set_sw_charger_input_limit_current(cm, USB_DCP_INPUT_CURRENT);
+					CM_DBG("EXTCON_CHG_USB_DCP\n");
+					fc_config->charge_type = CHARGE_TYPE_NORMAL;
+					set_sw_charger_input_limit_current(cm, USB_DCP_INPUT_CURRENT);
 				} else if (extcon_get_state(desc->extcon_dev, EXTCON_CHG_USB_CDP) > 0) {
-						CM_DBG("EXTCON_CHG_USB_CDP\n");
-						fc_config->charge_type = CHARGE_TYPE_NORMAL;
-								CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
-
-						CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
-						set_sw_charger_input_limit_current(cm, USB_CDP_INPUT_CURRENT);
+					CM_DBG("EXTCON_CHG_USB_CDP\n");
+					fc_config->charge_type = CHARGE_TYPE_NORMAL;
+					set_sw_charger_input_limit_current(cm, USB_CDP_INPUT_CURRENT);
 				}
 			}
 		break;
@@ -1985,30 +1939,73 @@ static int charger_extcon_notifier(struct notifier_block *self,
 
 		if (val.intval != POWER_SUPPLY_USB_TYPE_PD_PPS) {
 			if (cm->fc_config->jeita_charge_support) {
-				pm_stay_awake(cm->dev);
 				cancel_delayed_work(&cm->cm_jeita_work);
 				queue_delayed_work(cm->cm_wq, &cm->cm_jeita_work, 0);
 			}
 		}
 	} else {
+		cm->is_charge = 0;
+		cm->is_fast_charge = 0;
 		fc_config->charge_type = CHARGE_TYPE_DISCHARGE;
-		CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
-
 		set_sw_charger_input_limit_current(cm, USB_SDP_INPUT_CURRENT);
 		cm_charge_limit_update(cm);
 		set_sw_charger_disable(cm);
-		set_sw_charger_voltage(cm,  cm->fc_config->vbat_lmt);
+		set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt);
 		cm_charge_pump_move_state(cm, PPS_PM_STATE_ENTRY);
 		if (cm->cp.charge_enabled)
 			set_cp_disable(cm);
-		if (cm->fc_charger_enabled || cm->fc_config->jeita_charge_support) {
-			pm_relax(cm->dev);
-			cm->fc_charger_enabled = 0;
-		}
+		pm_relax(cm->dev);
+		cm->fc_charger_enabled = 0;
 		cm->fc_config->sw_ovp_flag = 0;
 	}
 
 	return NOTIFY_DONE;
+}
+
+void cm_disable_charge(struct charger_manager *cm)
+{
+	cancel_delayed_work_sync(&cm->cm_monitor_work);
+	cancel_delayed_work_sync(&cm->cm_jeita_work);
+
+	charger_extcon_notifier(&cm->nb, 0, NULL);
+}
+
+void cm_enable_charge(struct charger_manager *cm)
+{
+	charger_extcon_notifier(&cm->nb, 1, NULL);
+}
+
+static ssize_t chg_en_show(struct device *dev,
+			   struct device_attribute *attr,
+			   char *buf)
+{
+	return 0;
+}
+
+static ssize_t chg_en_store(struct device *dev,
+			    struct device_attribute *attr,
+			    const char *buf, size_t count)
+{
+	struct charger_manager *cm = dev_get_drvdata(dev);
+	int ret = 0;
+	int en = 0;
+
+	ret = sscanf(buf, "%x", &en);
+
+	if (en)
+		cm_enable_charge(cm);
+	else
+		cm_disable_charge(cm);
+
+	return count;
+}
+
+
+static DEVICE_ATTR_RW(chg_en);
+
+static void chg_en_create_device_node(struct device *dev)
+{
+	device_create_file(dev, &dev_attr_chg_en);
 }
 
 /**
@@ -2060,7 +2057,6 @@ static int charger_extcon_init(struct charger_manager *cm)
 		event = extcon_get_state(desc->extcon_dev, extcon_type);
 		if (event)
 			charger_extcon_notifier(&cm->nb, event, NULL);
-		printk("charger_extcon_init end.......\n");
 	}
 
 	return 0;
@@ -2145,7 +2141,6 @@ static struct charger_desc *of_cm_parse_desc(struct device *dev)
 		/* the charge must be done externally to fully comply with
 		 * the JEITA safety guidelines if this flag is set!
 		 */
-		
 		desc->measure_battery_temp = true;
 	}
 
@@ -2167,6 +2162,7 @@ static int charger_manager_probe(struct platform_device *pdev)
 	struct charger_manager *cm;
 	int ret;
 
+	printk("driver versions-%d\n", VERSIONS);
 	if (IS_ERR(desc)) {
 		dev_err(&pdev->dev, "No platform data (desc) found\n");
 		return PTR_ERR(desc);
@@ -2257,6 +2253,8 @@ static int charger_manager_probe(struct platform_device *pdev)
 	 */
 	device_init_wakeup(&pdev->dev, true);
 	device_set_wakeup_capable(&pdev->dev, false);
+
+	chg_en_create_device_node(&pdev->dev);
 
 	return 0;
 err_reg_extcon:

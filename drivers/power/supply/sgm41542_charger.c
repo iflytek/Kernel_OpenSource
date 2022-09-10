@@ -152,12 +152,13 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 /* iindpm current */
 #define SGM4154x_IINDPM_I_MASK		GENMASK(4, 0)
 #define SGM4154x_IINDPM_I_MIN_uA	100000
-#define SGM4154x_IINDPM_I_MAX_uA	3800000
+#define SGM4154x_IINDPM_I_MAX_uA	2000000
 #define SGM4154x_IINDPM_STEP_uA		100000
 #define SGM4154x_IINDPM_DEF_uA		2400000
 
-#define SGM4154x_VINDPM_INT_MASK		BIT(1)
-#define SGM4154x_IINDPM_INT_MASK		BIT(0)
+#define SGM4154x_VINDPM_INT_MASK	BIT(1)
+#define SGM4154x_VINDPM_INT_DIS		BIT(1)
+#define SGM4154x_IINDPM_INT_MASK	BIT(0)
 #define SGM4154x_IINDPM_INT_DIS		BIT(0)
 
 /* vindpm voltage */
@@ -177,10 +178,10 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 #define SGM4154x_PUMPX_UP		BIT(6)
 #define SGM4154x_PUMPX_DN		BIT(5)
 
-#define SGM4154x_BATFET_DIS_MSK	BIT(5)
-#define SGM4154x_BATFET_DIS_DIS	BIT(5)
-#define SGM4154x_BATFET_DLY_MSK	BIT(3)
-#define SGM4154x_BATFET_DLY_EN	BIT(3)
+#define SGM4154x_BATFET_DIS_MSK		BIT(5)
+#define SGM4154x_BATFET_DIS_DIS		BIT(5)
+#define SGM4154x_BATFET_DLY_MSK		BIT(3)
+#define SGM4154x_BATFET_DLY_EN		BIT(3)
 
 #define DEFAULT_INPUT_CURRENT		(500 * 1000)
 
@@ -225,13 +226,11 @@ struct sgm4154x_device {
 
 	struct sgm4154x_init_data init_data;
 	struct sgm4154x_state state;
-//	u32 watchdog_timer;
 	struct regulator_dev *otg_rdev;
 	struct notifier_block pm_nb;
 	int input_current;
 	bool sgm4154x_suspend_flag;
-	struct alarm alarm_timer;
-	bool alarm_enable;
+	bool watchdog_enable;
 	struct workqueue_struct *sgm_monitor_wq;
 	struct delayed_work sgm_delay_work;
 };
@@ -268,10 +267,9 @@ static int sgm4154x_set_term_curr(struct sgm4154x_device *sgm, int uA)
 				 SGM4154x_CHRG_CTRL_3,
 				 SGM4154x_TERMCHRG_CUR_MASK,
 				 reg_val);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "set term current error!\n");
 		return ret;
-	}
 
 	return ret;
 }
@@ -293,10 +291,8 @@ static int sgm4154x_set_prechrg_curr(struct sgm4154x_device *sgm, int uA)
 				 SGM4154x_CHRG_CTRL_3,
 				 SGM4154x_PRECHRG_CUR_MASK,
 				 reg_val);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "set precharge current error!\n");
-		return ret;
-	}
 
 	return ret;
 }
@@ -317,23 +313,21 @@ static int sgm4154x_set_ichrg_curr(struct sgm4154x_device *sgm, int uA)
 				 SGM4154x_CHRG_CTRL_2,
 				 SGM4154x_ICHRG_CUR_MASK,
 				 reg_val);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "set icharge current error!\n");
-		return ret;
-	}
 
 	return ret;
 }
 
 static int sgm4154x_set_chrg_volt(struct sgm4154x_device *sgm, int chrg_volt)
 {
-	int reg_val;
 	int ret, value;
+	int reg_val;
 
 	if (chrg_volt < SGM4154x_VREG_V_MIN_uV)
 		chrg_volt = SGM4154x_VREG_V_MIN_uV;
-	 else if (chrg_volt > SGM4154x_VREG_V_MAX_uV)
-		chrg_volt = SGM4154x_VREG_V_MAX_uV; 
+	else if (chrg_volt > SGM4154x_VREG_V_MAX_uV)
+		chrg_volt = SGM4154x_VREG_V_MAX_uV;
 
 	reg_val = (chrg_volt - SGM4154x_VREG_V_MIN_uV) / SGM4154x_VREG_V_STEP_uV;
 	if (chrg_volt == 4200 * 1000)
@@ -345,13 +339,10 @@ static int sgm4154x_set_chrg_volt(struct sgm4154x_device *sgm, int chrg_volt)
 				 SGM4154x_VREG_V_MASK,
 				 reg_val);
 
-	regmap_read(sgm->regmap,
-				 SGM4154x_CHRG_CTRL_4, &value);
+	regmap_read(sgm->regmap, SGM4154x_CHRG_CTRL_4, &value);
 	DBG("value: 0x%x\n", value);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "set charge voltage error!\n");
-		return ret;
-	}
 
 	return ret;
 }
@@ -366,10 +357,8 @@ static int sgm4154x_set_vindpm_offset_os(struct sgm4154x_device *sgm,
 				 SGM4154x_VINDPM_OS_MASK,
 				 offset_os);
 
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "set vindpm offset os error!\n");
-		return ret;
-	}
 
 	return ret;
 }
@@ -427,8 +416,8 @@ static int sgm4154x_set_input_curr_lim(struct sgm4154x_device *sgm, int iindpm)
 	if (iindpm < SGM4154x_IINDPM_I_MIN_uA)
 		return -EINVAL;
 
-	if (iindpm > sgm->init_data.ilim)
-		iindpm = sgm->init_data.ilim;
+	if (iindpm > SGM4154x_IINDPM_I_MAX_uA)
+		iindpm = SGM4154x_IINDPM_I_MAX_uA;
 
 	sgm->input_current = iindpm;
 	reg_val = (iindpm-SGM4154x_IINDPM_I_MIN_uA) / SGM4154x_IINDPM_STEP_uA;
@@ -443,7 +432,6 @@ static int sgm4154x_set_input_curr_lim(struct sgm4154x_device *sgm, int iindpm)
 	}
 
 	return ret;
-
 }
 
 static int sgm4154x_get_input_curr_lim(struct sgm4154x_device *sgm)
@@ -473,11 +461,9 @@ static int sgm4154x_watchdog_timer_reset(struct sgm4154x_device *sgm)
 				 SGM4154x_WDT_RST_MASK,
 				 SGM4154x_WDT_RST);
 
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "set watchdog timer error!\n");
-		return ret;
-	}
-//	sgm4154x_set_watchdog_timer(sgm, SGM4154x_WDT_TIMER_160S);
+
 	return ret;
 }
 
@@ -507,17 +493,17 @@ static int sgm4154x_set_watchdog_timer(struct sgm4154x_device *sgm, int time)
 	}
 
 	if (time) {
-		printk("enable alarm...................................\n");
+		DBG("enable alarm\n");
 		now = ktime_get_boottime();
-		add = ktime_set(5000  / MSEC_PER_SEC,
-					(5000 % MSEC_PER_SEC) * NSEC_PER_MSEC);
-		if (!sgm->alarm_enable)
+		add = ktime_set(5000 / MSEC_PER_SEC,
+				(5000 % MSEC_PER_SEC) * NSEC_PER_MSEC);
+		if (!sgm->watchdog_enable)
 			queue_delayed_work(sgm->sgm_monitor_wq, &sgm->sgm_delay_work,
-			   msecs_to_jiffies(1000 * 5));
-		sgm->alarm_enable = true;
+					   msecs_to_jiffies(1000 * 5));
+		sgm->watchdog_enable = true;
 	} else {
-		printk("disable alarm...................................\n");
-		sgm->alarm_enable = false;
+		DBG("disable alarm\n");
+		sgm->watchdog_enable = false;
 		sgm4154x_watchdog_timer_reset(sgm);
 	}
 
@@ -531,10 +517,8 @@ static int sgm4154x_enable_charger(struct sgm4154x_device *sgm)
 				 SGM4154x_CHRG_CTRL_1,
 				 SGM4154x_CHRG_EN,
 				 SGM4154x_CHRG_EN);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "enable charger error!\n");
-		return ret;
-	}
 
 	return ret;
 }
@@ -547,10 +531,8 @@ static int sgm4154x_disable_charger(struct sgm4154x_device *sgm)
 				 SGM4154x_CHRG_CTRL_1,
 				 SGM4154x_CHRG_EN,
 				 0);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "disable charger error!\n");
-		return ret;
-	}
 
 	return ret;
 }
@@ -587,10 +569,8 @@ static int sgm4154x_disable_shipmode(struct sgm4154x_device *sgm)
 				 SGM4154x_CHRG_CTRL_7,
 				 SGM4154x_BATFET_DIS_MSK,
 				 0);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "control BATFET_DIS error!\n");
-		return ret;
-	}
 
 	return ret;
 }
@@ -607,10 +587,8 @@ static int sgm4154x_set_vac_ovp(struct sgm4154x_device *sgm)
 				 SGM4154x_CHRG_CTRL_6,
 				 SGM4154x_VAC_OVP_MASK,
 				 reg_val);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "set vac ovp error!\n");
-		return ret;
-	}
 
 	return ret;
 }
@@ -626,10 +604,8 @@ static int sgm4154x_set_recharge_volt(struct sgm4154x_device *sgm, int recharge_
 				 SGM4154x_CHRG_CTRL_4,
 				 SGM4154x_VRECHARGE,
 				 reg_val);
-	if (ret) {
+	if (ret)
 		dev_err(sgm->dev, "set recharger error!\n");
-		return ret;
-	}
 
 	return ret;
 }
@@ -727,10 +703,9 @@ static int sgm4154x_charger_set_property(struct power_supply *psy,
 
 	switch (prop) {
 	case POWER_SUPPLY_PROP_ONLINE:
-		DBG("ONLINE: %d", val->intval);
 		if (val->intval) {
 			ret = sgm4154x_enable_charger(sgm);
-		 	sgm4154x_set_watchdog_timer(sgm, SGM4154x_WDT_TIMER_40S);
+			sgm4154x_set_watchdog_timer(sgm, SGM4154x_WDT_TIMER_40S);
 		} else {
 			sgm4154x_set_watchdog_timer(sgm, 0);
 			ret = sgm4154x_disable_charger(sgm);
@@ -738,7 +713,6 @@ static int sgm4154x_charger_set_property(struct power_supply *psy,
 		break;
 
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
-		DBG("INPUT_CURRENT_LIMIT: %d\n", val->intval);
 		ret = sgm4154x_set_input_curr_lim(sgm, val->intval);
 		break;
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
@@ -756,8 +730,8 @@ static int sgm4154x_charger_set_property(struct power_supply *psy,
 }
 
 static int sgm4154x_charger_get_property(struct power_supply *psy,
-				enum power_supply_property psp,
-				union power_supply_propval *val)
+					 enum power_supply_property psp,
+					 union power_supply_propval *val)
 {
 	struct sgm4154x_device *sgm = power_supply_get_drvdata(psy);
 	struct sgm4154x_state state;
@@ -895,15 +869,14 @@ static irqreturn_t sgm4154x_irq_handler_thread(int irq, void *private)
 	struct sgm4154x_device *sgm4154x = private;
 	struct sgm4154x_state state;
 	int ret;
-#if 0
 	u8 addr;
 	int val;
-	printk("sgm4154x_irq_handler_thread+++++++++++++++++++++\n");
+
+	DBG("%s\n", __func__);
 	for (addr = 0x0; addr <= SGM4154x_CHRG_CTRL_f; addr++) {
 		ret = regmap_read(sgm4154x->regmap, addr, &val);
-		printk("[0x%x]: 0x%x\n", addr, val);
+		DBG("[0x%x]: 0x%x\n", addr, val);
 	}
-#endif
 	ret = sgm4154x_get_state(sgm4154x, &state);
 	if (ret) {
 		dev_err(sgm4154x->dev, "get state error!\n");
@@ -911,11 +884,12 @@ static irqreturn_t sgm4154x_irq_handler_thread(int irq, void *private)
 	}
 	sgm4154x->state = state;
 	if (state.vbus_gd) {
-		if (sgm4154x->input_current >= 500 * 1000)
-		ret = sgm4154x_set_input_curr_lim(sgm4154x, sgm4154x->input_current);
-		if (ret) {
-			dev_err(sgm4154x->dev, "set input current error!\n");
-			return IRQ_NONE;
+		if (sgm4154x->input_current >= 500 * 1000) {
+			ret = sgm4154x_set_input_curr_lim(sgm4154x, sgm4154x->input_current);
+			if (ret) {
+				dev_err(sgm4154x->dev, "set input current error!\n");
+				return IRQ_NONE;
+			}
 		}
 	}
 	power_supply_changed(sgm4154x->charger);
@@ -933,7 +907,6 @@ static enum power_supply_property sgm4154x_power_supply_props[] = {
 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 	POWER_SUPPLY_PROP_CHARGE_TYPE,
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
-//	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
 	POWER_SUPPLY_PROP_PRESENT
 };
@@ -994,7 +967,7 @@ static int sgm4154x_hw_init(struct sgm4154x_device *sgm)
 {
 	struct power_supply_battery_info bat_info = { };
 	int chrg_stat, ret = 0;
-	
+
 	ret = power_supply_get_battery_info(sgm->charger, &bat_info);
 	if (ret) {
 		pr_info("sgm4154x: no battery information is supplied\n");
@@ -1064,7 +1037,7 @@ static int sgm4154x_hw_init(struct sgm4154x_device *sgm)
 	}
 
 	if (!(chrg_stat & SGM4154x_PG_STAT)) {
-		ret = sgm4154x_set_input_curr_lim(sgm, DEFAULT_INPUT_CURRENT); 
+		ret = sgm4154x_set_input_curr_lim(sgm, DEFAULT_INPUT_CURRENT);
 		if (ret)
 			goto err_out;
 		ret = sgm4154x_set_ichrg_curr(sgm,
@@ -1080,16 +1053,21 @@ static int sgm4154x_hw_init(struct sgm4154x_device *sgm)
 	if (ret)
 		goto err_out;
 
-	 regmap_update_bits(sgm->regmap,
-					 SGM4154x_CHRG_CTRL_d,
-					 0x01,
-					 0x00);
+	regmap_update_bits(sgm->regmap,
+			   SGM4154x_CHRG_CTRL_d,
+			   0x01,
+			   0x00);
 	sgm4154x_disable_shipmode(sgm);
-	/*
-	 regmap_update_bits(sgm->regmap,
-					 SGM4154x_CHRG_CTRL_a,
-					 SGM4154x_IINDPM_INT_MASK,
-					 SGM4154x_IINDPM_INT_DIS); */
+
+	regmap_update_bits(sgm->regmap,
+			   SGM4154x_CHRG_CTRL_a,
+			   SGM4154x_IINDPM_INT_MASK,
+			   SGM4154x_IINDPM_INT_DIS);
+	regmap_update_bits(sgm->regmap,
+			   SGM4154x_CHRG_CTRL_a,
+			   SGM4154x_VINDPM_INT_MASK,
+			   SGM4154x_VINDPM_INT_DIS);
+
 
 	ret = sgm4154x_set_recharge_volt(sgm, 200);
 	if (ret)
@@ -1317,40 +1295,6 @@ static int sgm4154x_hw_chipid_detect(struct sgm4154x_device *sgm)
 	return val;
 }
 
-static enum alarmtimer_restart sgm_timer_func(struct alarm *alarm, ktime_t now)
-{
-	struct sgm4154x_device *sgm = container_of(alarm,
-						struct sgm4154x_device,
-						 alarm_timer);
-	ktime_t now_timer, add;
-	u8 addr;
-	int val;
-
-
-	printk("+++++++++++++++++++++++++++++++++sgmtimerfunc\n");
-	return ALARMTIMER_NORESTART;
-
-
-	for (addr = 0x0; addr <= SGM4154x_CHRG_CTRL_f; addr++) {
-		regmap_read(sgm->regmap, addr, &val);
-		printk("[0x%x]: 0x%x\n", addr, val);
-	}
-
-	printk("alamtimer...xxxxxxxxxxsgm_timer_funcxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: %d\n", MSEC_PER_SEC);
-
-	now_timer = ktime_get_boottime();
-	add = ktime_set(5000 / MSEC_PER_SEC,
-	(5000  % MSEC_PER_SEC) * NSEC_PER_MSEC);
-	if (sgm->alarm_enable)
-		alarm_start(&(sgm->alarm_timer), ktime_add(now, add));
-	sgm4154x_watchdog_timer_reset(sgm);
-
-	for (addr = 0x0; addr <= SGM4154x_CHRG_CTRL_f; addr++) {
-		regmap_read(sgm->regmap, addr, &val);
-		printk("[0x%x]: 0x%x\n", addr, val);
-	}
-	return ALARMTIMER_NORESTART;
-}
 static void sgm_battery_work(struct work_struct *work)
 {
 	struct sgm4154x_device *sgm =
@@ -1363,25 +1307,23 @@ static void sgm_battery_work(struct work_struct *work)
 
 	for (addr = 0x0; addr <= SGM4154x_CHRG_CTRL_f; addr++) {
 		regmap_read(sgm->regmap, addr, &val);
-		//printk("[0x%x]: 0x%x\n", addr, val);
+		DBG("[0x%x]: 0x%x\n", addr, val);
 	}
-
-	//printk("alamtimer...xxxxxxxxxxsgm_timer_funcxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: %d\n", MSEC_PER_SEC);
 
 	sgm4154x_watchdog_timer_reset(sgm);
 
 	for (addr = 0x0; addr <= SGM4154x_CHRG_CTRL_f; addr++) {
 		regmap_read(sgm->regmap, addr, &val);
-		//printk("[0x%x]: 0x%x\n", addr, val);
+		DBG("[0x%x]: 0x%x\n", addr, val);
 	}
-	if (sgm->alarm_enable)
-		queue_delayed_work(sgm->sgm_monitor_wq, &sgm->sgm_delay_work,
-		   msecs_to_jiffies(1000 * 5));
+	if (sgm->watchdog_enable)
+		queue_delayed_work(sgm->sgm_monitor_wq,
+				   &sgm->sgm_delay_work,
+				   msecs_to_jiffies(1000 * 5));
 }
 
-
 static int sgm4154x_probe(struct i2c_client *client,
-			 const struct i2c_device_id *id)
+			  const struct i2c_device_id *id)
 {
 	struct device *dev = &client->dev;
 	struct sgm4154x_device *sgm;
@@ -1394,6 +1336,7 @@ static int sgm4154x_probe(struct i2c_client *client,
 	sgm->client = client;
 	sgm->dev = dev;
 
+	dev_info(dev, "driver versions-%d\n", 20220830);
 	mutex_init(&sgm->lock);
 
 	strncpy(sgm->model_name, id->name, I2C_NAME_SIZE);
@@ -1459,12 +1402,6 @@ static int sgm4154x_probe(struct i2c_client *client,
 		return ret;
 	}
 
-
-		/* Initialize alarm timer */
-	if (alarmtimer_get_rtcdev()) 
-		alarm_init(&(sgm->alarm_timer), ALARM_BOOTTIME, sgm_timer_func);
-
-
 	sgm->sgm_monitor_wq = alloc_ordered_workqueue("%s",
 			WQ_MEM_RECLAIM | WQ_FREEZABLE, "sgm-monitor-wq");
 	INIT_DELAYED_WORK(&sgm->sgm_delay_work, sgm_battery_work);
@@ -1494,11 +1431,12 @@ static void sgm4154x_charger_shutdown(struct i2c_client *client)
 	struct sgm4154x_device *sgm = i2c_get_clientdata(client);
 	int ret = 0;
 
-if (0) {
-	ret =sgm4154x_enable_shipmode(sgm);
-	if (ret)
-		pr_err("Failed to disable shipmode, ret = %d\n", ret);
-}
+	if (0) {
+		ret = sgm4154x_enable_shipmode(sgm);
+		if (ret)
+			pr_err("Failed to disable shipmode, ret = %d\n", ret);
+	}
+	sgm4154x_set_prechrg_curr(sgm, 180 * 1000);
 	ret = sgm4154x_disable_charger(sgm);
 	if (ret)
 		pr_err("Failed to disable charger, ret = %d\n", ret);
@@ -1507,7 +1445,7 @@ if (0) {
 				 SGM4154x_CHRG_CTRL_1,
 				 SGM4154x_OTG_EN,
 				 0);
-	if (ret) 
+	if (ret)
 		dev_err(sgm->dev, "set OTG disable error!\n");
 }
 

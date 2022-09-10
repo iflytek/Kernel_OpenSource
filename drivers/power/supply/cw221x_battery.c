@@ -337,15 +337,12 @@ static int cw_get_capacity(struct cw_battery *cw_bat)
 	int ret;
 
 	ret = cw_read_word(cw_bat->client, REG_SOC_INT, reg_val);
-	//printk("111111xxxxxxCW221x[%d]\n", __LINE__);
 
 	if (ret < 0)
 		return ret;
 	soc_h = reg_val[0];
 	soc_l = reg_val[1];
 	ui_soc = ((soc_h * 256 + soc_l) * 100) / (ui_100 * 256);
-	//printk("22222xxxxxxCW221x[%d]: UI_SOC = %d,  0x%x, 0x%x  larger 100!\n", __LINE__, 
-	//ui_soc, soc_h, soc_l);
 
 	/* remainder = (((soc_h * 256 + soc_l) * 100 * 100) / (ui_100 * 256)) % 100; */
 	if (ui_soc >= 100) {
@@ -378,7 +375,7 @@ static int cw_get_temp(struct cw_battery *cw_bat)
 	temp = (int)reg_val * 10 / 2 - 400;
 	cw_bat->temp = temp;
 
-	//cw_bat->temp = 50;
+	//cw_bat->temp = 520;
 	return 0;
 }
 
@@ -798,6 +795,7 @@ static int cw_battery_get_property(struct power_supply *psy,
 		val->intval = (cw_bat->voltage <= 0) ? 0 : 1;
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+		cw_get_voltage(cw_bat);
 		val->intval = cw_bat->voltage * CW_VOL_UNIT;
 		break;
 	case POWER_SUPPLY_PROP_CURRENT_NOW:
@@ -840,7 +838,6 @@ static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *i
 	int loop = 0;
 	int ret;
 
-	cw_printk("%s start\n", __func__);
 	cw_bat = devm_kzalloc(&client->dev, sizeof(*cw_bat), GFP_KERNEL);
 	if (!cw_bat)
 		return -ENOMEM;
@@ -849,6 +846,7 @@ static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *i
 	cw_bat->client = client;
 	cw_bat->dev = &client->dev;
 
+	dev_dbg(cw_bat->dev, "cw221X driver versions-%d\n", 20220830);
 	cw_config_profile_init(cw_bat);
 	ret = cw_init(cw_bat);
 	while ((loop++ < CW_RETRY_COUNT) && (ret != 0)) {

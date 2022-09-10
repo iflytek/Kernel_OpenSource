@@ -24,6 +24,17 @@
 #include <linux/debugfs.h>
 #include <linux/bitops.h>
 
+static int dbg_enable;
+
+module_param_named(dbg_level, dbg_enable, int, 0644);
+
+#define SC_DBG(args...) \
+	do { \
+		if (dbg_enable) { \
+			pr_info(args); \
+		} \
+	} while (0)
+
 /* Register 00h */
 #define SC8551_REG_00				0x00
 #define SC8551_BAT_OVP_DIS_MASK			0x80
@@ -1723,14 +1734,6 @@ static int sc8551_init_device(struct sc8551 *sc)
 {
 	int ret;
 
-	/* Reset registers to their default values */
-	/*
-	ret = sc8551_update_bits(sc,
-				 SC8551_REG_0B,
-				 SC8551_REG_RST_MASK,
-				 SC8551_REG_RST_ENABLE << SC8551_REG_RST_SHIFT);
-	if (ret)
-		return ret; */
 	ret = sc8551_enable_wdt(sc, false);
 	if (ret)
 		return ret;
@@ -2070,7 +2073,7 @@ static irqreturn_t sc8551_charger_interrupt(int irq, void *dev_id)
 
 	for (addr = SC8551_REG_00; addr <= SC8551_REG_36; addr++) {
 		ret = sc8551_read_byte(sc, addr, &data);
-		printk("addr[0x%x]: 0x%x\n", addr, data);
+		dev_dbg(sc->dev, "addr[0x%x]: 0x%x\n", addr, data);
 	}
 
 	sc8551_check_alarm_status(sc);
@@ -2137,6 +2140,8 @@ static int sc8551_charger_probe(struct i2c_client *client,
 
 	mutex_init(&sc->i2c_rw_lock);
 	mutex_init(&sc->data_lock);
+
+	dev_dbg(sc->dev, "driver versions-%d\n", 20220830);
 
 	ret = sc8551_detect_device(sc);
 	if (ret) {
