@@ -119,10 +119,14 @@
 		compatible = "rockchip,uboot-charge";
 		rockchip,uboot-charge-on = <0>;
 		rockchip,android-charge-on = <1>;
-		rockchip,uboot-low-power-voltage = <3500>;
+
+		rockchip,uboot-low-power-voltage = <3300>;
 		rockchip,screen-on-voltage = <3600>;
-		rockchip,uboot-exit-charge-level = <5>;
-		rockchip,uboot-exit-charge-auto = <0>;
+
+		rockchip,uboot-exit-charge-level = <0>;
+		rockchip,uboot-exit-charge-auto = <1>;
+		rockchip,uboot-exit-charge-voltage = <3500>;
+
 		rockchip,system-suspend = <0>;
 		regulator-on-in-mem = <&vdd_log_s0>, <&vcc_2v0_pldo_s3>,
 			<&vdd2_ddr_s3>, <&vcc_1v8_s3>, <&vcc_1v8_s0>,
