@@ -37,7 +37,7 @@ DECLARE_GLOBAL_DATA_PTR;
 #define IMAGE_RECALC_IDX				-1
 #define IMAGE_SOC_100_IDX(n)			((n) - 2)
 #define IMAGE_LOWPOWER_IDX(n)			((n) - 1)
-#define SYSTEM_SUSPEND_DELAY_MS			5000
+#define SYSTEM_SUSPEND_DELAY_MS			2000
 #define FUEL_GAUGE_POLL_MS			1000
 
 #define LED_CHARGING_NAME			"battery_charging"
@@ -300,6 +300,8 @@ static void autowakeup_timer_init(struct udevice *dev, uint32_t seconds) {}
 static void autowakeup_timer_uninit(void) {}
 
 #else
+static void charge_show_bmp(const char *name);
+
 static int system_suspend_enter(struct udevice *dev)
 {
 	struct charge_animation_pdata *pdata = dev_get_platdata(dev);
@@ -317,6 +319,7 @@ static int system_suspend_enter(struct udevice *dev)
 	    get_timer(priv->suspend_delay_timeout) <= SYSTEM_SUSPEND_DELAY_MS)
 		return 0;
 
+	charge_show_bmp(NULL);
 	if (pdata->system_suspend && IS_ENABLED(CONFIG_ARM_SMCCC)) {
 		printf("\nSystem suspend: ");
 		putc('0');
@@ -500,9 +503,11 @@ static int sys_batttery_temperature_agro(struct udevice *dev)
 	struct udevice *fg = priv->fg;
 	int temperature;
 	int charging;
+	int voltage;
 
+	voltage = fuel_gauge_get_voltage(fg);
 	temperature = fuel_gauge_get_temperature(fg);
-	printf("temperature: %d\n", temperature);
+	printf("voltage: %d, temperature: %d\n", voltage, temperature);
 	printf("battery temperature: %d.%d\n", temperature / 10, temperature % 10);
 
 	if (0xFFFF != temperature) {
@@ -522,12 +527,21 @@ static int sys_batttery_temperature_agro(struct udevice *dev)
 			charger_set_disable(charger);
 		if ((temperature > 0) && (temperature < 600)) {
 			charger_set_enable(charger);
-			if (temperature < 150)
-				charger_set_current(charger, 2400 * 1000);
-			else
-				charger_set_current(charger, 3000 * 1000);
+			if (temperature < 150) {
+				if (voltage < 2500)
+					charger_set_current(charger, 180 * 1000, 2400 * 1000);
+				else
+					charger_set_current(charger, 780 * 1000, 2400 * 1000);
+			} else {
+				if (voltage < 2500)
+					charger_set_current(charger, 180 * 1000, 3000 * 1000);
+				else
+					charger_set_current(charger, 780 * 1000, 3000 * 1000);
+			}
 			if (temperature > 450)
 				charger_set_charger_voltage(charger, 4200 * 1000);
+			else
+				charger_set_charger_voltage(charger, 4400 * 1000);
 		}		
 	}
 
@@ -539,8 +553,13 @@ static int charge_extrem_low_power(struct udevice *dev)
 	struct charge_animation_pdata *pdata = dev_get_platdata(dev);
 	struct charge_animation_priv *priv = dev_get_priv(dev);
 	struct udevice *fg = priv->fg;
+	int image_num = priv->image_num;
 	int voltage, soc, charging = 1;
 	static int timer_initialized;
+	int show_idx = -1;
+	const struct charge_image *image = priv->image;
+	int key_state;
+	int lower_power_check = 1;
 
 	sys_batttery_temperature_agro(dev);
 
@@ -548,7 +567,24 @@ static int charge_extrem_low_power(struct udevice *dev)
 	if (voltage < 0)
 		return -EINVAL;
 
-	while ( voltage < pdata->low_power_voltage + 50) {
+	charging = fg_charger_get_chrg_online(dev);
+	printf("20220906\n");
+	if ((charging <= 0) && (voltage < 3350)) {
+		printf("dischrage.... && voltage < 3350\n");
+		printf("discharging Shutdown...\n");
+
+		sys_shutdown(dev);
+	}
+
+if (charging > 0) {
+	/*if ((voltage > 3400) && (pdata->low_power_voltage + 50)){
+		printf("charging and low power...\n");
+		show_idx = IMAGE_LOWPOWER_IDX(image_num);
+		charge_show_bmp(image[show_idx].name);
+		priv->suspend_delay_timeout = get_timer(0);
+	}
+*/
+	while (voltage < pdata->low_power_voltage + 50) {
 		sys_batttery_temperature_agro(dev);
 		/* Check charger online */
 		charging = fg_charger_get_chrg_online(dev);
@@ -575,6 +611,19 @@ static int charge_extrem_low_power(struct udevice *dev)
 			continue;
 		}
 
+		key_state = check_key_press(dev);
+		if (key_state == KEY_PRESS_DOWN || lower_power_check) {
+			//	printf("debug debug charging and low power...\n");
+			//	show_idx = IMAGE_LOWPOWER_IDX(image_num);
+			//	charge_show_bmp(image[show_idx].name);
+			 if (voltage < 3300) {
+				printf("charging and low power...\n");
+				show_idx = IMAGE_LOWPOWER_IDX(image_num);
+				charge_show_bmp(image[show_idx].name);
+				priv->suspend_delay_timeout = get_timer(0);
+			}
+		}
+
 		/* Update led */
 		leds_update(dev, soc);
 
@@ -583,7 +632,7 @@ static int charge_extrem_low_power(struct udevice *dev)
 
 		/* System suspend */
 		system_suspend_enter(dev);
-
+		lower_power_check = 0;
 		/* Update voltage */
 		voltage = fuel_gauge_get_voltage(fg);
 		if (voltage < 0) {
@@ -598,7 +647,7 @@ static int charge_extrem_low_power(struct udevice *dev)
 	}
 
 	autowakeup_timer_uninit();
-
+}
 	return 0;
 }
 
@@ -674,7 +723,7 @@ static int charge_animation_show(struct udevice *dev)
 			       soc, pdata->exit_charge_level);
 			lp_shutdown = true;
 		}
-		if (voltage < pdata->exit_charge_voltage) {
+		if (voltage < pdata->exit_charge_voltage + 50) {
 			printf("voltage(%d) < exit_charge_voltage(%d)\n",
 			       voltage, pdata->exit_charge_voltage);
 			lp_shutdown = true;
@@ -683,7 +732,7 @@ static int charge_animation_show(struct udevice *dev)
 			printf("Not charging and low power, Shutdown...\n");
 			show_idx = IMAGE_LOWPOWER_IDX(image_num);
 			charge_show_bmp(image[show_idx].name);
-
+			mdelay(2000);
 			sys_shutdown(dev);
 		}
 	}
