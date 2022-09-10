@@ -30,7 +30,7 @@
 #include <linux/extcon.h>
 #include <linux/alarmtimer.h>
 
-static int dbg_enable = 1;
+static int dbg_enable;
 
 module_param_named(dbg_level, dbg_enable, int, 0644);
 
