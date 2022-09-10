@@ -293,7 +293,7 @@ static int cw221x_get_soc(struct cw221x_info *cw221x)
 
 	if (ui_soc >= 100)
 		ui_soc = 100;
-	CW_DBG("sco: %d\n", ui_soc);
+	CW_DBG("soc: %d\n", ui_soc);
 
 	return ui_soc;
 }
@@ -366,12 +366,10 @@ static int cw221X_get_state(struct cw221x_info *cw221x)
 	int i;
 
 	reg_val = cw221x_read(cw221x, REG_MODE_CONFIG);
-	printf("%s, %d\n", __func__, __LINE__);
 	if (reg_val != CONFIG_MODE_ACTIVE)
 		return CW221X_NOT_ACTIVE;
 
 	reg_val = cw221x_read(cw221x, REG_SOC_ALERT);
-	printf("%s, %d\n", __func__, __LINE__);
 	if (0x00 == (reg_val & CONFIG_UPDATE_FLG))
 		return CW221X_PROFILE_NOT_READY;
 
@@ -380,10 +378,9 @@ static int cw221X_get_state(struct cw221x_info *cw221x)
 		if (cw221x->bat_profile[i] != reg_val)
 			break;
 	}
-	printf("%s, %d\n", __func__, __LINE__);
+
 	if (i != SIZE_OF_PROFILE)
 		return CW221X_PROFILE_NEED_UPDATE;
-	printf("%s, %d\n", __func__, __LINE__);
 
 	return 0;
 }
@@ -434,7 +431,7 @@ static int cw221X_init(struct cw221x_info *cw221x)
 		return -EINVAL;
 	}
 
-	printf("cw221X:\n");
+	CW_DBG("cw221X:\n");
 	ret = cw221X_get_state(cw221x);
 
 	if (ret != 0) {
@@ -459,10 +456,11 @@ static long get_complement_code(unsigned short raw_code)
 
 	if (0 != (raw_code & COMPLEMENT_CODE_U16)) {
 		dir = -1;
-		raw_code =  (0xFFFF - raw_code) + 1;
+		raw_code = (0xFFFF - raw_code) + 1;
 	} else {
 		dir = 1;
 	}
+
 	complement_code = (long)raw_code * dir;
 
 	return complement_code;
@@ -474,9 +472,7 @@ static int cw221x_get_current(struct cw221x_info *cw221x)
 	u16 value16;
 
 	value16 = cw221x_read_half_word(cw221x, REG_CURRENT_H);
-
 	cw_current = get_complement_code(value16);
-
 	cw_current = cw_current * 1600 / USER_RSENSE;
 
 	CW_DBG("current: %lld\n", cw_current);
@@ -498,11 +494,9 @@ static int cw221x_get_temperature(struct udevice *dev)
 	int temp;
 
 	reg_val = cw221x_read(cw221x, REG_TEMP);
-
 	temp = (int)reg_val * 10 / 2 - 400;
-
-//	return 550;
 	CW_DBG("temperature: %d\n", temp);
+
 	return temp;
 }
 
@@ -519,6 +513,7 @@ static int cw221x_update_get_voltage(struct udevice *dev)
 
 	cw221x_get_current(cw221x);
 	cw221x_get_temperature(dev);
+
 	return cw221x_get_vol(cw221x);
 }
 
@@ -541,7 +536,7 @@ static int cw221x_fg_probe(struct udevice *dev)
 	struct cw221x_info *cw221x = dev_get_priv(dev);
 
 	cw221x->dev = dev;
-
+	printf("cw221x driver version-20220903");
 	cw221X_init(cw221x);
 	printf("cw221x vol: %d, soc: %d\n",
 	       cw221x_get_vol(cw221x), cw221x_get_soc(cw221x));

@@ -90,14 +90,14 @@ int charger_set_charger_voltage(struct udevice *dev, int uV)
 	return ops->set_charger_voltage(dev, uV);
 }
 
-int charger_set_current(struct udevice *dev, int uA)
+int charger_set_current(struct udevice *dev, int iprechrg_uA, int ichrg_uA)
 {
 	const struct dm_fuel_gauge_ops *ops = dev_get_driver_ops(dev);
 
 	if (!ops || !ops->set_charger_current)
 		return 0xFFFF;
 
-	return ops->set_charger_current(dev, uA);
+	return ops->set_charger_current(dev, iprechrg_uA, ichrg_uA);
 }
 
 int charger_set_enable(struct udevice *dev)
