@@ -52,7 +52,7 @@
 };
 
 &sdhci {
-	status = "disabled";
+	status = "okay";
 };
 
 &sfc {
