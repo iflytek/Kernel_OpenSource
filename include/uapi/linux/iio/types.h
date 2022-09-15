@@ -116,6 +116,7 @@ enum iio_event_type {
 	IIO_EV_TYPE_CHANGE,
 #ifdef CONFIG_NO_GKI
 	IIO_EV_TYPE_FIFO_FLUSH,
+	IIO_EV_TYPE_CALIB,
 #endif
 };
 
