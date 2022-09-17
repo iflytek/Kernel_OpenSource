@@ -1062,11 +1062,35 @@
 			reg = <0>;
 			remote-endpoint = <&mipi_lvds_sditf>;
 		};
+	};
+};
+
+&rkisp0_vir1 {
+	status = "okay";
+	/*
+	 * dual isp process image case
+	 * other rkisp hw and virtual nodes should disabled
+	 */
+	rockchip,hw = <&rkisp_unite>;
+	port {
+		#address-cells = <1>;
+		#size-cells = <0>;
 		isp1_in2: endpoint@1 {
 			reg = <1>;
 			remote-endpoint = <&mipi1_lvds_sditf>;
 		};
 	};
+};
+
+&rkisp0_vir2 {
+	status = "okay";
+	/*
+	 * dual isp process image case
+	 * other rkisp hw and virtual nodes should disabled
+	 */
+	rockchip,hw = <&rkisp_unite>;
+
+	/* TODO add new link */
 };
 
 &rknpu {
