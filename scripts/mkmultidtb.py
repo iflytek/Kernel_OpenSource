@@ -26,6 +26,9 @@ DTBS['RK3308-EVB'] = OrderedDict([('rk3308-evb-dmic-i2s-v10', '#_saradc_ch3=288'
 				  ('rk3308-evb-dmic-pdm-v10', '#_saradc_ch3=1024'),
 				  ('rk3308-evb-amic-v10', '#_saradc_ch3=407')])
 
+DTBS['RK3588S-TABLET'] = OrderedDict([('rk3588s-tablet-ctg30-ssd-v10', '#_saradc_ch5=24'),
+                                    ('rk3588s-tablet-ctg30-ssd-v11', '#_saradc_ch5=694')])
+
 def main():
     if (len(sys.argv) < 2) or (sys.argv[1] == '-h'):
         print __doc__
