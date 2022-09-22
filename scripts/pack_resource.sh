@@ -55,12 +55,28 @@ append_images_to_resource()
 	else
 		cp -r ${IMAGES}   ${TMP_DIR}
 	fi
-	${TOOL} --pack --root=${TMP_DIR} --image=${RSCE_NEW} `find ${TMP_DIR} -type f|sort`
+
+	default_dtb=""
+	bmp_file=""
+	dtb_file=""
+	find ${TMP_DIR} -type f|sort > .resource_file
+	while read line
+	do
+		echo $line
+		case $line in
+			*"rk-kernel.dtb"*) default_dtb=$line;;
+			*".bmp"*) bmp_file=$bmp_file$line' ';;
+			*".dtb"*) dtb_file=$dtb_file' '$line;;
+		esac
+	done < .resource_file
+	package_file=$bmp_file$default_dtb$dtb_file
+
+	${TOOL} --pack --root=${TMP_DIR} --image=${RSCE_NEW} $package_file
 
 	echo
 	echo "Packed resources:"
 	${TOOL} --unpack --verbose --image=${RSCE_NEW} ${TMP_DIR} 2>&1 | grep entry | sed "s/^.*://" | xargs echo
-
+	rm -rf .resource_file
 	rm -rf ${TMP_DIR}
 	echo
 	echo "./resource.img with battery images is ready"
