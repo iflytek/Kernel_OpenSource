@@ -3870,8 +3870,8 @@ static int rkcif_create_dummy_buf(struct rkcif_stream *stream)
 				if (!tmp_dev->terminal_sensor.sd)
 					rkcif_update_sensor_info(tmp_stream);
 				if (tmp_dev->terminal_sensor.sd) {
-					input_fmt = get_input_fmt(tmp_dev->terminal_sensor.sd, &rect,
-						      i, &csi_info);
+					input_fmt = get_input_fmt(tmp_dev->terminal_sensor.sd,
+								  &rect, i, &csi_info);
 					if (input_fmt && input_fmt->mbus_code == MEDIA_BUS_FMT_RGB888_1X24)
 						size = rect.width * rect.height * 3;
 					else
