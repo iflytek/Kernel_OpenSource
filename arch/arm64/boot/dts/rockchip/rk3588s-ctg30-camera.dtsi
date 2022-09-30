@@ -626,12 +626,33 @@
 	port {
 		#address-cells = <1>;
 		#size-cells = <0>;
-		isp0_vir0: endpoint@0 {
+		isp0_vir2: endpoint@0 {
 			reg = <0>;
 			remote-endpoint = <&mipi2_lvds_sditf>;
 		};
 	};
 };
+#if 1
+&rkcif_mipi_lvds_sditf {
+	status = "okay";
+
+	port {
+		mipi_lvds_sditf: endpoint {
+			remote-endpoint = <&isp0_vir0>;
+		};
+	};
+};
+
+&rkcif_mipi_lvds1_sditf {
+	status = "okay";
+
+	port {
+		mipi1_lvds_sditf: endpoint {
+			remote-endpoint = <&isp0_vir1>;
+		};
+	};
+};
+
 &rkisp0_vir1 {
 	status = "okay";
 	/*
@@ -644,7 +665,7 @@
 		#size-cells = <0>;
 		isp0_vir1: endpoint@0 {
 			reg = <0>;
-			remote-endpoint = <&mipi2_lvds_sditf>;
+			remote-endpoint = <&mipi1_lvds_sditf>;
 		};
 	};
 };
@@ -658,10 +679,11 @@
 	port {
 		#address-cells = <1>;
 		#size-cells = <0>;
-		isp0_vir2: endpoint@0 {
+		isp0_vir0: endpoint@0 {
 			reg = <0>;
-			remote-endpoint = <&mipi2_lvds_sditf>;
+			remote-endpoint = <&mipi_lvds_sditf>;
 		};
 	};
 };
+#endif
 #endif
