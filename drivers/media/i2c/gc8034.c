@@ -2695,6 +2695,24 @@ static int gc8034_g_mbus_config(struct v4l2_subdev *sd, unsigned int pad_id,
 	}
 	return 0;
 }
+#define CROP_START(SRC, DST) (((SRC) - (DST)) / 2 / 4 * 4)
+#define DST_WIDTH 3200
+#define DST_HEIGHT 2400
+static int gc8034_get_selection(struct v4l2_subdev *sd,
+				struct v4l2_subdev_pad_config *cfg,
+				struct v4l2_subdev_selection *sel)
+{
+	struct gc8034 *gc8034 = to_gc8034(sd);
+
+	if (sel->target == V4L2_SEL_TGT_CROP_BOUNDS) {
+		sel->r.left = CROP_START(gc8034->cur_mode->width, DST_WIDTH);
+		sel->r.width = DST_WIDTH;
+		sel->r.top = CROP_START(gc8034->cur_mode->height, DST_HEIGHT);
+		sel->r.height = DST_HEIGHT;
+		return 0;
+	}
+	return -EINVAL;
+}
 
 static const struct dev_pm_ops gc8034_pm_ops = {
 	SET_RUNTIME_PM_OPS(gc8034_runtime_suspend,
@@ -2726,6 +2744,7 @@ static const struct v4l2_subdev_pad_ops gc8034_pad_ops = {
 	.enum_frame_interval = gc8034_enum_frame_interval,
 	.get_fmt = gc8034_get_fmt,
 	.set_fmt = gc8034_set_fmt,
+	.get_selection = gc8034_get_selection,
 	.get_mbus_config = gc8034_g_mbus_config,
 };
 
