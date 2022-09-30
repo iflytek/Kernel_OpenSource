@@ -3712,33 +3712,6 @@ int rkcif_init_rx_buf(struct rkcif_stream *stream, int buf_num)
 	}
 }
 
-static int get_sensor_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_format *fmt)
-{
-	int ret;
-
-	fmt->pad = 0;
-	fmt->which = V4L2_SUBDEV_FORMAT_ACTIVE;
-	fmt->reserved[0] = 0;
-	fmt->format.field = V4L2_FIELD_NONE;
-	ret = v4l2_subdev_call(sd, pad, get_fmt, NULL, fmt);
-	if (ret < 0) {
-		v4l2_warn(sd->v4l2_dev,
-			  "sensor fmt invalid, set to default size\n");
-		goto set_default;
-	}
-	v4l2_info(sd->v4l2_dev,
-		  "%s sensor fmt widthxheight size(%dx%d)\n",
-		  __func__, fmt->format.width, fmt->format.height);
-
-	return 0;
-
-set_default:
-	fmt->format.width = RKCIF_DEFAULT_WIDTH;
-	fmt->format.height = RKCIF_DEFAULT_HEIGHT;
-
-	return ret;
-}
-
 static int rkcif_create_dummy_buf(struct rkcif_stream *stream)
 {
 	u32 fourcc;
@@ -3746,21 +3719,7 @@ static int rkcif_create_dummy_buf(struct rkcif_stream *stream)
 	struct rkcif_dummy_buffer *dummy_buf = &dev->dummy_buf;
 	int ret = 0;
 	u32 height = 0;
-	struct v4l2_subdev_format fmt;
-	int bpl;
 
-	if (dev->terminal_sensor.sd) {
-		ret = get_sensor_fmt(dev->terminal_sensor.sd, &fmt);
-		if (ret) {
-			v4l2_warn(&dev->v4l2_dev, "invalid input fmt, use default!\n");
-		}
-	} else {
-		v4l2_err(&dev->v4l2_dev, "invalid terminal_sensor, use default!\n");
-		fmt.format.width = RKCIF_DEFAULT_WIDTH;
-		fmt.format.height = RKCIF_DEFAULT_HEIGHT;
-	}
-
-	bpl = ALIGN(fmt.format.width * 10 / 8, 256);
 	if (stream->crop_enable)
 		height = stream->crop[CROP_SRC_ACT].height;
 	else
@@ -3769,15 +3728,9 @@ static int rkcif_create_dummy_buf(struct rkcif_stream *stream)
 	if (dev->sditf_cnt > 1 && dev->sditf_cnt <= RKCIF_MAX_SDITF)
 		height *= dev->sditf_cnt;
 
-
-	v4l2_info(&dev->v4l2_dev, "%s bytesperline(%d)\n",
-		  __func__, stream->pixm.plane_fmt[0].bytesperline);
-
 	/* get a maximum plane size */
-	dummy_buf->size = max(stream->pixm.plane_fmt[0].bytesperline *
+	dummy_buf->size = max3(stream->pixm.plane_fmt[0].bytesperline *
 		height,
-		bpl * fmt.format.height);
-	dummy_buf->size = max3(dummy_buf->size,
 		stream->pixm.plane_fmt[1].sizeimage,
 		stream->pixm.plane_fmt[2].sizeimage);
 	/*
