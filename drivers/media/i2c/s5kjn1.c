@@ -1765,6 +1765,9 @@ static int s5kjn1_enum_frame_interval(struct v4l2_subdev *sd,
 #define CROP_START(SRC, DST) (((SRC) - (DST)) / 2 / 4 * 4)
 #define DST_WIDTH 3904
 #define DST_HEIGHT 2992
+#define FULLL_DST_WIDTH 7808
+#define FULL_DST_HEIGHT 5984
+
 static int s5kjn1_get_selection(struct v4l2_subdev *sd,
 				struct v4l2_subdev_pad_config *cfg,
 				struct v4l2_subdev_selection *sel)
@@ -1778,6 +1781,11 @@ static int s5kjn1_get_selection(struct v4l2_subdev *sd,
 			sel->r.width = DST_WIDTH;
 			sel->r.top = CROP_START(s5kjn1->cur_mode->height, DST_HEIGHT);
 			sel->r.height = DST_HEIGHT;
+		} else if (s5kjn1->cur_mode->width == 8128) {
+			sel->r.left = CROP_START(s5kjn1->cur_mode->width, FULLL_DST_WIDTH);
+			sel->r.width = FULLL_DST_WIDTH;
+			sel->r.top = CROP_START(s5kjn1->cur_mode->height, FULL_DST_HEIGHT);
+			sel->r.height = FULL_DST_HEIGHT;
 		} else {
 			sel->r.left = CROP_START(s5kjn1->cur_mode->width, s5kjn1->cur_mode->width);
 			sel->r.width = s5kjn1->cur_mode->width;
