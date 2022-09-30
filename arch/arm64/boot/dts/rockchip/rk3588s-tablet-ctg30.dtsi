@@ -1169,14 +1169,6 @@
 	status = "okay";
 };
 
-&threshold {
-	temperature = <55000>; /* millicelsius */
-};
-
-&target {
-	temperature = <65000>; /* millicelsius */
-};
-
 &tsadc {
 	status = "okay";
 };
