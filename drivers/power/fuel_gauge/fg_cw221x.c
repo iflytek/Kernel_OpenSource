@@ -3,19 +3,19 @@
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
+
 #include <common.h>
-#include <asm/gpio.h>
+#include <asm/io.h>
+#include <console.h>
 #include <dm.h>
-#include <dm/device.h>
 #include <errno.h>
-#include <fdtdec.h>
-#include <i2c.h>
+#include <i2c.h> 
 #include <linux/usb/phy-rockchip-usb2.h>
-#include <malloc.h>
-#include <power/battery.h>
 #include <power/fuel_gauge.h>
-#include <power/pmic.h>
-#include "fg_regs.h"
+#ifdef CONFIG_IRQ
+#include <irq-generic.h>
+#include <rk_timer_irq.h>
+#endif
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -424,6 +424,7 @@ static int cw_config_start_ic(struct cw221x_info *cw221x)
 static int cw221X_init(struct cw221x_info *cw221x)
 {
 	int ret;
+	int i;
 
 	cw221X_get_chip_id(cw221x);
 	if (cw221x->chip_id != IC_VCHIP_ID) {
@@ -442,6 +443,9 @@ static int cw221X_init(struct cw221x_info *cw221x)
 	} else {
 		CW_DBG("not need update profile\n");
 	}
+	printf("dump cw221x registers\n");
+	for (i = 0; i <= 0xff; i++)
+		printf("reg[%02x] = %02x\n", i, cw221x_read(cw221x, i));
 
 	CW_DBG("cw221X init success!\n");
 
@@ -530,14 +534,60 @@ static struct dm_fuel_gauge_ops cw221x_fg_ops = {
 	.get_temperature = cw221x_get_temperature,
 	.get_chrg_online = cw221x_update_get_chrg_online,
 };
+static int count;
+static void autowake_timer_handler(int irq, void *data)
+{
+        writel(TIMER_CLR_INT, TIMER_BASE + TIMER_INTSTATUS);
+        count ++;
+        printf("auto wakeup count: %d, wait: %d\n", count, count * 5);
+}
+
+static void autowakeup_timer_init(struct udevice *dev, uint32_t seconds)
+{
+        uint64_t period = 24000000ULL * seconds;
+
+        /* Disable before conifg */
+        writel(0, TIMER_BASE + TIMER_CTRL);
+
+        /* Config */
+        writel((uint32_t)period, TIMER_BASE + TIMER_LOAD_COUNT0);
+        writel((uint32_t)(period >> 32), TIMER_BASE + TIMER_LOAD_COUNT1);
+        writel(TIMER_CLR_INT, TIMER_BASE + TIMER_INTSTATUS);
+        writel(TIMER_EN | TIMER_INT_EN, TIMER_BASE + TIMER_CTRL);
+
+        /* IRQ */
+        irq_install_handler(TIMER_IRQ, autowake_timer_handler, dev);
+        irq_handler_enable(TIMER_IRQ);
+}
+
+static void autowakeup_timer_uninit(void)
+{
+        writel(0, TIMER_BASE + TIMER_CTRL);
+
+        irq_handler_disable(TIMER_IRQ);
+        irq_free_handler(TIMER_IRQ);
+}
 
 static int cw221x_fg_probe(struct udevice *dev)
 {
 	struct cw221x_info *cw221x = dev_get_priv(dev);
+	int ret, voltage;
 
 	cw221x->dev = dev;
-	printf("cw221x driver version-20220903");
-	cw221X_init(cw221x);
+	printf("cw221x driver version-20220928");
+	ret = cw221X_init(cw221x);
+	voltage = cw221x_get_vol(cw221x);
+
+	if ((voltage < 2500) || (voltage > 4500) || (ret < 0)) {
+		autowakeup_timer_init(cw221x->dev, 5);
+		while ((voltage < 2500) || (voltage > 4500) || (ret < 0))  {
+				printf("\nWfi\n");
+				wfi();
+				ret = cw221X_init(cw221x);
+				voltage = cw221x_get_vol(cw221x);
+		}
+		autowakeup_timer_uninit();
+	}
 	printf("cw221x vol: %d, soc: %d\n",
 	       cw221x_get_vol(cw221x), cw221x_get_soc(cw221x));
 
