@@ -1892,13 +1892,14 @@ static int sc8551_charger_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_PRESENT:
 		val->intval = sc->usb_present;
 		break;
-
+	/*
 	case POWER_SUPPLY_PROP_ONLINE:
 		ret = sc8551_read_byte(sc, SC8551_REG_0D, &reg_val);
 		if (!ret)
 			sc->vbus_present = !!(reg_val & VBUS_INSERT);
 		val->intval = sc->vbus_present;
-		break;
+		printk("SC8551:SC8551_REG_0D: POWER_SUPPLY_PROP_ONLINE %d\n", sc->vbus_present);
+		break;*/
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
 		ret = sc8551_get_adc_data(sc, ADC_VBAT, &result);
 		if (!ret)
