@@ -569,8 +569,8 @@ static int charge_extrem_low_power(struct udevice *dev)
 
 	charging = fg_charger_get_chrg_online(dev);
 	printf("20220906\n");
-	if ((charging <= 0) && (voltage < 3350)) {
-		printf("dischrage.... && voltage < 3350\n");
+	if ((charging <= 0) && (voltage < (pdata->low_power_voltage - 50))) {
+		printf("dischrage.... && voltage < %d\n", pdata->low_power_voltage - 50);
 		printf("discharging Shutdown...\n");
 
 		sys_shutdown(dev);
@@ -616,7 +616,7 @@ if (charging > 0) {
 			//	printf("debug debug charging and low power...\n");
 			//	show_idx = IMAGE_LOWPOWER_IDX(image_num);
 			//	charge_show_bmp(image[show_idx].name);
-			 if (voltage < 3300) {
+			 if (voltage < pdata->low_power_voltage) {
 				printf("charging and low power...\n");
 				show_idx = IMAGE_LOWPOWER_IDX(image_num);
 				charge_show_bmp(image[show_idx].name);
