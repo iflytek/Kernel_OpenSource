@@ -23,6 +23,7 @@
 #define HUSB311_TCPC_FILTER	0xA1
 #define HUSB311_TCPC_TDRP	0xA2
 #define HUSB311_TCPC_DCSRCDRP	0xA3
+#define HUSB311_POWER_STATUS_MASK	0x14
 
 struct husb311_chip {
 	struct tcpci_data data;
@@ -258,9 +259,11 @@ static int husb311_pm_resume(struct device *dev)
 	return 0;
 }
 
-void husb311_shutdown(struct i2c_client *client)
+static void husb311_shutdown(struct i2c_client *client)
 {
 	struct husb311_chip *chip = i2c_get_clientdata(client);
+
+	regmap_update_bits(chip->data.regmap, HUSB311_POWER_STATUS_MASK, BIT(3)|BIT(2), 0x00);
 
 	husb311_set_vbus(chip->tcpci, &chip->data, false, false);
 }
