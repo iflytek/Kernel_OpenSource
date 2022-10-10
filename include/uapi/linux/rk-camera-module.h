@@ -170,6 +170,9 @@
 #define RKMODULE_GET_READOUT_LINE_CNT_PER_LINE  \
 	_IOR('V', BASE_VIDIOC_PRIVATE + 36, __u32)
 
+#define RKMODULE_GET_RGB_PARAMS       \
+	_IOR('V', BASE_VIDIOC_PRIVATE + 38, struct s5kjn1_rgb_params)
+
 struct rkmodule_i2cdev_info {
 	u8 slave_addr;
 } __attribute__ ((packed));

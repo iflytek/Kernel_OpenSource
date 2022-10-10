@@ -36,6 +36,9 @@
 #include "../platform/rockchip/isp/rkisp_tb_helper.h"
 #include <linux/of_graph.h>
 #include "otp_eeprom.h"
+#include <linux/proc_fs.h>
+#include <linux/sem.h>
+#include <linux/seq_file.h>
 
 #define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x02)
 
@@ -135,6 +138,19 @@ struct s5kjn1_mode {
 	u32 vc[PAD_MAX];
 };
 
+#define PARAM_SIZE 8
+struct s5kjn1_rgb_params {
+	u8 fx[PARAM_SIZE];
+	u8 fy[PARAM_SIZE];
+	u8 cx[PARAM_SIZE];
+	u8 cy[PARAM_SIZE];
+	u8 k1[PARAM_SIZE];
+	u8 k2[PARAM_SIZE];
+	u8 p1[PARAM_SIZE];
+	u8 p2[PARAM_SIZE];
+	u8 k3[PARAM_SIZE];
+};
+
 struct s5kjn1 {
 	struct i2c_client	*client;
 	struct clk		*xvclk;
@@ -175,6 +191,11 @@ struct s5kjn1 {
 	bool			is_first_streamoff;
 	struct otp_info		*otp;
 	u32			spd_id;
+	u8			otp_i2c_addr;
+	struct s5kjn1_rgb_params rgb_params;
+	struct proc_dir_entry *procfs;
+	char name[128];
+	bool file_ready;
 };
 
 #define to_s5kjn1(sd) container_of(sd, struct s5kjn1, subdev)
@@ -1296,6 +1317,13 @@ static int s5kjn1_get_channel_info(struct s5kjn1 *s5kjn1, struct rkmodule_channe
 	return 0;
 }
 
+static void s5kjn1_get_rgb_params(struct s5kjn1 *s5kjn1,
+				  struct s5kjn1_rgb_params *params)
+{
+	memset(params, 0, sizeof(*params));
+	memcpy(params, &s5kjn1->rgb_params, sizeof(struct s5kjn1_rgb_params));
+}
+
 static long s5kjn1_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 {
 	struct s5kjn1 *s5kjn1 = to_s5kjn1(sd);
@@ -1360,6 +1388,9 @@ static long s5kjn1_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 		ch_info = (struct rkmodule_channel_info *)arg;
 		ret = s5kjn1_get_channel_info(s5kjn1, ch_info);
 		break;
+	case RKMODULE_GET_RGB_PARAMS:
+		s5kjn1_get_rgb_params(s5kjn1, (struct s5kjn1_rgb_params *)arg);
+		break;
 	default:
 		ret = -ENOIOCTLCMD;
 		break;
@@ -1377,6 +1408,8 @@ static long s5kjn1_compat_ioctl32(struct v4l2_subdev *sd,
 	struct rkmodule_awb_cfg *cfg;
 	struct rkmodule_hdr_cfg *hdr;
 	struct rkmodule_channel_info *ch_info;
+	struct s5kjn1_rgb_params *rgb_params;
+
 	long ret;
 	u32 stream = 0;
 
@@ -1465,6 +1498,22 @@ static long s5kjn1_compat_ioctl32(struct v4l2_subdev *sd,
 		}
 		kfree(ch_info);
 		break;
+	case RKMODULE_GET_RGB_PARAMS:
+		rgb_params = kzalloc(sizeof(*rgb_params), GFP_KERNEL);
+		if (!hdr) {
+			ret = -ENOMEM;
+			return ret;
+		}
+
+		ret = s5kjn1_ioctl(sd, cmd, rgb_params);
+		if (!ret) {
+			ret = copy_to_user(up, rgb_params, sizeof(*rgb_params));
+			if (ret)
+				ret = -EFAULT;
+		}
+		kfree(rgb_params);
+		break;
+
 	default:
 		ret = -ENOIOCTLCMD;
 		break;
@@ -2028,6 +2077,178 @@ static int s5kjn1_configure_regulators(struct s5kjn1 *s5kjn1)
 				       s5kjn1->supplies);
 }
 
+/* Read registers buffers at a time */
+static int read_reg_otp_buf(struct i2c_client *client, u16 reg,
+	unsigned int len, u8 *buf)
+{
+	struct i2c_msg msgs[2];
+	__be16 reg_addr_be = cpu_to_be16(reg);
+	int ret;
+
+	/* Write register address */
+	msgs[0].addr = client->addr;
+	msgs[0].flags = 0;
+	msgs[0].len = 2;
+	msgs[0].buf = (u8 *)&reg_addr_be;
+
+	/* Read data from register */
+	msgs[1].addr = client->addr;
+	msgs[1].flags = I2C_M_RD;
+	msgs[1].len = len;
+	msgs[1].buf = buf;
+
+	ret = i2c_transfer(client->adapter, msgs, ARRAY_SIZE(msgs));
+	if (ret != ARRAY_SIZE(msgs))
+		return -EIO;
+
+	return 0;
+}
+
+#define RGB_PARAMS_STAR_REG		0x3806
+
+static int s5kjn1_otp_read_rgb_params(struct s5kjn1 *s5kjn1)
+{
+	struct i2c_client *client = s5kjn1->client;
+	u8 client_addr = client->addr;
+	struct s5kjn1_rgb_params af_info;
+	int ret = 0;
+	int i = 0;
+
+	client->addr = s5kjn1->otp_i2c_addr;
+
+	dev_info(&client->dev, "@%s: client->addr(0x%x)!\n",
+		    __func__, client->addr);
+
+	memset(&s5kjn1->rgb_params, 0x00, sizeof(struct s5kjn1_rgb_params));
+	if (s5kjn1->otp_i2c_addr == 0x00) {
+		dev_info(&client->dev, "@%s no otp rgb params, skip!\n", __func__);
+		return 0;
+	}
+
+	ret |= read_reg_otp_buf(client, RGB_PARAMS_STAR_REG,
+			sizeof(struct s5kjn1_rgb_params), (char *)&af_info);
+
+	memcpy(&s5kjn1->rgb_params, &af_info, sizeof(struct s5kjn1_rgb_params));
+
+	for (i = 0; i < PARAM_SIZE; i++)
+		dev_info(&client->dev, "fx[%d] = 0x%x", i, s5kjn1->rgb_params.fx[i]);
+
+	/* restore to origin i2c addr */
+	client->addr = client_addr;
+
+	return ret;
+}
+
+#ifdef CONFIG_PROC_FS
+static int s5kjn1_show(struct seq_file *p, void *v)
+{
+	struct s5kjn1 *s5kjn1 = p->private;
+	struct device *dev = &s5kjn1->client->dev;
+	int i = 0;
+	struct file *filep = NULL;
+	loff_t pos = 0;
+
+	if (s5kjn1 && s5kjn1->otp) {
+		seq_puts(p, "fx=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.fx[i]);
+		seq_puts(p, "\n");
+		seq_puts(p, "fy=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.fy[i]);
+		seq_puts(p, "\n");
+		seq_puts(p, "cx=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.cx[i]);
+		seq_puts(p, "\n");
+		seq_puts(p, "cy=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.cy[i]);
+		seq_puts(p, "\n");
+		seq_puts(p, "k1=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.k1[i]);
+		seq_puts(p, "\n");
+		seq_puts(p, "k2=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.k2[i]);
+		seq_puts(p, "\n");
+		seq_puts(p, "p1=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.p1[i]);
+		seq_puts(p, "\n");
+		seq_puts(p, "p2=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.p2[i]);
+		seq_puts(p, "\n");
+		seq_puts(p, "k3=\n");
+		for (i = 0; i < PARAM_SIZE; i++)
+			seq_printf(p, "%d", s5kjn1->rgb_params.k3[i]);
+		seq_puts(p, "\n");
+
+		/* save rgb params to file */
+		dev_info(dev, "start save rgb params to file!\n");
+		if (!s5kjn1->file_ready) {
+			int file_len = sizeof(struct s5kjn1_rgb_params);
+			int ret;
+			char path[128] = {0};
+			mm_segment_t fs;
+
+			sprintf(path, "/data/rgbdata.bin");
+			filep = filp_open(path, O_CREAT | O_RDWR, 0777);
+			if (IS_ERR(filep)) {
+				dev_err(dev, "%s filp_open failed!\n", path);
+				s5kjn1->file_ready = false;
+			} else {
+				fs = get_fs();
+				set_fs(KERNEL_DS);
+				ret = vfs_write(filep, (unsigned char __user *)(&s5kjn1->rgb_params), file_len, &pos);
+				filp_close(filep, NULL);
+				set_fs(fs);
+				dev_info(dev, " %s file saved ok!\n", path);
+				s5kjn1->file_ready = true;
+			}
+		} else {
+			dev_info(dev, "@%s file has saved, just read!\n", __func__);
+		}
+	} else {
+		seq_puts(p, "otp is null!\n");
+	}
+
+	return 0;
+}
+
+static int s5kjn1_proc_open(struct inode *inode, struct file *file)
+{
+	struct s5kjn1 *data = PDE_DATA(inode);
+
+	return single_open(file, s5kjn1_show, data);
+}
+
+static const struct proc_ops ops = {
+	.proc_open	= s5kjn1_proc_open,
+	.proc_read	= seq_read,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
+};
+
+static int s5kjn1_proc_init(struct s5kjn1 *dev)
+{
+	dev->procfs = proc_create_data(dev->name, 0, NULL, &ops, dev);
+	if (!dev->procfs)
+		return -EINVAL;
+	return 0;
+}
+
+static void s5kjn1_proc_cleanup(struct s5kjn1 *dev)
+{
+	if (dev->procfs)
+		remove_proc_entry(dev->name, NULL);
+	dev->procfs = NULL;
+}
+
+#endif
+
 static int s5kjn1_probe(struct i2c_client *client,
 			const struct i2c_device_id *id)
 {
@@ -2038,9 +2259,9 @@ static int s5kjn1_probe(struct i2c_client *client,
 	char facing[2];
 	int ret;
 	struct device_node *endpoint;
-	struct device_node *eeprom_ctrl_node;
-	struct i2c_client *eeprom_ctrl_client;
-	struct v4l2_subdev *eeprom_ctrl;
+	struct device_node *s5kjn1_ctrl_node;
+	struct i2c_client *s5kjn1_ctrl_client;
+	struct v4l2_subdev *s5kjn1_ctrl;
 	struct otp_info *otp_ptr;
 
 	dev_info(dev, "driver version: %02x.%02x.%02x",
@@ -2148,23 +2369,23 @@ static int s5kjn1_probe(struct i2c_client *client,
 	ret = s5kjn1_check_sensor_id(s5kjn1, client);
 	if (ret)
 		goto err_power_off;
-	eeprom_ctrl_node = of_parse_phandle(node, "eeprom-ctrl", 0);
-	if (eeprom_ctrl_node) {
-		eeprom_ctrl_client =
-			of_find_i2c_device_by_node(eeprom_ctrl_node);
-		of_node_put(eeprom_ctrl_node);
-		if (IS_ERR_OR_NULL(eeprom_ctrl_client)) {
+	s5kjn1_ctrl_node = of_parse_phandle(node, "eeprom-ctrl", 0);
+	if (s5kjn1_ctrl_node) {
+		s5kjn1_ctrl_client =
+			of_find_i2c_device_by_node(s5kjn1_ctrl_node);
+		of_node_put(s5kjn1_ctrl_node);
+		if (IS_ERR_OR_NULL(s5kjn1_ctrl_client)) {
 			dev_err(dev, "can not get node\n");
 			goto continue_probe;
 		}
-		eeprom_ctrl = i2c_get_clientdata(eeprom_ctrl_client);
-		if (IS_ERR_OR_NULL(eeprom_ctrl)) {
+		s5kjn1_ctrl = i2c_get_clientdata(s5kjn1_ctrl_client);
+		if (IS_ERR_OR_NULL(s5kjn1_ctrl)) {
 			dev_err(dev, "can not get eeprom i2c client\n");
 		} else {
 			otp_ptr = devm_kzalloc(dev, sizeof(*otp_ptr), GFP_KERNEL);
 			if (!otp_ptr)
 				return -ENOMEM;
-			ret = v4l2_subdev_call(eeprom_ctrl,
+			ret = v4l2_subdev_call(s5kjn1_ctrl,
 				core, ioctl, 0, otp_ptr);
 			if (!ret) {
 				s5kjn1->otp = otp_ptr;
@@ -2173,9 +2394,11 @@ static int s5kjn1_probe(struct i2c_client *client,
 				devm_kfree(dev, otp_ptr);
 			}
 		}
+		s5kjn1->otp_i2c_addr = s5kjn1_ctrl_client->addr;
 	}
 continue_probe:
-
+	s5kjn1_otp_read_rgb_params(s5kjn1);
+	s5kjn1->file_ready = false;
 #ifdef CONFIG_VIDEO_V4L2_SUBDEV_API
 	sd->internal_ops = &s5kjn1_internal_ops;
 	sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
@@ -2202,6 +2425,11 @@ continue_probe:
 		dev_err(dev, "v4l2 async register subdev failed\n");
 		goto err_clean_entity;
 	}
+	snprintf(s5kjn1->name, sizeof(s5kjn1->name), "%s", S5KJN1_NAME);
+
+#ifdef CONFIG_PROC_FS
+	s5kjn1_proc_init(s5kjn1);
+#endif
 
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);
@@ -2238,7 +2466,9 @@ static int s5kjn1_remove(struct i2c_client *client)
 	if (!pm_runtime_status_suspended(&client->dev))
 		__s5kjn1_power_off(s5kjn1);
 	pm_runtime_set_suspended(&client->dev);
-
+#ifdef CONFIG_PROC_FS
+	s5kjn1_proc_cleanup(s5kjn1);
+#endif
 	return 0;
 }
 
