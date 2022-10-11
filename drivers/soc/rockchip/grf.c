@@ -13,6 +13,9 @@
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 
+#define FORCE_JTAG_ENABLE		0x1
+#define FORCE_JTAG_DISABLE		0x0
+
 struct rockchip_grf;
 
 struct rockchip_grf_funcs {
@@ -227,10 +230,16 @@ static const struct rockchip_grf_info rk3399_grf __initconst = {
 	.num_values = ARRAY_SIZE(rk3399_defaults),
 };
 
-#define RK3588_SYS_GRF_SOC_CON7		0x031c
+#define RK3588_SYS_GRF_SOC_CON6		0xc318
+#define RK3588_SYS_GRF_SOC_CON7		0xc31c
+#define PMU1GRF_SOC_CON0		0xa000
+#define PMU1GRF_SOC_CON11		0xa02c
 
 static const struct rockchip_grf_value rk3588_sys_grf_defaults[] __initconst = {
 	{ "Connect EDP hpd to IO", RK3588_SYS_GRF_SOC_CON7, HIWORD_UPDATE(0x3, 0x3, 14) },
+	{ "jtag group0 force sdmmc", RK3588_SYS_GRF_SOC_CON6, HIWORD_UPDATE(FORCE_JTAG_DISABLE, 1, 14) },
+	{ "jtag group1 force uart2", PMU1GRF_SOC_CON0, HIWORD_UPDATE(FORCE_JTAG_ENABLE, 1, 11) },
+	{ "jtag group1 uart2_rx low count", PMU1GRF_SOC_CON11, 0x80000},
 };
 
 static const struct rockchip_grf_info rk3588_sys_grf __initconst = {
@@ -246,8 +255,6 @@ static const struct rockchip_grf_info rk3588_sys_grf __initconst = {
 #define RV1126_GRF1_IOFUNC_CON3		0x1026C
 #define RV1126_JTAG_GROUP0		0x0      /* mux to sdmmc*/
 #define RV1126_JTAG_GROUP1		0x1      /* mux to uart2 */
-#define FORCE_JTAG_ENABLE		0x1
-#define FORCE_JTAG_DISABLE		0x0
 
 static const struct rockchip_grf_value rv1126_defaults[] __initconst = {
 	{ "jtag group0 force", RV1126_GRF1_IOFUNC_CON3,
@@ -293,7 +300,7 @@ static const struct of_device_id rockchip_grf_dt_match[] __initconst = {
 		.compatible = "rockchip,rk3399-grf",
 		.data = (void *)&rk3399_grf,
 	}, {
-		.compatible = "rockchip,rk3588-sys-grf",
+		.compatible = "rockchip,rk3588-grf",
 		.data = (void *)&rk3588_sys_grf,
 	}, {
 		.compatible = "rockchip,rv1126-grf",
@@ -334,7 +341,7 @@ static int __init rockchip_grf_init(void)
 	for (i = 0; i < grf_info->num_values; i++) {
 		const struct rockchip_grf_value *val = &grf_info->values[i];
 
-		pr_debug("%s: adjusting %s in %#6x to %#10x\n", __func__,
+		printk("%s: adjusting %s in %#6x to %#10x\n", __func__,
 			val->desc, val->reg, val->val);
 		ret = regmap_write(grf, val->reg, val->val);
 		if (ret < 0)
