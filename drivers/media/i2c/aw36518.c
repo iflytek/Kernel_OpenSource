@@ -32,6 +32,8 @@
 #define AW36518_REG_LED0_TORCH_CUR	0x05
 #define AW36518_REG_LED1_FLASH_CUR	0x03
 #define AW36518_REG_LED1_TORCH_CUR	0x05
+#define AW36518_HW_TORCH		BIT(4)
+#define AW36518_HW_STROBE		BIT(5)
 
 #define AW36518_REG_FAULT		0x0A
 #define AW36518_REG_FL_SC		0x70
@@ -294,11 +296,25 @@ static int aw36518_set_mode(struct aw36518_flash *flash,
 		ret = aw36518_i2c_write(flash, 0x01, 0x0C);
 		ret |= aw36518_flash_brt(flash, LED0);
 	} else if (mode == V4L2_FLASH_LED_MODE_TORCH) {
-		ret = aw36518_i2c_write(flash, 0x01, 0x08);
+		//ret = aw36518_i2c_write(flash, 0x01, 0x08);
+		/* hw torch/strobe io trigger torch */
+		ret = aw36518_i2c_write(flash, 0x01, AW36518_HW_TORCH);
 		ret |= aw36518_torch_brt(flash, LED0);
 		ret |= aw36518_led_on(flash, true);
+		if (!IS_ERR(flash->torch_gpio)) {
+			v4l2_dbg(1, debug, &flash->leds[id].sd,
+				 "%s:set torch gpio high.\n", __func__);
+			gpiod_set_value_cansleep(flash->torch_gpio, 1);
+		}
+
 	} else {
 		ret = aw36518_i2c_write(flash, 0x01, 0x00);
+		if (!IS_ERR(flash->torch_gpio)) {
+			v4l2_dbg(1, debug, &flash->leds[id].sd,
+				 "%s:set torch gpio low.\n", __func__);
+			gpiod_set_value_cansleep(flash->torch_gpio, 0);
+		}
+
 	}
 
 	return ret;
@@ -645,7 +661,8 @@ static const struct v4l2_subdev_internal_ops aw36518_internal_ops = {
 
 static int __aw36518_set_power(struct aw36518_flash *flash, bool on)
 {
-	gpiod_direction_output(flash->en_gpio, on);
+	if (!IS_ERR(flash->en_gpio))
+		gpiod_direction_output(flash->en_gpio, on);
 
 	return 0;
 }
@@ -697,7 +714,6 @@ static int aw36518_of_init(struct i2c_client *client,
 					"enable", GPIOD_OUT_LOW);
 	if (IS_ERR(flash->en_gpio)) {
 		dev_err(&client->dev, "get enable-gpio failed\n");
-		goto err;
 	}
 
 	flash->torch_gpio = devm_gpiod_get(&client->dev,
@@ -718,7 +734,7 @@ static int aw36518_of_init(struct i2c_client *client,
 	}
 	flash->tx_gpio = devm_gpiod_get(&client->dev,
 					    "tx", GPIOD_OUT_LOW);
-	if (IS_ERR(flash->strobe_gpio)) {
+	if (IS_ERR(flash->tx_gpio)) {
 		flash->tx_gpio = NULL;
 		dev_warn(&client->dev,
 			 "get tx-gpio failed, using assist light mode\n");
@@ -790,6 +806,10 @@ static int aw36518_init_device(struct aw36518_flash *flash)
 	/* tx input default low */
 	if (flash->tx_gpio)
 		gpiod_direction_output(flash->tx_gpio, 0);
+	/* STROBE/Torch input default low */
+	if (!IS_ERR(flash->torch_gpio))
+		gpiod_set_value_cansleep(flash->torch_gpio, 0);
+
 	return ret;
 }
 
