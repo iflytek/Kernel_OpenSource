@@ -28,6 +28,7 @@
 #define PDM_START_DELAY_MS_MAX		(1000)
 #define PDM_FILTER_DELAY_MS_MIN		(20)
 #define PDM_FILTER_DELAY_MS_MAX		(1000)
+#define PDM_CLK_SHIFT_HZ		(100)
 
 enum rk_pdm_version {
 	RK_PDM_RK3229,
@@ -103,7 +104,8 @@ static unsigned int get_pdm_clk(struct rk_pdm_dev *pdm, unsigned int sr,
 		if ((div & (div - 1)) == 0) {
 			*clk_out = clkref[i].clk_out;
 			rate = clk_round_rate(pdm->clk, clkref[i].clk);
-			if (rate != clkref[i].clk)
+			if (rate < clkref[i].clk - PDM_CLK_SHIFT_HZ ||
+			    rate > clkref[i].clk + PDM_CLK_SHIFT_HZ)
 				continue;
 			clk = clkref[i].clk;
 			*clk_src = clkref[i].clk;
