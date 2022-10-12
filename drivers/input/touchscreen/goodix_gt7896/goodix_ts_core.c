@@ -1266,9 +1266,9 @@ static void goodix_ts_report_finger(struct input_dev *dev,
 			input_mt_slot(dev, i);
 			input_mt_report_slot_state(dev, MT_TOOL_FINGER, true);
 			input_report_abs(dev, ABS_MT_POSITION_X,
-					 touch_data->coords[i].x);
+					 1600 - touch_data->coords[i].y);
 			input_report_abs(dev, ABS_MT_POSITION_Y,
-					 touch_data->coords[i].y);
+					 touch_data->coords[i].x);
 			input_report_abs(dev, ABS_MT_TOUCH_MAJOR,
 					 touch_data->coords[i].w);
 		} else {
