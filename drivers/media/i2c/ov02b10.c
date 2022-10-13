@@ -261,6 +261,10 @@ static const struct regval ov02b10_linear10bit_1600x1200_regs[] = {
 	{0xfd, 0x03},
 	{0xc2, 0x01},
 	{0xfb, 0x01},
+	/* vflip*/
+	{0xfd, 0x01},
+	{0x12, 0x03},
+
 	{REG_NULL, 0x00},
 };
 
@@ -278,7 +282,7 @@ static const struct regval ov02b10_linear10bit_1600x1200_regs[] = {
  */
 static const struct ov02b10_mode supported_modes[] = {
 	{
-		.bus_fmt = MEDIA_BUS_FMT_SBGGR10_1X10,
+		.bus_fmt = MEDIA_BUS_FMT_SRGGB10_1X10,
 		.width = 1600,
 		.height = 1200,
 		.max_fps = {
@@ -1093,6 +1097,7 @@ static int ov02b10_set_ctrl(struct v4l2_ctrl *ctrl)
 	case V4L2_CID_TEST_PATTERN:
 		break;
 	case V4L2_CID_HFLIP:
+		break;
 		if (ctrl->val)
 			ov02b10->flip |= MIRROR_BIT_MASK;
 		else
@@ -1107,6 +1112,7 @@ static int ov02b10_set_ctrl(struct v4l2_ctrl *ctrl)
 		dev_dbg(&client->dev, "set hflip 0x%x\n", ov02b10->flip);
 		break;
 	case V4L2_CID_VFLIP:
+		break;
 		if (ctrl->val)
 			ov02b10->flip |= FLIP_BIT_MASK;
 		else
