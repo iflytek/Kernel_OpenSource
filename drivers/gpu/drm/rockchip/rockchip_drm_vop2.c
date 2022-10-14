@@ -3751,9 +3751,18 @@ static void vop2_crtc_atomic_disable_for_psr(struct drm_crtc *crtc,
 {
 	struct vop2_video_port *vp = to_vop2_video_port(crtc);
 	struct vop2 *vop2 = vp->vop2;
+	int ret;
 
-	vop2_disable_all_planes_for_crtc(crtc);
 	drm_crtc_vblank_off(crtc);
+
+	reinit_completion(&vp->dsp_hold_completion);
+	vop2_dsp_hold_valid_irq_enable(crtc);
+	VOP_MODULE_SET(vop2, vp, standby, 1);
+	ret = wait_for_completion_timeout(&vp->dsp_hold_completion, msecs_to_jiffies(50));
+	if (!ret)
+		DRM_DEV_INFO(vop2->dev, "wait for vp%d dsp_hold timeout\n", vp->id);
+	vop2_dsp_hold_valid_irq_disable(crtc);
+
 	if (hweight8(vop2->active_vp_mask) == 1) {
 		u32 adjust_aclk_rate = 0;
 		u32 htotal = (VOP_MODULE_GET(vop2, vp, htotal_pw) >> 16) & 0xffff;
@@ -6474,6 +6483,7 @@ static void vop2_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_crtc_state
 	int ret;
 
 	if (old_state && old_state->self_refresh_active) {
+		VOP_MODULE_SET(vop2, vp, standby, 0);
 		drm_crtc_vblank_on(crtc);
 		if (vop2->aclk_rate_reset)
 			clk_set_rate(vop2->aclk, vop2->aclk_rate);
