@@ -75,16 +75,15 @@
 		interrupts = <RK_PA3 IRQ_TYPE_LEVEL_HIGH>;
 	};
 
-	vl6180: vl6180@29 {
-		compatible = "st,vl6180";
-		status = "disabled";
+	vl53l0x: vl53l0x@29 {
+		compatible = "st,stmvl53l0";
 		reg = <0x29>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&vl6180_irq>;
+		pinctrl-0 = <&vl53l0x_irq>;
 		interrupt-parent = <&gpio3>;
-		interrupts = <RK_PA4 IRQ_TYPE_EDGE_RISING>;
-		chip-enable-gpios = <&gpio3 RK_PA5 GPIO_ACTIVE_HIGH>;
-		op-mode = <2>;
+		interrupts = <RK_PA4 IRQ_TYPE_LEVEL_HIGH>;
+		xshut-gpios = <&gpio3 RK_PA5 GPIO_ACTIVE_HIGH>;
+		status = "okay";
 	};
 
 	ucs12cm0: ucs12cm0@38 {
