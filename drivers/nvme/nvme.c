@@ -196,8 +196,10 @@ static int nvme_submit_sync_cmd(struct nvme_queue *nvmeq,
 		if ((status & 0x01) == phase)
 			break;
 		if (timeout_us > 0 && (timer_get_us() - start_time)
-		    >= timeout_us)
+		    >= timeout_us) {
+			printf("%s ERROR: nvme read timeout\n", __func__);
 			return -ETIMEDOUT;
+		}
 	}
 
 	status >>= 1;
@@ -681,8 +683,10 @@ int nvme_scan_namespace(void)
 
 	uclass_foreach_dev(dev, uc) {
 		ret = device_probe(dev);
-		if (ret)
+		if (ret) {
+			printf("%s Probe fail %d\n", __func__, ret);
 			return ret;
+		}
 	}
 
 	return 0;
