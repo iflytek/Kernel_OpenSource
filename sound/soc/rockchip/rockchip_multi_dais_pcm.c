@@ -81,6 +81,7 @@ struct dmaengine_mpcm {
 	enum dlp_mode mode;
 	struct dmaengine_mpcm_runtime_data *pref;
 	spinlock_t lock;
+	spinlock_t pref_lock;
 };
 
 struct dmaengine_mpcm_runtime_data {
@@ -767,8 +768,10 @@ static void dmaengine_pcm_lp_release(struct snd_soc_component *component,
 	 * anyway, we should use the smaller one, obviously, it's hw_ptr.
 	 */
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		spin_lock(&pcm->pref_lock);
 		kref_put(&pref->refcount, dmaengine_free_prtd);
 		pcm->pref = NULL;
+		spin_unlock(&pcm->pref_lock);
 		dlp_info("STOP-P: applptr: %lu, hwptr: %lu\n", appl_ptr, hw_ptr);
 	} else {
 		/* free residue playback ref list for capture when stop */
@@ -1283,16 +1286,31 @@ static int process_playback(struct snd_soc_component *component,
 			    void __user *buf, unsigned long bytes)
 {
 	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
-	struct dmaengine_mpcm_runtime_data *pref = pcm->pref;
-	char *pbuf = pref->buf + pref->buf_ofs;
+	struct dmaengine_mpcm_runtime_data *pref;
+	char *pbuf;
+	int ret = 0;
 
-	if (copy_from_user(pbuf, buf, bytes))
-		return -EFAULT;
+	spin_lock(&pcm->pref_lock);
+	pref = pcm->pref;
+	if (!pref) {
+		ret = -EFAULT;
+		goto err_unlock;
+	}
+
+	pbuf = pref->buf + pref->buf_ofs;
+
+	if (copy_from_user(pbuf, buf, bytes)) {
+		ret = -EFAULT;
+		goto err_unlock;
+	}
 
 	pref->buf_ofs += bytes;
 	pref->buf_ofs %= dlp_frames_to_bytes(pref, pref->buf_sz);
 
-	return 0;
+err_unlock:
+	spin_unlock(&pcm->pref_lock);
+
+	return ret;
 }
 
 static int dmaengine_process(struct snd_soc_component *component,
@@ -1400,9 +1418,9 @@ static int dmaengine_mpcm_prepare(struct snd_soc_component *component,
 			return -ENOMEM;
 		}
 
-		spin_lock(&pcm->lock);
+		spin_lock(&pcm->pref_lock);
 		pcm->pref = pref;
-		spin_unlock(&pcm->lock);
+		spin_unlock(&pcm->pref_lock);
 		dlp_info("PREF-CREATE: 0x%px\n",pref);
 	} else {
 		prtd->buf = kzalloc(buf_bytes, GFP_KERNEL);
@@ -1487,6 +1505,7 @@ int snd_dmaengine_mpcm_register(struct rk_mdais_dev *mdais)
 
 	INIT_LIST_HEAD(&pcm->ref_list);
 	spin_lock_init(&pcm->lock);
+	spin_lock_init(&pcm->pref_lock);
 
 	ret = snd_soc_component_initialize(&pcm->component, &dmaengine_mpcm_platform,
 					   dev);
