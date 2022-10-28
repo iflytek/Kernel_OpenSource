@@ -410,8 +410,6 @@ static long stmvl53l0x_ioctl(struct file *file,
 /*static int stmvl53l0x_flush(struct file *file, fl_owner_t id);*/
 static int stmvl53l0x_open(struct inode *inode, struct file *file);
 static int stmvl53l0x_init_client(struct stmvl53l0x_data *data);
-static int stmvl53l0x_start(struct stmvl53l0x_data *data, uint8_t scaling,
-			init_mode_e mode);
 static int stmvl53l0x_stop(struct stmvl53l0x_data *data);
 
 #ifdef CALIBRATION_FILE
@@ -713,7 +711,7 @@ static void stmvl53l0x_ps_read_measurement(struct stmvl53l0x_data *data)
 #endif
 #ifdef USE_IIO
 	if (iio_buffer_enabled(data->indio_dev)) {
-		scan.channel = data->ps_data + 5;
+		scan.channel = data->ps_data;
 		iio_push_to_buffers_with_timestamp(data->indio_dev, &scan,
 						   ktime_get_boottime_ns());
 	}
@@ -1724,7 +1722,7 @@ static int stmvl53l0x_init_client(struct stmvl53l0x_data *data)
 	 */
 	if (vl53l0x_dev->mode == NORMAL_MODE) {
 		if (Status == VL53L0X_ERROR_NONE && data->reset &&
-		    cdata.is_distance_calibrated) {
+		    cdata.is_distance_calibrated == 1) {
 			Status = papi_func_tbl->SetOffsetCalibrationDataMicroMeter(
 					vl53l0x_dev,
 					cdata.part_to_part_offset);
@@ -1732,7 +1730,7 @@ static int stmvl53l0x_init_client(struct stmvl53l0x_data *data)
 		}
 
 		if (Status == VL53L0X_ERROR_NONE && data->reset &&
-		    cdata.is_distance_calibrated) {
+		    cdata.is_distance_calibrated == 1) {
 			Status = papi_func_tbl->SetXTalkCompensationRateMegaCps(
 					vl53l0x_dev,
 					cdata.xtalk_rate);
@@ -1740,7 +1738,7 @@ static int stmvl53l0x_init_client(struct stmvl53l0x_data *data)
 		}
 
 		if (Status == VL53L0X_ERROR_NONE && data->reset &&
-		    cdata.is_distance_calibrated) {
+		    cdata.is_distance_calibrated == 1) {
 			Status = papi_func_tbl->SetXTalkCompensationEnable(
 					vl53l0x_dev,
 					cdata.xtalk_enable);
@@ -1804,8 +1802,8 @@ static int stmvl53l0x_init_client(struct stmvl53l0x_data *data)
 	return 0;
 }
 
-static int stmvl53l0x_start(struct stmvl53l0x_data *data, uint8_t scaling,
-	init_mode_e mode)
+int stmvl53l0x_start(struct stmvl53l0x_data *data, uint8_t scaling,
+		     init_mode_e mode)
 {
 	int rc = 0;
 	VL53L0X_DEV vl53l0x_dev = data;
@@ -2219,10 +2217,14 @@ static ssize_t in_distance_caliboffset_store(struct device *dev,
 			goto out;
 	}
 
+out:
+	if (data->enable_ps_sensor == 1) {
+		data->enable_ps_sensor = 0;
+		stmvl53l0x_stop(data);
+	}
+
 	/* NOTE: If the iio is enabled, start the device in normal mode */
 	if (iio_buffer_enabled(indio_dev)) {
-		stmvl53l0x_stop(data);
-
 		data->deviceMode = VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING;
 		data->gpio_function =
 				VL53L0X_GPIOFUNCTIONALITY_NEW_MEASURE_READY;
@@ -2230,7 +2232,6 @@ static ssize_t in_distance_caliboffset_store(struct device *dev,
 		stmvl53l0x_start(data, 3, NORMAL_MODE);
 	}
 
-out:
 	if (data->irq > 0)
 		enable_irq(data->irq);
 	mutex_unlock(&data->work_mutex);
@@ -2274,29 +2275,53 @@ static ssize_t in_distance_calibxtalk_store(struct device *dev,
 			goto out;
 	}
 
+out:
+	if (data->enable_ps_sensor == 1) {
+		data->enable_ps_sensor = 0;
+		stmvl53l0x_stop(data);
+	}
+
 	/* NOTE: If the iio is enabled, start the device in normal mode */
 	if (iio_buffer_enabled(indio_dev)) {
-		stmvl53l0x_stop(data);
-
 		data->deviceMode = VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING;
 		data->gpio_function =
 				VL53L0X_GPIOFUNCTIONALITY_NEW_MEASURE_READY;
+		/* to start */
 		stmvl53l0x_start(data, 3, NORMAL_MODE);
 	}
 
-out:
 	if (data->irq > 0)
 		enable_irq(data->irq);
 	mutex_unlock(&data->work_mutex);
 	return ret < 0 ? -EAGAIN : len;
 }
 
+static ssize_t in_distance_xtalk_show(struct device *dev,
+				      struct device_attribute *attr,
+				      char *buf)
+{
+	struct sensor_calibration_data cdata;
+	unsigned long long tmp;
+        int tmp0, tmp1;
+
+	memset(&cdata, 0, sizeof(cdata));
+	sensor_calibration_data_read(&cdata);
+
+	tmp = div_s64((s64)cdata.xtalk_rate * 1000000000LL * 1000, 65536);
+	tmp1 = 65536;
+	tmp0 = (int)div_s64_rem(tmp, 1000000000, &tmp1);
+
+	return sprintf(buf, "%d.%09u", tmp0, abs(tmp1));
+}
+
 static IIO_DEVICE_ATTR_WO(in_distance_caliboffset, 0);
 static IIO_DEVICE_ATTR_WO(in_distance_calibxtalk, 0);
+static IIO_DEVICE_ATTR_RO(in_distance_xtalk, 0);
 
 static struct attribute *stmvl53l0x_iio_attributes[] = {
 	&iio_dev_attr_in_distance_caliboffset.dev_attr.attr,
 	&iio_dev_attr_in_distance_calibxtalk.dev_attr.attr,
+	&iio_dev_attr_in_distance_xtalk.dev_attr.attr,
 	NULL
 };
 
@@ -2315,19 +2340,27 @@ static int stmvl53l0x_buffer_preenable(struct iio_dev *indio_dev)
 	struct stmvl53l0x_data *data = i2c_get_clientdata(client);
 	int ret = 0;
 
-	mutex_lock(&data->work_mutex);
-
-	if (data->enable_ps_sensor == 1)
+	if (atomic_read(&data->resuming))
 		goto out;
 
-	data->deviceMode = VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING;
-	data->gpio_function =
-			VL53L0X_GPIOFUNCTIONALITY_NEW_MEASURE_READY;
-	/* to start */
-	stmvl53l0x_start(data, 3, NORMAL_MODE);
+	mutex_lock(&data->work_mutex);
+
+	if (data->mode != NORMAL_MODE) {
+		data->deviceMode = VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING;
+		data->gpio_function =
+				VL53L0X_GPIOFUNCTIONALITY_NEW_MEASURE_READY;
+		/* to start */
+		stmvl53l0x_start(data, 3, NORMAL_MODE);
+	} else if (data->enable_ps_sensor == 0) {
+		/* start the ranging */
+		data->enable_ps_sensor = 1;
+		papi_func_tbl->ClearInterruptMask(data, 0);
+		papi_func_tbl->StartMeasurement(data);
+	}
+
+	mutex_unlock(&data->work_mutex);
 
 out:
-	mutex_unlock(&data->work_mutex);
 	return ret < 0 ? -EAGAIN : 0;
 }
 

@@ -82,6 +82,32 @@ static int stmvl53l0x_parse_vdd(struct device *dev, struct i2c_data *data)
 	return ret;
 }
 
+static void stmvl53l0x_resume_work(struct work_struct *work)
+{
+	struct stmvl53l0x_data *data = container_of(work,
+						    struct stmvl53l0x_data,
+						    wakeup_work);
+	struct i2c_data *idata = data->client_object;
+
+	atomic_set(&data->resuming, 1);
+
+	mutex_lock(&data->work_mutex);
+
+        if (!IS_ERR_OR_NULL(idata->xshut)) {
+		gpiod_set_value_cansleep(idata->xshut, 1);
+		usleep_range(1000, 1200);
+	}
+
+	data->deviceMode = VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING;
+	data->gpio_function = VL53L0X_GPIOFUNCTIONALITY_NEW_MEASURE_READY;
+	/* to start */
+	stmvl53l0x_start(data, 3, NORMAL_MODE);
+
+	mutex_unlock(&data->work_mutex);
+
+	atomic_set(&data->resuming, 0);
+}
+
 static int stmvl53l0x_probe(struct i2c_client *client,
 				   const struct i2c_device_id *id)
 {
@@ -129,6 +155,12 @@ static int stmvl53l0x_probe(struct i2c_client *client,
 	/* init default value */
 	i2c_object->power_up = 0;
 
+	INIT_WORK(&vl53l0x_data->wakeup_work, stmvl53l0x_resume_work);
+
+	atomic_set(&vl53l0x_data->resuming, 0);
+
+	vl53l0x_data->mode = INVALID_MODE;
+
 	vl53l0x_dbgmsg("End\n");
 	return rc;
 }
@@ -150,6 +182,11 @@ static int stmvl53l0x_remove(struct i2c_client *client)
 
 static int stmvl53l0x_suspend(struct device *dev)
 {
+	struct i2c_client *client = to_i2c_client(dev);
+	struct stmvl53l0x_data *data = i2c_get_clientdata(client);
+
+	flush_work(&data->wakeup_work);
+
 	return 0;
 }
 
@@ -157,12 +194,9 @@ static int stmvl53l0x_resume(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
 	struct stmvl53l0x_data *data = i2c_get_clientdata(client);
-	struct i2c_data *idata = data->client_object;
 
 	data->reset = 1;
-
-	if (!IS_ERR_OR_NULL(idata->xshut))
-		gpiod_set_value_cansleep(idata->xshut, 1);
+	schedule_work(&data->wakeup_work);
 
 	return 0;
 }
@@ -243,8 +277,8 @@ int stmvl53l0x_power_down_i2c(void *i2c_object)
 
 	vl53l0x_dbgmsg("Enter\n");
 #ifndef STM_TEST
-	usleep_range(2950, 3000);
 	if (!IS_ERR_OR_NULL(data->vana)) {
+		usleep_range(2950, 3000);
 		ret = regulator_disable(data->vana);
 		if (ret < 0)
 			vl53l0x_errmsg("reg disable(%p) failed.rc=%d\n",

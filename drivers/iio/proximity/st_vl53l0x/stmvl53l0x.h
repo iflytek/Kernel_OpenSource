@@ -47,6 +47,7 @@ typedef enum {
 	NORMAL_MODE = 0,
 	OFFSETCALIB_MODE = 1,
 	XTALKCALIB_MODE = 2,
+	INVALID_MODE = 3,
 } init_mode_e;
 
 typedef enum {
@@ -170,6 +171,12 @@ struct stmvl53l0x_data {
 
 	/* Start mode */
 	int mode;
+
+	/* Wake up work */
+	struct work_struct wakeup_work;
+
+	/* Indicates that the device is resuming */
+	atomic_t resuming;
 };
 
 /*
@@ -186,5 +193,7 @@ struct stmvl53l0x_module_fn_t {
 
 int stmvl53l0x_setup(struct stmvl53l0x_data *data);
 void stmvl53l0x_cleanup(struct stmvl53l0x_data *data);
+int stmvl53l0x_start(struct stmvl53l0x_data *data, uint8_t scaling,
+		     init_mode_e mode);
 
 #endif /* STMVL53L0X_H */
