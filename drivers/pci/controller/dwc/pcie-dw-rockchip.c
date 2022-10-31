@@ -183,6 +183,7 @@ struct rk_pcie {
 	u16				aspm;
 	u32				l1ss_ctl1;
 	struct dentry			*debugfs;
+	u32				suspend_add_ms;
 };
 
 struct rk_pcie_of_data {
@@ -2091,6 +2092,9 @@ retry_regulator:
 	if (device_property_read_bool(dev, "rockchip,skip-scan-in-resume"))
 		rk_pcie->skip_scan_in_resume = true;
 
+	if (device_property_read_u32(dev, "rockchip,suspend-add-ms", &rk_pcie->suspend_add_ms))
+		rk_pcie->suspend_add_ms = 0;
+
 	switch (rk_pcie->mode) {
 	case RK_PCIE_RC_TYPE:
 		ret = rk_add_pcie_port(rk_pcie, pdev);
@@ -2330,6 +2334,11 @@ no_l2:
 
 	gpiod_set_value_cansleep(rk_pcie->rst_gpio, 0);
 	ret = rk_pcie_disable_power(rk_pcie);
+
+	if (rk_pcie->suspend_add_ms) {
+		dev_info(dev, "suspend time is not enough, add msleep %xms\n", rk_pcie->suspend_add_ms);
+		usleep_range(rk_pcie->suspend_add_ms * 1000, rk_pcie->suspend_add_ms * 1000 + 500);
+	}
 
 	return ret;
 }
