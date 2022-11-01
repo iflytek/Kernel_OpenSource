@@ -138,6 +138,7 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&pcie20x1_1_clkreqn_m1>;
 	supports-clkreq;
+	rockchip,suspend-add-ms = <100>;
 	status = "okay";
 };
 
