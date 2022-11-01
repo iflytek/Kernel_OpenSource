@@ -21,7 +21,6 @@
 #include <linux/sensor-dev.h>
 
 #include "st_lsm6dsr.h"
-#include "flat_roll_inward_x_y.h"
 
 #define ST_LSM6DSR_PM_IMPLEMENTED 1
 #define ST_LSM6DSR_PM_REGULATOR_CTL 1
@@ -32,269 +31,6 @@ struct input_dev *acc_input;
 struct input_dev *gyro_input;
 struct st_lsm6dsr_sensor *sensor[16];
 static int lsm6dsr_enable;
-
-/** Configuration array generated from Unico Tool **/
-const struct ucf_line_t flat_roll_inward_x_y[] = {
-	{.address = 0x10, .data = 0x00,},
-	{.address = 0x11, .data = 0x00,},
-	{.address = 0x01, .data = 0x80,},
-	{.address = 0x04, .data = 0x00,},
-	{.address = 0x05, .data = 0x00,},
-	{.address = 0x5F, .data = 0x4B,},
-	{.address = 0x46, .data = 0x07,},
-	{.address = 0x47, .data = 0x00,},
-	{.address = 0x0A, .data = 0x00,},
-	{.address = 0x0B, .data = 0x07,},
-	{.address = 0x0C, .data = 0x00,},
-	{.address = 0x0E, .data = 0x00,},
-	{.address = 0x0F, .data = 0x00,},
-	{.address = 0x10, .data = 0x00,},
-	{.address = 0x17, .data = 0x40,},
-	{.address = 0x02, .data = 0x11,},
-	{.address = 0x08, .data = 0x7A,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x03,},
-	{.address = 0x09, .data = 0x03,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x04,},
-	{.address = 0x02, .data = 0x41,},
-	{.address = 0x08, .data = 0x00,},
-	{.address = 0x09, .data = 0xFA,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x46,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0xCD,},
-	{.address = 0x09, .data = 0x38,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x3C,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x02,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0xA0,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x06,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x05,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x02,},
-	{.address = 0x09, .data = 0x10,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0xCC,},
-	{.address = 0x09, .data = 0x12,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x61,},
-	{.address = 0x09, .data = 0x77,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x37,},
-	{.address = 0x09, .data = 0x52,},
-	{.address = 0x09, .data = 0x88,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x13,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0xCD,},
-	{.address = 0x09, .data = 0x38,},
-	{.address = 0x09, .data = 0x72,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x06,},
-	{.address = 0x09, .data = 0x88,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x20,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x9A,},
-	{.address = 0x09, .data = 0x35,},
-	{.address = 0x09, .data = 0x45,},
-	{.address = 0x09, .data = 0x41,},
-	{.address = 0x09, .data = 0x73,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x3B,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x41,},
-	{.address = 0x09, .data = 0x75,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0x22,},
-	{.address = 0x09, .data = 0xFA,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x46,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0xCD,},
-	{.address = 0x09, .data = 0x38,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x3C,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x02,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0xA0,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x06,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x05,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x02,},
-	{.address = 0x09, .data = 0x10,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0xCC,},
-	{.address = 0x09, .data = 0x12,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x61,},
-	{.address = 0x09, .data = 0x77,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x37,},
-	{.address = 0x09, .data = 0x52,},
-	{.address = 0x09, .data = 0x88,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x13,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0xCD,},
-	{.address = 0x09, .data = 0x38,},
-	{.address = 0x09, .data = 0x72,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x06,},
-	{.address = 0x09, .data = 0x88,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x80,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x36,},
-	{.address = 0x09, .data = 0x45,},
-	{.address = 0x09, .data = 0x41,},
-	{.address = 0x09, .data = 0x73,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x3B,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x41,},
-	{.address = 0x09, .data = 0x75,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0x22,},
-	{.address = 0x09, .data = 0xFA,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x46,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x32,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x3C,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x02,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0xA0,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x06,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x05,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x02,},
-	{.address = 0x09, .data = 0x10,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0xCC,},
-	{.address = 0x09, .data = 0x12,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x61,},
-	{.address = 0x09, .data = 0x77,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x37,},
-	{.address = 0x09, .data = 0x52,},
-	{.address = 0x09, .data = 0x88,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0x13,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x32,},
-	{.address = 0x09, .data = 0x52,},
-	{.address = 0x09, .data = 0x33,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x06,},
-	{.address = 0x09, .data = 0x88,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x66,},
-	{.address = 0x09, .data = 0x36,},
-	{.address = 0x09, .data = 0x45,},
-	{.address = 0x09, .data = 0x41,},
-	{.address = 0x09, .data = 0x73,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x3B,},
-	{.address = 0x09, .data = 0xFE,},
-	{.address = 0x09, .data = 0x08,},
-	{.address = 0x09, .data = 0xAA,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x09, .data = 0x41,},
-	{.address = 0x09, .data = 0x75,},
-	{.address = 0x09, .data = 0x1A,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0x44,},
-	{.address = 0x09, .data = 0x22,},
-	{.address = 0x04, .data = 0x00,},
-	{.address = 0x05, .data = 0x01,},
-	{.address = 0x17, .data = 0x00,},
-	{.address = 0x01, .data = 0x00,},
-	{.address = 0x01, .data = 0x00,},
-	{.address = 0x02, .data = 0x3F,},
-	{.address = 0x04, .data = 0x00,},
-	{.address = 0x05, .data = 0x00,},
-	{.address = 0x06, .data = 0x00,},
-	{.address = 0x07, .data = 0x00,},
-	{.address = 0x08, .data = 0x00,},
-	{.address = 0x09, .data = 0x00,},
-	{.address = 0x0A, .data = 0x00,},
-	{.address = 0x0B, .data = 0x00,},
-	{.address = 0x0E, .data = 0x00,},
-	{.address = 0x10, .data = 0x52,},
-	{.address = 0x11, .data = 0x50,},
-	{.address = 0x13, .data = 0x02,},
-	{.address = 0x14, .data = 0x00,},
-	{.address = 0x15, .data = 0x06,},
-	{.address = 0x16, .data = 0x00,},
-	{.address = 0x17, .data = 0x60,},
-	{.address = 0x5E, .data = 0x02,},
-	{.address = 0x5F, .data = 0x02,},
-};
 
 static struct st_lsm6dsr_suspend_resume_entry
 	st_lsm6dsr_suspend_resume[ST_LSM6DSR_SUSPEND_RESUME_REGS] = {
@@ -1926,26 +1662,6 @@ static int st_lsm6dsr_init_device(struct st_lsm6dsr_hw *hw)
 	return st_lsm6dsr_fsm_init(hw);
 }
 
-static int st_lsm6dsr_init_fsm(struct st_lsm6dsr_hw *hw)
-{
-	int i;
-	int err;
-
-	/* yxsui init config fsm */
-	mutex_lock(&hw->page_lock);
-	for (i = 0; i < ARRAY_SIZE(flat_roll_inward_x_y); i++) {
-		//err = hw->tf->write(hw->dev, addr, sizeof(data), &data);
-		err = hw->tf->write(hw->dev, flat_roll_inward_x_y[i].address,
-					sizeof(flat_roll_inward_x_y[i].data),
-					&(flat_roll_inward_x_y[i].data));
-		if (err < 0)
-			dev_info(hw->dev, "yxsui init config fsm fail\n");
-	}
-	mutex_unlock(&hw->page_lock);
-
-	return 0;
-}
-
 /**
  * Allocate IIO device
  *
@@ -2274,10 +1990,6 @@ static void st_lsm6dsr_resume_work(struct work_struct *work)
 	err = st_lsm6dsr_irq_setup(hw);
 	if (err < 0)
 		return;
-
-	err = st_lsm6dsr_init_fsm(hw);
-	if (err < 0)
-		return;
 #else
 	err = st_lsm6dsr_restore_regs(hw);
 	if (err < 0)
@@ -2520,10 +2232,6 @@ int st_lsm6dsr_probe(struct device *dev, int irq,
 	INIT_WORK(&hw->wakeup_work, st_lsm6dsr_resume_work);
 	INIT_DELAYED_WORK(&data_work, data_work_func);
 	schedule_delayed_work(&data_work, 10);
-
-	err = st_lsm6dsr_init_fsm(hw);
-	if (err < 0)
-		return err;
 
 	hw_input = hw;
 	dev_info(dev, "Device probed\n");
