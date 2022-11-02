@@ -62,6 +62,7 @@ static void pwm_backlight_power_on(struct pwm_bl_data *pb)
 		gpiod_set_value_cansleep(pb->enable_gpio, 1);
 
 	pb->enabled = true;
+	printk("pwm_backlight_power_on complete\n");
 }
 
 static void pwm_backlight_power_off(struct pwm_bl_data *pb)
