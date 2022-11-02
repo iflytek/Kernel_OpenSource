@@ -167,35 +167,6 @@
 	};
 };
 
-&i2c3 {
-	status = "okay";
-
-	aw36518: aw36518@63 {
-		#address-cells = <1>;
-		#size-cells = <0>;
-		compatible = "awinic,aw36518";
-		status = "okay";
-		reg = <0x63>;
-		rockchip,camera-module-index = <0>;
-		rockchip,camera-module-facing = "back";
-		torch-gpio = <&gpio1 RK_PB3 GPIO_ACTIVE_HIGH>;
-		tx-gpio = <&gpio1 RK_PB2 GPIO_ACTIVE_HIGH>;
-		aw36518_led0: led@0 {
-			reg = <0x0>;
-			led-max-microamp = <386000>;
-			flash-max-microamp = <1500000>;
-			flash-max-timeout-us = <1600000>;
-		};
-
-		aw36518_led1: led@1 {
-			reg = <0x1>;
-			led-max-microamp = <386000>;
-			flash-max-microamp = <1500000>;
-			flash-max-timeout-us = <1600000>;
-		};
-	};
-};
-
 &i2c5 {
 	status = "okay";
 	pinctrl-names = "default";
