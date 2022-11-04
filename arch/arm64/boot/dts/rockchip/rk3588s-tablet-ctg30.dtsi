@@ -339,7 +339,7 @@
 		compatible = "wlan-platdata";
 		wifi_chip_type = "ap6275p";
 		pinctrl-names = "default";
-		pinctrl-0 = <&wifi_host_wake_irq>, <&wifi_poweren_gpio>;
+		pinctrl-0 = <&wifi_host_wake_irq>;
 		WIFI,host_wake_irq = <&gpio0 RK_PA0 GPIO_ACTIVE_HIGH>;
 		WIFI,poweren_gpio = <&gpio0 RK_PC7 GPIO_ACTIVE_HIGH>;
 		status = "okay";
@@ -1056,7 +1056,7 @@
 	reset-gpios = <&gpio3 RK_PD1 GPIO_ACTIVE_HIGH>;
 	rockchip,skip-scan-in-resume;
 	pinctrl-names = "default";
-	pinctrl-0 = <&pcie20x1_2_clkreqn_m0>;
+	pinctrl-0 = <&pcie20x1_2_clkreqn_m0>, <&wifi_poweren_gpio>;
 	supports-clkreq;
 	status = "okay";
 };
