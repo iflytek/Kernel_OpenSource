@@ -450,10 +450,10 @@ __retry:
 
 	if ((state_of_charger) && (charger->init_count < 5)) {
 		sgm41542_charger_input_current_init(charger);
-		sgm41542_update_bits(charger,
+		/* sgm41542_update_bits(charger,
 				     SGM4154x_CHRG_CTRL_1,
 				     SGM4154x_CHRG_EN,
-				     SGM4154x_CHRG_EN);
+				     SGM4154x_CHRG_EN); */
 		charger->init_count++;
 	}
 

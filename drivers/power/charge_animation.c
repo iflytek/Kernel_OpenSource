@@ -521,9 +521,9 @@ static int sys_batttery_temperature_agro(struct udevice *dev)
 				sys_shutdown(dev);
  			}
   		}
-		if (temperature < 0)
+		if (temperature <= 0)
 			charger_set_disable(charger);
-		if (temperature > 600)
+		if (temperature >= 600)
 			charger_set_disable(charger);
 		if ((temperature > 0) && (temperature < 600)) {
 			charger_set_enable(charger);
