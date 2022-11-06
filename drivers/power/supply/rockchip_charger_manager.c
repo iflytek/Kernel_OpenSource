@@ -1375,6 +1375,7 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 				set_sw_charger_disable(cm);
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_JEITA);
 			cm->desc->polling_interval_ms = 3000;
+			return 0;
 		} else {
 			if (fc_config->jeita_charge_support) {
 				set_sw_charger_voltage(cm, fc_config->jeita_charge_voltage);
