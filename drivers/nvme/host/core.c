@@ -225,6 +225,7 @@ static blk_status_t nvme_error_status(u16 status)
 	case NVME_SC_LBA_RANGE:
 	case NVME_SC_CMD_INTERRUPTED:
 	case NVME_SC_NS_NOT_READY:
+		printk("case is 0x%x\n", status & 0x7ff);
 		return BLK_STS_TARGET;
 	case NVME_SC_BAD_ATTRIBUTES:
 	case NVME_SC_ONCS_NOT_SUPPORTED:
