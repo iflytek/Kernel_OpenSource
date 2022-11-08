@@ -114,16 +114,20 @@ struct dmaengine_mpcm_runtime_data {
 
 static inline void mpcm_activate(struct dmaengine_mpcm *pcm)
 {
-	spin_lock(&pcm->lock);
+	unsigned long flags;
+
+	spin_lock_irqsave(&pcm->lock, flags);
 	pcm->component.active++;
-	spin_unlock(&pcm->lock);
+	spin_unlock_irqrestore(&pcm->lock, flags);
 }
 
 static inline void mpcm_deactivate(struct dmaengine_mpcm *pcm)
 {
-	spin_lock(&pcm->lock);
+	unsigned long flags;
+
+	spin_lock_irqsave(&pcm->lock, flags);
 	pcm->component.active--;
-	spin_unlock(&pcm->lock);
+	spin_unlock_irqrestore(&pcm->lock, flags);
 }
 
 static inline bool dlp_mode_channels_match(struct dmaengine_mpcm *pcm,
@@ -427,6 +431,7 @@ static void dmaengine_mpcm_dma_complete(void *arg)
 	struct snd_pcm_substream *substream = arg;
 	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
 	struct dmaengine_mpcm *pcm = prtd->parent;
+	unsigned long flags;
 
 	if (!substream->runtime)
 		return;
@@ -445,10 +450,10 @@ static void dmaengine_mpcm_dma_complete(void *arg)
 		prtd->pos = 0;
 
 #endif
-	spin_lock(&pcm->lock);
+	spin_lock_irqsave(&pcm->lock, flags);
 	prtd->period_elapsed++;
 	prtd->hw_ptr = prtd->period_elapsed * prtd->period_sz;
-	spin_unlock(&pcm->lock);
+	spin_unlock_irqrestore(&pcm->lock, flags);
 	snd_pcm_period_elapsed(substream);
 }
 
@@ -680,6 +685,7 @@ static int dmaengine_pcm_lp_setup(struct snd_soc_component *component,
 	bool is_playback = substream->stream == SNDRV_PCM_STREAM_PLAYBACK;
 	snd_pcm_uframes_t a = 0, b = 0, fifo_a = 0, fifo_b = 0;
 	snd_pcm_sframes_t delta = 0;
+	unsigned long flags;
 
 	if (pcm->mode == DLP_MODE_DISABLED)
 		return -EINVAL;
@@ -691,9 +697,9 @@ static int dmaengine_pcm_lp_setup(struct snd_soc_component *component,
 		fifo_b = pcm->config->get_fifo_count(mdev, bstream);
 		b = dmaengine_mpcm_raw_pointer(component, bsubstream);
 
-		spin_lock(&pcm->lock);
+		spin_lock_irqsave(&pcm->lock, flags);
 		if (!pref) {
-			spin_unlock(&pcm->lock);
+			spin_unlock_irqrestore(&pcm->lock, flags);
 			return -EINVAL;
 		}
 
@@ -710,7 +716,7 @@ static int dmaengine_pcm_lp_setup(struct snd_soc_component *component,
 		/* push valid playback into ref list */
 		list_add_tail(&pref->node, &pcm->ref_list);
 
-		spin_unlock(&pcm->lock);
+		spin_unlock_irqrestore(&pcm->lock, flags);
 	}
 
 	if (is_playback)
@@ -727,13 +733,14 @@ static void free_ref_list(struct snd_soc_component *component)
 {
 	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
 	struct dmaengine_mpcm_runtime_data *prtd, *_pt;
+	unsigned long flags;
 
-	spin_lock(&pcm->lock);
+	spin_lock_irqsave(&pcm->lock, flags);
 	list_for_each_entry_safe(prtd, _pt, &pcm->ref_list, node) {
 		list_del(&prtd->node);
 		kref_put(&prtd->refcount, dmaengine_free_prtd);
 	}
-	spin_unlock(&pcm->lock);
+	spin_unlock_irqrestore(&pcm->lock, flags);
 }
 
 static void dmaengine_pcm_lp_release(struct snd_soc_component *component,
@@ -744,6 +751,7 @@ static void dmaengine_pcm_lp_release(struct snd_soc_component *component,
 	struct dmaengine_mpcm_runtime_data *pref = pcm->pref;
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	snd_pcm_uframes_t appl_ptr, hw_ptr;
+	unsigned long flags;
 
 	if (pcm->mode == DLP_MODE_DISABLED)
 		return;
@@ -751,13 +759,13 @@ static void dmaengine_pcm_lp_release(struct snd_soc_component *component,
 	/* any data in FIFOs will be gone ,so don't care */
 	appl_ptr = READ_ONCE(runtime->control->appl_ptr);
 	hw_ptr = dmaengine_mpcm_raw_pointer(component, substream);
-	spin_lock(&pcm->lock);
+	spin_lock_irqsave(&pcm->lock, flags);
 	hw_ptr = (prtd->period_elapsed * prtd->period_sz) + (hw_ptr % prtd->period_sz);
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		pref->hw_ptr = min(hw_ptr, appl_ptr);
 	prtd->period_elapsed = 0;
 	prtd->hw_ptr = 0;
-	spin_unlock(&pcm->lock);
+	spin_unlock_irqrestore(&pcm->lock, flags);
 
 	/*
 	 * playback:
@@ -1138,13 +1146,14 @@ static struct dmaengine_mpcm_runtime_data *get_ref(struct snd_soc_component *com
 {
 	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
 	struct dmaengine_mpcm_runtime_data *pref = NULL;
+	unsigned long flags;
 
-	spin_lock(&pcm->lock);
+	spin_lock_irqsave(&pcm->lock, flags);
 	if (!list_empty(&pcm->ref_list)) {
 		pref = list_first_entry(&pcm->ref_list, struct dmaengine_mpcm_runtime_data, node);
 		list_del(&pref->node);
 	}
-	spin_unlock(&pcm->lock);
+	spin_unlock_irqrestore(&pcm->lock, flags);
 
 	return pref;
 }
