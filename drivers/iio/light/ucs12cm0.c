@@ -234,14 +234,13 @@ static int ucs12cm0_read_word(struct i2c_client *client, u8 cmd)
 	return le16_to_cpu(data);
 }
 
-static int ucs12cm0_read_average(struct ucs12cm0_data *data, int chan)
+static int ucs12cm0_read_average(struct ucs12cm0_data *data, long chans)
 {
-	int sum = 0;
-	int average;
+	int sum[UCS12CM0_CCT_ALL] = {0};
 	int i;
 	int ret;
 
-	for (i = 0; i < 10; ++i) {
+	for (i = 0; i < 5; ++i) {
 		data->result_ready = 0;
 		/* Wait for the IRQ to indicate the conversion is complete */
 		ret = wait_event_timeout(data->result_ready_queue,
@@ -250,12 +249,26 @@ static int ucs12cm0_read_average(struct ucs12cm0_data *data, int chan)
 		if (ret == 0)
 			return -ETIMEDOUT;
 
-		sum += data->chans[chan];
+		sum[UCS12CM0_CCT_READ] += data->chans[UCS12CM0_CCT_READ];
+		sum[UCS12CM0_CCT_GREEN] += data->chans[UCS12CM0_CCT_GREEN];
+		sum[UCS12CM0_CCT_BLUE] += data->chans[UCS12CM0_CCT_BLUE];
+		sum[UCS12CM0_CCT_WHITE] += data->chans[UCS12CM0_CCT_WHITE];
 	}
 
-	average = sum / 10;
+	for_each_set_bit(i, &chans, UCS12CM0_CCT_ALL) {
+		if (!sum[i]) {
+			dev_err(&data->client->dev,
+				"invalid channel output data\n");
+			return -EINVAL;
+		}
 
-	return average;
+		data->average[i] = sum[i] / 5;
+
+		dev_info(&data->client->dev, "average = %d\n",
+			 data->average[i]);
+	}
+
+	return 0;
 }
 
 static int ucs12cm0_read_cdata(struct ucs12cm0_data *data)
@@ -496,18 +509,9 @@ static ssize_t in_cct_calibrate_store(struct device *dev,
 			 data->raw[i]);
 	}
 
-	for_each_set_bit(i, &chans, UCS12CM0_CCT_ALL) {
-		ret = ucs12cm0_read_average(data, i);
-		if (ret < 0)
-			return ret;
-		else if (ret == 0)
-			return -EINVAL;
-
-		data->average[i] = ret;
-
-		dev_info(&data->client->dev, "average = %d\n",
-			 data->average[i]);
-	}
+	ret = ucs12cm0_read_average(data, chans);
+	if (ret < 0)
+		return ret;
 
 	for_each_set_bit(i, &chans, UCS12CM0_CCT_ALL) {
 		data->calibrated[i] = 1;
