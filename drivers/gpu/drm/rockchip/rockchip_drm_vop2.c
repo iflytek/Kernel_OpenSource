@@ -4482,6 +4482,9 @@ static void vop2_win_atomic_update(struct vop2_win *win, struct drm_rect *src, s
 		      drm_get_format_name(fb->format->format, &format_name),
 		      vpstate->afbc_en ? "_AFBC" : "", &vpstate->yrgb_mst);
 
+	if (vop2->version == VOP_VERSION_RK3588)
+		VOP_WIN_SET(vop2, win, auto_gating_en, 0);
+
 	if (vop2->version != VOP_VERSION_RK3568)
 		rk3588_vop2_win_cfg_axi(win);
 

@@ -586,6 +586,7 @@ struct vop2_win_regs {
 	const struct vop_afbc *afbc;
 
 	struct vop_reg gate;
+	struct vop_reg auto_gating_en;
 	struct vop_reg enable;
 	struct vop_reg format;
 	struct vop_reg csc_mode;
