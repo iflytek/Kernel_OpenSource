@@ -12,6 +12,10 @@
  * V0.0X01.0X03
  * 1. set crop from 4064x3072 to 3904x2992.
  * 2. change mipi freq to fix wifi emi issue.
+ * V0.0X01.0X04
+ * 1. add delays in setting to fix probability wrong reg write.
+ * 2. add register setting readback check support.
+ * 3. fix 8K & 4K crop fov different issue.
  */
 //#define DEBUG
 #include <linux/clk.h>
@@ -40,7 +44,10 @@
 #include <linux/sem.h>
 #include <linux/seq_file.h>
 
-#define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x02)
+/* verify default register values */
+//#define CHECK_REG_VALUE
+
+#define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x04)
 
 #ifndef V4L2_CID_DIGITAL_GAIN
 #define V4L2_CID_DIGITAL_GAIN		V4L2_CID_GAIN
@@ -208,9 +215,10 @@ static const struct regval s5kjn1_10bit_4080x3072_dphy_30fps_regs[] = {
 
 	{0x6028, 0x4000}, // Init setting
 	{0x6010, 0x0001},
-	//p5
+	{DELAY_MS, 5}, //Delay 5ms
+
 	{0x6226, 0x0001},
-	//p10
+	{DELAY_MS, 10}, //Delay 10ms
 
 	{0x6028, 0x2400}, //Global, Analog setting
 	{0x602A, 0x1354},
@@ -534,9 +542,9 @@ static const struct regval s5kjn1_10bit_8128x6144_dphy_10fps_regs[] = {
 
 	{0x6028, 0x4000}, // Init setting
 	{0x6010, 0x0001},
-	//p5
+	{DELAY_MS, 5}, //Delay 5ms
 	{0x6226, 0x0001},
-	//p10
+	{DELAY_MS, 10}, //Delay 10ms
 	{0x6028, 0x2400}, //Global, Analog setting
 	{0x11d2, 0x00FF}, //Global, Analog setting
 
@@ -809,7 +817,7 @@ static const struct regval s5kjn1_10bit_8128x6144_dphy_10fps_regs[] = {
 	{0x6F12, 0x0000},
 	{0x6028, 0x4000},
 	{0xF46A, 0xAE80},
-	{0x0344, 0x0000}, //x_addr_start
+	{0x0344, 0x0010}, //x_addr_start
 	{0x0346, 0x0000}, //y_addr_start
 	{0x0348, 0x1FFF}, //x_addr_end
 	{0x034A, 0x181F}, //y_addr_end
@@ -1010,6 +1018,46 @@ static int s5kjn1_read_reg(struct i2c_client *client,
 
 	return 0;
 }
+
+/* Check Register value */
+#ifdef CHECK_REG_VALUE
+static int s5kjn1_reg_verify(struct i2c_client *client,
+			     const struct regval *regs)
+{
+	u32 i;
+	int ret = 0;
+	u32 value;
+
+	for (i = 0; ret == 0 && regs[i].addr != REG_NULL; i++) {
+		if (regs[i].addr == 0x6028 && regs[i].val == 0x4000) {
+			ret = s5kjn1_write_reg(client, regs[i].addr,
+					       S5KJN1_REG_VALUE_16BIT, regs[i].val);
+			if (ret)
+				dev_err(&client->dev, "%s failed !\n", __func__);
+			continue;
+		} else if (regs[i].addr == 0x6028 && regs[i].val == 0x2400) {
+			ret = s5kjn1_write_reg(client, 0x602C,
+					       S5KJN1_REG_VALUE_16BIT, regs[i].val);
+			if (ret)
+				dev_err(&client->dev, "%s failed !\n", __func__);
+			continue;
+		} else if (regs[i].addr == 0x602A) {
+			ret = s5kjn1_write_reg(client, 0x602E,
+					       S5KJN1_REG_VALUE_16BIT, regs[i].val);
+			if (ret)
+				dev_err(&client->dev, "%s failed !\n", __func__);
+			continue;
+		}
+		ret = s5kjn1_read_reg(client, regs[i].addr,
+			  S5KJN1_REG_VALUE_16BIT, &value);
+		if (value != regs[i].val) {
+			dev_info(&client->dev, "%s: 0x%04x is 0x%x instead of 0x%x\n",
+				 __func__, regs[i].addr, value, regs[i].val);
+		}
+	}
+	return ret;
+}
+#endif
 
 static int s5kjn1_get_reso_dist(const struct s5kjn1_mode *mode,
 				struct v4l2_mbus_framefmt *framefmt)
@@ -1500,7 +1548,7 @@ static long s5kjn1_compat_ioctl32(struct v4l2_subdev *sd,
 		break;
 	case RKMODULE_GET_RGB_PARAMS:
 		rgb_params = kzalloc(sizeof(*rgb_params), GFP_KERNEL);
-		if (!hdr) {
+		if (!rgb_params) {
 			ret = -ENOMEM;
 			return ret;
 		}
@@ -1532,6 +1580,16 @@ static int __s5kjn1_start_stream(struct s5kjn1 *s5kjn1)
 		if (ret)
 			return ret;
 	}
+
+#ifdef CHECK_REG_VALUE
+	/* verify default values to make sure everything has */
+	/* been written correctly as expected */
+	dev_info(&s5kjn1->client->dev, "%s:Check register value!\n",
+				__func__);
+	ret = s5kjn1_reg_verify(s5kjn1->client, s5kjn1->cur_mode->reg_list);
+	if (ret)
+		return ret;
+#endif
 
 	/* In case these controls are set before streaming */
 	ret = __v4l2_ctrl_handler_setup(&s5kjn1->ctrl_handler);
