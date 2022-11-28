@@ -859,7 +859,6 @@ static struct mpp_hw_ops vepu_v2_hw_ops = {
 	.clk_off = vepu_clk_off,
 	.get_freq = vepu_get_freq,
 	.set_freq = vepu_set_freq,
-	.reduce_freq = vepu_reduce_freq,
 	.reset = vepu_reset,
 };
 
