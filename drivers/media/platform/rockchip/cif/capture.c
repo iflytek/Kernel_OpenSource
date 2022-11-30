@@ -2013,6 +2013,9 @@ static void rkcif_assign_new_buffer_init(struct rkcif_stream *stream,
 	}
 
 	if (stream->curr_buf) {
+		v4l2_info(&dev->v4l2_dev,
+			  "init cur_buf 0x%x",
+			  stream->curr_buf->buff_addr[RKCIF_PLANE_Y]);
 		rkcif_write_register(dev, frm0_addr_y,
 				     stream->curr_buf->buff_addr[RKCIF_PLANE_Y]);
 		if (stream->cif_fmt_out->fmt_type != CIF_FMT_TYPE_RAW)
@@ -2048,6 +2051,9 @@ static void rkcif_assign_new_buffer_init(struct rkcif_stream *stream,
 		}
 
 		if (stream->next_buf) {
+			v4l2_info(&dev->v4l2_dev,
+				  "init next_buf 0x%x",
+				  stream->next_buf->buff_addr[RKCIF_PLANE_Y]);
 			rkcif_write_register(dev, frm1_addr_y,
 					     stream->next_buf->buff_addr[RKCIF_PLANE_Y]);
 			if (stream->cif_fmt_out->fmt_type != CIF_FMT_TYPE_RAW)
@@ -2938,6 +2944,9 @@ static int rkcif_csi_channel_set(struct rkcif_stream *stream,
 		val |= CSI_HIGH_ALIGN;
 	else
 		val &= ~CSI_HIGH_ALIGN;
+	v4l2_info(&dev->v4l2_dev,
+		  "stream[%d] crtl0 0x%x\n",
+		  stream->id, val);
 	rkcif_write_register(dev, get_reg_index_of_id_ctrl0(channel->id), val);
 
 	return 0;
@@ -3706,6 +3715,11 @@ void rkcif_buf_queue(struct vb2_buffer *vb)
 	v4l2_dbg(2, rkcif_debug, &stream->cifdev->v4l2_dev,
 		 "stream[%d] buf queue, index: %d, dma_addr 0x%x\n",
 		 stream->id, vb->index, cifbuf->buff_addr[0]);
+	if (stream->state != RKCIF_STATE_STREAMING)
+		v4l2_info(&stream->cifdev->v4l2_dev,
+			  "stream[%d] buf queue, index: %d, dma_addr 0x%x, size %d\n",
+			  stream->id, vb->index, cifbuf->buff_addr[0], pixm->plane_fmt[0].sizeimage);
+
 }
 
 void rkcif_free_rx_buf(struct rkcif_stream *stream, int buf_num)
@@ -9083,6 +9097,17 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 			v4l2_err(&cif_dev->v4l2_dev,
 				 "ERROR: csi bandwidth lack, intstat:0x%x!!\n",
 				 intstat);
+			for (i = 0; i < 4; i++) {
+				if (cif_dev->stream[i].state == RKCIF_STATE_STREAMING)
+					v4l2_err(&cif_dev->v4l2_dev,
+						 "stream[%d] frm0 0x%x, frm1 0x%x\n",
+						 cif_dev->stream[i].id,
+						 rkcif_read_register(cif_dev, get_reg_index_of_frm0_y_addr(i)),
+						 rkcif_read_register(cif_dev, get_reg_index_of_frm1_y_addr(i)));
+				else
+					break;
+
+			}
 			return;
 		}
 
