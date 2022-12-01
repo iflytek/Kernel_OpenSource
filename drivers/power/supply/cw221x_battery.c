@@ -723,10 +723,18 @@ static void cw_bat_work(struct work_struct *work)
 	ret = cw_update_data(cw_bat);
 	if (ret < 0)
 		dev_err(cw_bat->dev, "i2c read error when update data");
-	if ((cw_bat->ui_soc != soc) || (cw_bat->ui_soc < 1)){
+	if (cw_bat->ui_soc != soc) {
 		soc = cw_bat->ui_soc;
 		power_supply_changed(cw_bat->cw_bat);
 	}
+
+	if  ((cw_bat->ui_soc < 1) && power_supply_is_system_supplied() && (cw_bat->cw_current < 0))
+		cw_bat->online_discharge_count ++;
+	else
+		cw_bat->online_discharge_count = 0;
+
+	if (cw_bat->online_discharge_count >= 3)
+		power_supply_changed(cw_bat->cw_bat);
 	queue_delayed_work(cw_bat->cwfg_workqueue,
 			   &cw_bat->battery_delay_work,
 			   msecs_to_jiffies(queue_delayed_work_time));
@@ -763,13 +771,9 @@ static int cw_battery_get_property(struct power_supply *psy,
 		val->intval = cw_bat->ui_soc;
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY_LEVEL:
-		if  ((cw_bat->ui_soc < 1) && power_supply_is_system_supplied() && (cw_bat->cw_current < 0))
-			cw_bat->online_discharge_count ++;
-		else
-			cw_bat->online_discharge_count = 0;
-		if (cw_bat->ui_soc < 1 && (!power_supply_is_system_supplied()) || (cw_bat->online_discharge_count > 12))
+		if (((cw_bat->ui_soc < 1) && (!power_supply_is_system_supplied())) || (cw_bat->online_discharge_count >= 3)) {
 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_CRITICAL;
-		else if (cw_bat->ui_soc <= 20)
+		} else if (cw_bat->ui_soc <= 20)
 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_LOW;
 		else if (cw_bat->ui_soc <= 70)
 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_NORMAL;
