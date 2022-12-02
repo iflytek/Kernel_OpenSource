@@ -94,6 +94,8 @@
 		.info_mask_separate = BIT(IIO_CHAN_INFO_RAW) | \
 				      BIT(IIO_CHAN_INFO_SCALE) | \
 				      BIT(IIO_CHAN_INFO_AVERAGE_RAW), \
+		.info_mask_shared_by_all = BIT(IIO_CHAN_INFO_SAMP_FREQ), \
+		.info_mask_shared_by_all_available = BIT(IIO_CHAN_INFO_SAMP_FREQ), \
 		.modified = 1, \
 		.scan_index = _si, \
 		.scan_type = { \
@@ -139,6 +141,15 @@ struct ucs12cm0_data {
 	u16 chans[4];
 	u32 raw[UCS12CM0_CCT_ALL];
 	u32 average[UCS12CM0_CCT_ALL];
+	u32 hz;
+	u32 uhz;
+};
+
+struct ucs12cm0_cls_config {
+	u32 hz;
+	u32 uhz;
+	u8 gain;
+	u8 time;
 };
 
 static const u8 ucs12cm0_chan_regs[UCS12CM0_CCT_ALL] = {
@@ -155,6 +166,24 @@ static const struct iio_chan_spec ucs12cm0_channels[] = {
 	UCS12CM0_CCT_CHANNEL(UCS12CM0_CCT_WHITE, IIO_MOD_LIGHT_CLEAR),
 	UCS12CM0_CCT_EVENT,
 	IIO_CHAN_SOFT_TIMESTAMP(4),
+};
+
+static const int ucs12cm0_sample_freqs[] = { 1, 890090, 10, 80482 };
+
+static const int ucs12cm0_sample_freqs_uhz[] = { 1890090, 10080482 };
+
+static const struct ucs12cm0_cls_config ucs12cm0_cls_configs[] = {
+	{
+		.hz = 1,
+		.uhz = 890090,
+		.gain = 0x84,
+		.time = 0x33,
+	}, {
+		.hz = 10,
+		.uhz = 80482,
+		.gain = 0x88,
+		.time = 0x22,
+	},
 };
 
 static int ucs12cm0_read(struct i2c_client *client, u8 cmd, void *databuf,
@@ -290,6 +319,41 @@ static int ucs12cm0_write_cdata(struct ucs12cm0_data *data)
 	return sensor_calibration_data_write(&cdata);
 }
 
+static int ucs12cm0_set_samp_freq(struct ucs12cm0_data *data, u32 hz, u32 uhz)
+{
+	const struct ucs12cm0_cls_config *config;
+	u32 freq_uhz = hz * 1000000 + uhz;
+	int i;
+	int ret;
+
+	i = find_closest(freq_uhz, ucs12cm0_sample_freqs_uhz,
+			 ARRAY_SIZE(ucs12cm0_sample_freqs_uhz));
+	freq_uhz = ucs12cm0_sample_freqs_uhz[i];
+
+	for (i = 0; i < ARRAY_SIZE(ucs12cm0_cls_configs); ++i) {
+		config = &ucs12cm0_cls_configs[i];
+
+		if ((config->hz * 1000000 + config->uhz) == freq_uhz) {
+			ret = ucs12cm0_write_byte(data->client,
+						  UCS12CM0_ALS_GAIN,
+						  config->gain);
+			if (ret < 0)
+				return ret;
+
+			ret = ucs12cm0_write_byte(data->client,
+						  UCS12CM0_ALS_TIME,
+						  config->time);
+			if (ret < 0)
+				return ret;
+
+			data->hz = config->hz;
+			data->uhz = config->uhz;
+		}
+	}
+
+	return 0;
+}
+
 static int ucs12cm0_read_raw(struct iio_dev *indio_dev,
 			     struct iio_chan_spec const *chan,
 			     int *val, int *val2, long mask)
@@ -326,6 +390,28 @@ static int ucs12cm0_read_raw(struct iio_dev *indio_dev,
 
 		return IIO_VAL_INT;
 
+	case IIO_CHAN_INFO_SAMP_FREQ:
+		*val = data->hz;
+		*val2 = data->uhz;
+
+		return IIO_VAL_INT_PLUS_MICRO;
+
+	default:
+		return -EINVAL;
+	}
+}
+
+static int ucs12cm0_read_avail(struct iio_dev *indio_dev,
+			       struct iio_chan_spec const *chan,
+			       const int **vals, int *type, int *length,
+			       long mask)
+{
+	switch (mask) {
+	case IIO_CHAN_INFO_SAMP_FREQ:
+		*type = IIO_VAL_INT_PLUS_MICRO;
+		*vals = ucs12cm0_sample_freqs;
+		*length = ARRAY_SIZE(ucs12cm0_sample_freqs);
+		return IIO_AVAIL_LIST;
 	default:
 		return -EINVAL;
 	}
@@ -349,6 +435,9 @@ static int ucs12cm0_write_raw(struct iio_dev *indio_dev,
 	case IIO_CHAN_INFO_AVERAGE_RAW:
 		return -EPERM;
 
+	case IIO_CHAN_INFO_SAMP_FREQ:
+		return ucs12cm0_set_samp_freq(data, val, val2);
+
 	default:
 		return -EINVAL;
 	}
@@ -365,6 +454,8 @@ static int ucs12cm0_write_raw_get_fmt(struct iio_dev *indio_dev,
 		return IIO_VAL_FRACTIONAL;
 	case IIO_CHAN_INFO_AVERAGE_RAW:
 		return IIO_VAL_INT;
+	case IIO_CHAN_INFO_SAMP_FREQ:
+		return IIO_VAL_INT_PLUS_MICRO;
 	default:
 		return -EINVAL;
 	}
@@ -453,6 +544,7 @@ static const struct attribute_group ucs12cm0_attribute_group = {
 
 static const struct iio_info ucs12cm0_info = {
 	.read_raw = ucs12cm0_read_raw,
+	.read_avail = ucs12cm0_read_avail,
 	.write_raw = ucs12cm0_write_raw,
 	.write_raw_get_fmt = ucs12cm0_write_raw_get_fmt,
 	.attrs = &ucs12cm0_attribute_group,
@@ -532,7 +624,7 @@ static int ucs12cm0_init(struct ucs12cm0_data *data)
 	if (ret < 0)
 		goto err;
 
-	ret = ucs12cm0_write_byte(client, UCS12CM0_ALS_TIME, 0x31);
+	ret = ucs12cm0_write_byte(client, UCS12CM0_ALS_TIME, 0x33);
 	if (ret < 0)
 		goto err;
 
