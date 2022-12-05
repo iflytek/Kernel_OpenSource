@@ -758,6 +758,12 @@ static int ov02b10_s_stream(struct v4l2_subdev *sd, int on)
 	struct i2c_client *client = ov02b10->client;
 	int ret = 0;
 
+	dev_info(&client->dev, "%s: on: %d, %dx%d@%d\n", __func__, on,
+				ov02b10->cur_mode->width,
+				ov02b10->cur_mode->height,
+		DIV_ROUND_CLOSEST(ov02b10->cur_mode->max_fps.denominator,
+				  ov02b10->cur_mode->max_fps.numerator));
+
 	mutex_lock(&ov02b10->mutex);
 	on = !!on;
 	if (on == ov02b10->streaming)
