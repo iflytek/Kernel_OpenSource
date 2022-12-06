@@ -85,6 +85,14 @@
  * +---------------------------------------------------------+
  */
 
+static s64 task_us[4];
+static int task_cnt[4];
+static ktime_t task_t[4];
+
+static s64 frame_us[4];
+static int frame_cnt[4];
+static ktime_t frame_t[4];
+
 static void rkisp_config_cmsk(struct rkisp_device *dev);
 
 struct backup_reg {
@@ -547,6 +555,8 @@ void rkisp_trigger_read_back(struct rkisp_device *dev, u8 dma2frm, u32 mode, boo
 	bool is_feature_on = hw->is_feature_on;
 	bool is_upd = false, is_3dlut_upd = false;
 
+	frame_t[dev->dev_id] = ktime_get();
+
 	hw->cur_dev_id = dev->dev_id;
 	rkisp_dmarx_get_frame(dev, &cur_frame_id, NULL, NULL, true);
 
@@ -881,7 +891,17 @@ int rkisp_rdbk_trigger_event(struct rkisp_device *dev, u32 cmd, void *arg)
 static void rkisp_rdbk_task(unsigned long arg)
 {
 	struct rkisp_device *dev = (struct rkisp_device *)arg;
+	int id = dev->dev_id;
+	s64 t = ktime_us_delta(ktime_get(), task_t[id]);
 
+	if (t > 1000)
+		v4l2_dbg(1, rkisp_debug, &dev->v4l2_dev,
+			"task schedule time:%lldus\n", t);
+	task_us[id] += t;
+	task_cnt[id]++;
+	if (task_cnt[id] % 1000 == 0)
+		v4l2_dbg(1, rkisp_debug, &dev->v4l2_dev,
+			 "task schedule ave time:%lldus\n", task_us[id] / task_cnt[id]);
 	rkisp_rdbk_trigger_event(dev, T_CMD_END, NULL);
 }
 
@@ -947,6 +967,14 @@ void rkisp_check_idle(struct rkisp_device *dev, u32 irq)
 end:
 	dev->irq_ends = 0;
 	tasklet_schedule(&dev->rdbk_tasklet);
+
+	task_t[dev->dev_id] = ktime_get();
+
+	frame_us[dev->dev_id] += ktime_us_delta(task_t[dev->dev_id], frame_t[dev->dev_id]);
+	frame_cnt[dev->dev_id]++;
+	if (frame_cnt[dev->dev_id] % 1000 == 0)
+		v4l2_dbg(1, rkisp_debug, &dev->v4l2_dev,
+			"frame time:%lldus\n", frame_us[dev->dev_id] / frame_cnt[dev->dev_id]);
 }
 
 static void rkisp_set_state(u32 *state, u32 val)
@@ -2768,6 +2796,12 @@ static int rkisp_isp_sd_s_stream(struct v4l2_subdev *sd, int on)
 		return -EINVAL;
 	}
 
+	task_us[isp_dev->dev_id] = 0;
+	task_cnt[isp_dev->dev_id] = 0;
+
+	frame_us[isp_dev->dev_id] = 0;
+	frame_cnt[isp_dev->dev_id] = 0;
+
 	rkisp_config_cif(isp_dev);
 	rkisp_isp_start(isp_dev);
 	rkisp_global_update_mi(isp_dev);
@@ -4006,9 +4040,12 @@ vs_skip:
 
 	/* frame was completely put out */
 	if (isp_mis & CIF_ISP_FRAME) {
-		if (!dev->is_pre_on || !IS_HDR_RDBK(dev->rd_mode))
+		if (!dev->is_pre_on || !IS_HDR_RDBK(dev->rd_mode)) {
 			dev->isp_sdev.dbg.interval =
 				ktime_get_ns() - dev->isp_sdev.dbg.timestamp;
+			dev->isp_sdev.dbg.ave += dev->isp_sdev.dbg.interval / 1000;
+			dev->isp_sdev.dbg.cnt++;
+		}
 		/* Clear Frame In (ISP) */
 		rkisp_set_state(&dev->isp_state, ISP_FRAME_END);
 		writel(CIF_ISP_FRAME, base + CIF_ISP_ICR);

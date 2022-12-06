@@ -146,14 +146,16 @@ static irqreturn_t mipi_irq_hdl(int irq, void *ctx)
 	void __iomem *base = !hw_dev->is_unite ?
 		hw_dev->base_addr : hw_dev->base_next_addr;
 	ktime_t t = 0;
-	s64 us;
+	static s64 us = 0;
+	static int cnt = 0;
 
 	if (hw_dev->is_thunderboot)
 		return IRQ_HANDLED;
 
-	if (rkisp_irq_dbg)
+	if (rkisp_irq_dbg) {
+		cnt++;
 		t = ktime_get();
-
+	}
 	if (hw_dev->isp_ver == ISP_V13 || hw_dev->isp_ver == ISP_V12) {
 		u32 err1, err2, err3;
 
@@ -191,9 +193,10 @@ static irqreturn_t mipi_irq_hdl(int irq, void *ctx)
 	}
 
 	if (rkisp_irq_dbg) {
-		us = ktime_us_delta(ktime_get(), t);
-		v4l2_dbg(0, rkisp_debug, &isp->v4l2_dev,
-			 "%s %lldus\n", __func__, us);
+		us += ktime_us_delta(ktime_get(), t);
+		if (cnt && cnt % 1000 == 0)
+			v4l2_dbg(0, rkisp_debug, &isp->v4l2_dev,
+				 "%s %lldus\n", __func__, us / cnt);
 	}
 	return IRQ_HANDLED;
 }
@@ -208,14 +211,16 @@ static irqreturn_t mi_irq_hdl(int irq, void *ctx)
 	u32 mis_val, tx_isr = MI_RAW0_WR_FRAME | MI_RAW1_WR_FRAME |
 		MI_RAW2_WR_FRAME | MI_RAW3_WR_FRAME;
 	ktime_t t = 0;
-	s64 us;
+	static s64 us = 0;
+	static int cnt = 0;
 
 	if (hw_dev->is_thunderboot)
 		return IRQ_HANDLED;
 
-	if (rkisp_irq_dbg)
+	if (rkisp_irq_dbg) {
+		cnt++;
 		t = ktime_get();
-
+	}
 	mis_val = readl(base + CIF_MI_MIS);
 	if (mis_val) {
 		if (mis_val & ~tx_isr)
@@ -227,9 +232,10 @@ static irqreturn_t mi_irq_hdl(int irq, void *ctx)
 	}
 
 	if (rkisp_irq_dbg) {
-		us = ktime_us_delta(ktime_get(), t);
-		v4l2_dbg(0, rkisp_debug, &isp->v4l2_dev,
-			 "%s:0x%x %lldus\n", __func__, mis_val, us);
+		us += ktime_us_delta(ktime_get(), t);
+		if (cnt && cnt % 1000 == 0)
+			v4l2_dbg(0, rkisp_debug, &isp->v4l2_dev,
+				 "%s:0x%x %lldus\n", __func__, mis_val, us / cnt);
 	}
 	return IRQ_HANDLED;
 }
@@ -243,14 +249,16 @@ static irqreturn_t isp_irq_hdl(int irq, void *ctx)
 		hw_dev->base_addr : hw_dev->base_next_addr;
 	unsigned int mis_val, mis_3a = 0;
 	ktime_t t = 0;
-	s64 us;
+	static s64 us = 0;
+	static int cnt = 0;
 
 	if (hw_dev->is_thunderboot)
 		return IRQ_HANDLED;
 
-	if (rkisp_irq_dbg)
+	if (rkisp_irq_dbg) {
+		cnt++;
 		t = ktime_get();
-
+	}
 	mis_val = readl(base + CIF_ISP_MIS);
 	if (hw_dev->isp_ver == ISP_V20 ||
 	    hw_dev->isp_ver == ISP_V21 ||
@@ -261,9 +269,10 @@ static irqreturn_t isp_irq_hdl(int irq, void *ctx)
 		rkisp_isp_isr(mis_val, mis_3a, isp);
 
 	if (rkisp_irq_dbg) {
-		us = ktime_us_delta(ktime_get(), t);
-		v4l2_dbg(0, rkisp_debug, &isp->v4l2_dev,
-			 "%s:0x%x %lldus\n", __func__, mis_val, us);
+		us += ktime_us_delta(ktime_get(), t);
+		if (cnt && cnt % 1000 == 0)
+			v4l2_dbg(0, rkisp_debug, &isp->v4l2_dev,
+				 "%s:0x%x %lldus\n", __func__, mis_val, us / cnt);
 	}
 	return IRQ_HANDLED;
 }

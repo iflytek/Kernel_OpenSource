@@ -72,6 +72,8 @@ struct frame_debug_info {
 	u32 delay;
 	u32 id;
 	u32 frameloss;
+	u64 ave;
+	u32 cnt;
 };
 
 struct max_input {
