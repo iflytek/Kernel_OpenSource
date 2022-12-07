@@ -849,6 +849,10 @@ int rkisp_rdbk_trigger_event(struct rkisp_device *dev, u32 cmd, void *arg)
 		trigger = arg;
 		if (!trigger)
 			break;
+               v4l2_dbg(1, rkisp_debug, &dev->v4l2_dev,
+                        "input seq:%d delay:%lldus\n",
+                        trigger->frame_id,
+                        ktime_us_delta(ktime_get(), trigger->frame_timestamp));
 		if (!kfifo_is_full(fifo))
 			kfifo_in(fifo, trigger, sizeof(*trigger));
 		else
@@ -952,7 +956,7 @@ void rkisp_check_idle(struct rkisp_device *dev, u32 irq)
 
 end:
 	dev->irq_ends = 0;
-	tasklet_schedule(&dev->rdbk_tasklet);
+	tasklet_hi_schedule(&dev->rdbk_tasklet);
 
 	task_t[dev->dev_id] = ktime_get();
 
