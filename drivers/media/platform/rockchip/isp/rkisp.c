@@ -849,7 +849,7 @@ int rkisp_rdbk_trigger_event(struct rkisp_device *dev, u32 cmd, void *arg)
 		trigger = arg;
 		if (!trigger)
 			break;
-               v4l2_dbg(1, rkisp_debug, &dev->v4l2_dev,
+               v4l2_dbg(2, rkisp_debug, &dev->v4l2_dev,
                         "input seq:%d delay:%lldus\n",
                         trigger->frame_id,
                         ktime_us_delta(ktime_get(), trigger->frame_timestamp));
