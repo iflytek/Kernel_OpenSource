@@ -4147,6 +4147,7 @@ rkisp_alloc_internal_buf(struct rkisp_isp_params_vdev *params_vdev,
 	struct rkisp_isp_params_val_v3x *priv_val;
 	u64 module_en_update, module_ens;
 	int ret, w, h, size, id, i;
+	bool is_alloc;
 
 	priv_val = (struct rkisp_isp_params_val_v3x *)params_vdev->priv_val;
 	module_en_update = new_params->module_en_update;
@@ -4157,6 +4158,8 @@ rkisp_alloc_internal_buf(struct rkisp_isp_params_vdev *params_vdev,
 		for (i = 0; i < ISP3X_3DLUT_BUF_NUM; i++) {
 			priv_val->buf_3dlut[id][i].is_need_vaddr = true;
 			priv_val->buf_3dlut[id][i].size = ISP3X_3DLUT_BUF_SIZE;
+			if (priv_val->buf_3dlut[id][i].mem_priv)
+				continue;
 			ret = rkisp_alloc_buffer(ispdev, &priv_val->buf_3dlut[id][i]);
 			if (ret) {
 				dev_err(ispdev->dev, "alloc 3dlut buf fail:%d\n", ret);
@@ -4175,29 +4178,56 @@ rkisp_alloc_internal_buf(struct rkisp_isp_params_vdev *params_vdev,
 		for (id = 0; id <= ispdev->hw_dev->is_unite; id++) {
 			size = ALIGN((w + w / 8) * h * 2, 16);
 
-			priv_val->buf_3dnr_iir[id].size = size;
-			ret = rkisp_alloc_buffer(ispdev, &priv_val->buf_3dnr_iir[id]);
-			if (ret) {
-				dev_err(ispdev->dev, "alloc bay3d iir buf fail:%d\n", ret);
-				goto err_3dnr;
+			is_alloc = true;
+			if (priv_val->buf_3dnr_iir[id].mem_priv) {
+				if (size > priv_val->buf_3dnr_iir[id].size)
+					rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_iir[id]);
+				else
+					is_alloc = false;
+			}
+			if (is_alloc) {
+				priv_val->buf_3dnr_iir[id].size = size;
+				ret = rkisp_alloc_buffer(ispdev, &priv_val->buf_3dnr_iir[id]);
+				if (ret) {
+					dev_err(ispdev->dev, "alloc bay3d iir buf fail:%d\n", ret);
+					goto err_3dnr;
+				}
 			}
 
-			priv_val->buf_3dnr_cur[id].size = size;
-			ret = rkisp_alloc_buffer(ispdev, &priv_val->buf_3dnr_cur[id]);
-			if (ret) {
-				rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_iir[id]);
-				dev_err(ispdev->dev, "alloc bay3d cur buf fail:%d\n", ret);
-				goto err_3dnr;
+			is_alloc = true;
+			if (priv_val->buf_3dnr_cur[id].mem_priv) {
+				if (size > priv_val->buf_3dnr_cur[id].size)
+					rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_cur[id]);
+				else
+					is_alloc = false;
+			}
+			if (is_alloc) {
+				priv_val->buf_3dnr_cur[id].size = size;
+				ret = rkisp_alloc_buffer(ispdev, &priv_val->buf_3dnr_cur[id]);
+				if (ret) {
+					rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_iir[id]);
+					dev_err(ispdev->dev, "alloc bay3d cur buf fail:%d\n", ret);
+					goto err_3dnr;
+				}
 			}
 
+			is_alloc = true;
 			size = 2 * ALIGN(w * h / 64, 16);
-			priv_val->buf_3dnr_ds[id].size = size;
-			ret = rkisp_alloc_buffer(ispdev, &priv_val->buf_3dnr_ds[id]);
-			if (ret) {
-				rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_iir[id]);
-				rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_cur[id]);
-				dev_err(ispdev->dev, "alloc bay3d ds buf fail:%d\n", ret);
-				goto err_3dnr;
+			if (priv_val->buf_3dnr_ds[id].mem_priv) {
+				if (size > priv_val->buf_3dnr_ds[id].size)
+					rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_ds[id]);
+				else
+					is_alloc = false;
+			}
+			if (is_alloc) {
+				priv_val->buf_3dnr_ds[id].size = size;
+				ret = rkisp_alloc_buffer(ispdev, &priv_val->buf_3dnr_ds[id]);
+				if (ret) {
+					rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_iir[id]);
+					rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_cur[id]);
+					dev_err(ispdev->dev, "alloc bay3d ds buf fail:%d\n", ret);
+					goto err_3dnr;
+				}
 			}
 		}
 	}
@@ -4449,11 +4479,7 @@ rkisp_params_first_cfg_v3x(struct rkisp_isp_params_vdev *params_vdev)
 
 static void rkisp_save_first_param_v3x(struct rkisp_isp_params_vdev *params_vdev, void *param)
 {
-	struct rkisp_isp_params_val_v3x *priv_val =
-		(struct rkisp_isp_params_val_v3x *)params_vdev->priv_val;
-
 	memcpy(params_vdev->isp3x_params, param, params_vdev->vdev_fmt.fmt.meta.buffersize);
-	tasklet_enable(&priv_val->lsc_tasklet);
 	rkisp_alloc_internal_buf(params_vdev, params_vdev->isp3x_params);
 }
 
@@ -4627,7 +4653,6 @@ rkisp_params_stream_stop_v3x(struct rkisp_isp_params_vdev *params_vdev)
 	u32 id, i;
 
 	priv_val = (struct rkisp_isp_params_val_v3x *)params_vdev->priv_val;
-	tasklet_disable(&priv_val->lsc_tasklet);
 	for (id = 0; id <= ispdev->hw_dev->is_unite; id++) {
 		rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_iir[id]);
 		rkisp_free_buffer(ispdev, &priv_val->buf_3dnr_cur[id]);
@@ -4909,7 +4934,6 @@ int rkisp_init_params_vdev_v3x(struct rkisp_isp_params_vdev *params_vdev)
 	tasklet_init(&priv_val->lsc_tasklet,
 		     isp_lsc_cfg_sram_task,
 		     (unsigned long)params_vdev);
-	tasklet_disable(&priv_val->lsc_tasklet);
 	return 0;
 }
 

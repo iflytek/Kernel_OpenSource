@@ -3090,6 +3090,10 @@ static int rkisp_isp_sd_s_power(struct v4l2_subdev *sd, int on)
 			kfifo_reset(&isp_dev->rdbk_kfifo);
 		ret = pm_runtime_get_sync(isp_dev->dev);
 	} else {
+		struct rkisp_isp_params_vdev *params_vdev = &isp_dev->params_vdev;
+
+		if (isp_dev->isp_ver == ISP_V30 && params_vdev->ops->stream_stop)
+			params_vdev->ops->stream_stop(params_vdev);
 		ret = pm_runtime_put_sync(isp_dev->dev);
 	}
 

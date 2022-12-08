@@ -992,6 +992,8 @@ static int __maybe_unused rkisp_runtime_suspend(struct device *dev)
 {
 	struct rkisp_hw_dev *hw_dev = dev_get_drvdata(dev);
 
+	if (hw_dev->isp_ver == ISP_V30)
+		rkisp_free_common_dummy_buf(hw_dev->isp[0]);
 	hw_dev->dev_link_num = 0;
 	hw_dev->is_single = true;
 	hw_dev->is_multi_overflow = false;
@@ -1068,6 +1070,8 @@ static int __maybe_unused rkisp_runtime_resume(struct device *dev)
 	}
 	rkisp_hw_enum_isp_size(hw_dev);
 	hw_dev->monitor.is_en = rkisp_monitor;
+	if (hw_dev->isp_ver == ISP_V30)
+		rkisp_alloc_common_dummy_buf(hw_dev->isp[0]);
 	return 0;
 }
 

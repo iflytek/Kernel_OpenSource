@@ -1184,14 +1184,15 @@ static void rkisp_buf_queue(struct vb2_buffer *vb)
 
 static int rkisp_create_dummy_buf(struct rkisp_stream *stream)
 {
-	return rkisp_alloc_common_dummy_buf(stream->ispdev);
+	return 0;
+	//return rkisp_alloc_common_dummy_buf(stream->ispdev);
 }
 
 static void rkisp_destroy_dummy_buf(struct rkisp_stream *stream)
 {
-	struct rkisp_device *dev = stream->ispdev;
+	//struct rkisp_device *dev = stream->ispdev;
 
-	rkisp_free_common_dummy_buf(dev);
+	//rkisp_free_common_dummy_buf(dev);
 }
 
 static void destroy_buf_queue(struct rkisp_stream *stream,

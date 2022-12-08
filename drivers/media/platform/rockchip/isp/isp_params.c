@@ -413,7 +413,8 @@ void rkisp_params_meshbuf_free(struct rkisp_isp_params_vdev *params_vdev, u64 id
 void rkisp_params_stream_stop(struct rkisp_isp_params_vdev *params_vdev)
 {
 	/* isp stop to free buf */
-	if (params_vdev->ops->stream_stop)
+	if (params_vdev->ops->stream_stop &&
+	    params_vdev->dev->isp_ver != ISP_V30)
 		params_vdev->ops->stream_stop(params_vdev);
 	if (params_vdev->ops->fop_release)
 		params_vdev->ops->fop_release(params_vdev);

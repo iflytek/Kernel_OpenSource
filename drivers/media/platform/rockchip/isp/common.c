@@ -395,6 +395,8 @@ int rkisp_alloc_common_dummy_buf(struct rkisp_device *dev)
 
 	if (hw->max_in.w && hw->max_in.h)
 		size = hw->max_in.w * hw->max_in.h * 2;
+	size = (CIF_ISP_INPUT_W_MAX_V30_UNITE / 2 + RKMOUDLE_UNITE_EXTEND_PIXEL) *
+		CIF_ISP_INPUT_H_MAX_V30_UNITE * 2;
 	for (i = 0; i < hw->dev_num; i++) {
 		isp = hw->isp[i];
 		if (!isp || (isp && !isp->is_hw_link))
@@ -434,8 +436,8 @@ void rkisp_free_common_dummy_buf(struct rkisp_device *dev)
 {
 	struct rkisp_hw_dev *hw = dev->hw_dev;
 
-	if (atomic_read(&hw->refcnt) ||
-	    atomic_read(&dev->cap_dev.refcnt) > 1)
+	if (hw->isp_ver != ISP_V30 &&
+	    (atomic_read(&hw->refcnt) || atomic_read(&dev->cap_dev.refcnt) > 1))
 		return;
 
 	if (hw->is_mmu)

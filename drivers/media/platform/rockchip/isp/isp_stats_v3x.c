@@ -1190,6 +1190,8 @@ void rkisp_stats_first_ddr_config_v3x(struct rkisp_isp_stats_vdev *stats_vdev)
 	for (i = 0; i < RKISP_STATS_DDR_BUF_NUM; i++) {
 		stats_vdev->stats_buf[i].is_need_vaddr = true;
 		stats_vdev->stats_buf[i].size = ISP3X_RD_STATS_BUF_SIZE * mult;
+		if (stats_vdev->stats_buf[i].mem_priv)
+			continue;
 		if (rkisp_alloc_buffer(dev, &stats_vdev->stats_buf[i]))
 			goto err;
 	}
