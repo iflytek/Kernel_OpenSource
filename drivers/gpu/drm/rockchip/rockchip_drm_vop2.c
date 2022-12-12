@@ -4593,6 +4593,7 @@ static void vop2_win_atomic_update(struct vop2_win *win, struct drm_rect *src, s
 		lb_mode = vop2_get_cluster_lb_mode(win, vpstate);
 		VOP_CLUSTER_SET(vop2, win, lb_mode, lb_mode);
 		VOP_CLUSTER_SET(vop2, win, enable, 1);
+		VOP_CLUSTER_SET(vop2, win, frm_reset_en, 1);
 	}
 	spin_unlock(&vop2->reg_lock);
 }
