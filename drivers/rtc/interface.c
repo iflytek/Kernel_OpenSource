@@ -827,6 +827,12 @@ static int rtc_timer_enqueue(struct rtc_device *rtc, struct rtc_timer *timer)
 
 		alarm.time = rtc_ktime_to_tm(timer->node.expires);
 		alarm.enabled = 1;
+		if (alarm.time.tm_sec == 1) {
+			pr_err ("zxx:%s: fix alarm sec\n", __func__);
+			alarm.time.tm_sec = 0;
+		}
+		pr_err ("%s: now: %ptRt\n", __func__, &tm);
+		pr_err ("%s: alarm: %ptRt\n", __func__, &(alarm.time));
 		err = __rtc_set_alarm(rtc, &alarm);
 		if (err == -ETIME) {
 			pm_stay_awake(rtc->dev.parent);
