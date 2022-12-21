@@ -148,6 +148,8 @@ struct rkcif_hw {
 	bool				is_dma_contig;
 	bool				is_dma32;
 	bool				adapt_to_usbcamerahal;
+	u64				irq_time;
+	bool				is_rk3588s2;
 };
 
 void rkcif_hw_soft_reset(struct rkcif_hw *cif_hw, bool is_rst_iommu);
