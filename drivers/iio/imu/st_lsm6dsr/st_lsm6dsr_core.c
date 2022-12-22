@@ -1987,6 +1987,10 @@ static void st_lsm6dsr_resume_work(struct work_struct *work)
 	if (err < 0)
 		return;
 
+	err = st_lsm6dsr_fifo_init(hw);
+	if (err < 0)
+		return;
+
 	err = st_lsm6dsr_irq_setup(hw);
 	if (err < 0)
 		return;
@@ -1996,36 +2000,42 @@ static void st_lsm6dsr_resume_work(struct work_struct *work)
 		return;
 #endif
 
-	// power on suspened sensors
 	for (i = 0; i < ST_LSM6DSR_ID_MAX; i++) {
 		if (!hw->iio_devs[i])
 			continue;
 
 		sensor = iio_priv(hw->iio_devs[i]);
-		if (!(hw->suspend_mask & BIT(sensor->id)))
-			continue;
 
-		if (sensor->id == ST_LSM6DSR_ID_EXT0 ||
-		    sensor->id == ST_LSM6DSR_ID_EXT1)
-			err = st_lsm6dsr_shub_set_enable(sensor, true);
-		else
-			err = st_lsm6dsr_sensor_set_enable(sensor, true);
-
+		err = st_lsm6dsr_set_full_scale(sensor, sensor->gain);
 		if (err < 0)
 			return;
 
-		if (sensor->id == ST_LSM6DSR_ID_STEP_COUNTER ||
-		    sensor->id == ST_LSM6DSR_ID_GYRO ||
-		    sensor->id == ST_LSM6DSR_ID_ACC ||
-		    sensor->id == ST_LSM6DSR_ID_EXT0 ||
-		    sensor->id == ST_LSM6DSR_ID_EXT1) {
-			err = st_lsm6dsr_set_fifo_mode(hw,
-						       ST_LSM6DSR_FIFO_CONT);
+		err = st_lsm6dsr_update_watermark(sensor, sensor->watermark);
+		if (err < 0)
+			return;
+
+		if (sensor->id == ST_LSM6DSR_ID_GYRO ||
+		    sensor->id == ST_LSM6DSR_ID_ACC) {
+			err = st_lsm6dsr_set_odr(sensor, sensor->odr,
+						 sensor->uodr);
+			if (err < 0)
+				return;
+
+			err = st_lsm6dsr_update_batching(hw->iio_devs[i], 1);
 			if (err < 0)
 				return;
 		}
 
-		hw->suspend_mask &= ~BIT(sensor->id);
+		if (!iio_buffer_enabled(hw->iio_devs[i]))
+			continue;
+
+		// power on suspened sensors
+		if (sensor->id == ST_LSM6DSR_ID_ORIENTATION)
+			err = st_lsm6dsr_embfunc_sensor_set_enable(sensor, true);
+		else
+			err = st_lsm6dsr_update_fifo(hw->iio_devs[i], true);
+		if (err < 0)
+			return;
 	}
 
 	st_lsm6dsr_reset_hwts(hw);
@@ -2326,29 +2336,17 @@ static int __maybe_unused st_lsm6dsr_suspend(struct device *dev)
 			continue;
 
 		sensor = iio_priv(hw->iio_devs[i]);
-		if (!(hw->enable_mask & BIT(sensor->id)))
+
+		if (!iio_buffer_enabled(hw->iio_devs[i]))
 			continue;
 
-		if (hw->enable_mask & (BIT(ST_LSM6DSR_ID_STEP_COUNTER) |
-				       BIT(ST_LSM6DSR_ID_GYRO) |
-				       BIT(ST_LSM6DSR_ID_ACC) |
-				       BIT(ST_LSM6DSR_ID_EXT0) |
-				       BIT(ST_LSM6DSR_ID_EXT1))) {
-			err = st_lsm6dsr_suspend_fifo(hw);
-			if (err < 0)
-				return err;
-		}
-
 		// power off enabled sensors
-		if (sensor->id == ST_LSM6DSR_ID_EXT0 ||
-		    sensor->id == ST_LSM6DSR_ID_EXT1)
-			err = st_lsm6dsr_shub_set_enable(sensor, false);
+		if (sensor->id == ST_LSM6DSR_ID_ORIENTATION)
+			err = st_lsm6dsr_embfunc_sensor_set_enable(sensor, false);
 		else
-			err = st_lsm6dsr_sensor_set_enable(sensor, false);
+			err = st_lsm6dsr_update_fifo(hw->iio_devs[i], false);
 		if (err < 0)
-			return err;
-
-		hw->suspend_mask |= BIT(sensor->id);
+			goto out;
 	}
 
 #ifndef ST_LSM6DSR_PM_REGULATOR_CTL
@@ -2360,6 +2358,7 @@ static int __maybe_unused st_lsm6dsr_suspend(struct device *dev)
 		enable_irq_wake(hw->irq);
 #endif
 
+out:
 	return err < 0 ? err : 0;
 #endif
 

@@ -713,7 +713,7 @@ out:
  * @param  enable: enable/disable batcing in FIFO
  * @return  < 0 if error, 0 otherwise
  */
-static int st_lsm6dsr_update_fifo(struct iio_dev *iio_dev, bool enable)
+int st_lsm6dsr_update_fifo(struct iio_dev *iio_dev, bool enable)
 {
 	struct st_lsm6dsr_sensor *sensor = iio_priv(iio_dev);
 	struct st_lsm6dsr_hw *hw = sensor->hw;
@@ -895,7 +895,7 @@ static const struct iio_buffer_setup_ops st_lsm6dsr_fifo_ops = {
  * @param  hw: ST IMU MEMS hw instance
  * @return  < 0 if error, 0 otherwise
  */
-static int st_lsm6dsr_fifo_init(struct st_lsm6dsr_hw *hw)
+int st_lsm6dsr_fifo_init(struct st_lsm6dsr_hw *hw)
 {
 	return st_lsm6dsr_write_with_mask(hw,
 					  ST_LSM6DSR_REG_FIFO_CTRL4_ADDR,

@@ -625,4 +625,6 @@ int st_lsm6dsr_step_counter_set_enable(struct st_lsm6dsr_sensor *sensor,
 int st_lsm6dsr_reset_step_counter(struct iio_dev *iio_dev);
 int st_lsm6dsr_update_batching(struct iio_dev *iio_dev, bool enable);
 int st_lsm6dsr_reset_hwts(struct st_lsm6dsr_hw *hw);
+int st_lsm6dsr_update_fifo(struct iio_dev *iio_dev, bool enable);
+int st_lsm6dsr_fifo_init(struct st_lsm6dsr_hw *hw);
 #endif /* ST_LSM6DSR_H */
