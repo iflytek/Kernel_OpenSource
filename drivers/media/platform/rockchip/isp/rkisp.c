@@ -3919,6 +3919,20 @@ void rkisp_isp_isr(unsigned int isp_mis,
 			rkisp_write(dev, ISP3X_ISP_ICR, val, true);
 			v4l2_dbg(3, rkisp_debug, &dev->v4l2_dev,
 				 "left isp isr:0x%x\n", val);
+			if (isp_mis & CIF_ISP_FRAME && !(val & CIF_ISP_FRAME)) {
+				int timeout = 40;
+				/* wait isp0 frame end */
+				while (timeout--) {
+					udelay(50);
+					val = rkisp_read(dev, ISP3X_ISP_RIS, true);
+					if (val & CIF_ISP_FRAME)
+						break;
+				}
+				if (val)
+					rkisp_write(dev, ISP3X_ISP_ICR, val, true);
+				if (!timeout)
+					dev_err(dev->dev, "wait isp end timeout\n");
+			}
 		}
 	}
 	v4l2_dbg(3, rkisp_debug, &dev->v4l2_dev,
