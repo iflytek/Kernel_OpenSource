@@ -813,6 +813,16 @@ static int ucs12cm0_resume(struct device *dev)
 	if (ret < 0)
 		return ret;
 
+	if (iio_buffer_enabled(indio_dev)) {
+		ret = ucs12cm0_set_samp_freq(data, data->hz, data->uhz);
+		if (ret < 0)
+			return ret;
+
+		ret = ucs12cm0_active(data->client, 1);
+		if (ret < 0)
+			return ret;
+	}
+
 	return 0;
 }
 
