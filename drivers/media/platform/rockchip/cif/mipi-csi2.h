@@ -158,6 +158,7 @@ struct csi2_dev {
 	int			dsi_input_en;
 	u32			csi_idx;
 	const char		*dev_name;
+	struct v4l2_subdev	*terminal_sensor_sd;
 };
 
 u32 rkcif_csi2_get_sof(struct csi2_dev *csi2_dev);
