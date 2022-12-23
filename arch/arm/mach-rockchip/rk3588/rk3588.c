@@ -63,6 +63,10 @@ DECLARE_GLOBAL_DATA_PTR;
 #define EMMC_IOC_GPIO2D_DS_L		0x58
 #define EMMC_IOC_GPIO2D_DS_H		0x5c
 
+#define VOP_M0_PRIORITY_REG		0xfdf82008
+#define VOP_M1_PRIORITY_REG		0xfdf82208
+#define QOS_PRIORITY_LEVEL(h, l)	((((h) & 7) << 8) | ((l) & 7))
+
 #define CRU_BASE			0xfd7c0000
 #define CRU_SOFTRST_CON77		0x0b34
 
@@ -925,6 +929,12 @@ int arch_cpu_init(void)
 
 	/* Select usb otg0 phy status to 0 that make rockusb can work at high-speed */
 	writel(0x00080008, USBGRF_BASE + USB_GRF_USB3OTG0_CON1);
+	/*
+	 * set VOP M0 and VOP M1 to priority 0x303,then
+	 * Peri > VOP > ISP/VICAP > other
+	 */
+	writel(QOS_PRIORITY_LEVEL(3, 3), VOP_M0_PRIORITY_REG);
+	writel(QOS_PRIORITY_LEVEL(3, 3), VOP_M1_PRIORITY_REG);
 
 	return 0;
 }
