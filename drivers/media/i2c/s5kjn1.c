@@ -203,6 +203,9 @@ struct s5kjn1 {
 	struct proc_dir_entry *procfs;
 	char name[128];
 	bool file_ready;
+	atomic_t		reset_cnt;
+	u64			last_timestamp;
+	u64			cur_timestamp;
 };
 
 #define to_s5kjn1(sd) container_of(sd, struct s5kjn1, subdev)
@@ -1372,6 +1375,44 @@ static void s5kjn1_get_rgb_params(struct s5kjn1 *s5kjn1,
 	memcpy(params, &s5kjn1->rgb_params, sizeof(struct s5kjn1_rgb_params));
 }
 
+static u64 get_time_diff_us(u64 last_time, u64 cur_time) {
+	return (cur_time - last_time) / 1000;
+}
+
+static void s5kjn1_get_vicap_rst_inf(struct s5kjn1 *s5kjn1,
+				      struct rkmodule_vicap_reset_info *rst_info)
+{
+	struct i2c_client *client = s5kjn1->client;
+
+	if (atomic_read(&s5kjn1->reset_cnt) > 10) {
+		rst_info->is_reset = 1;
+		dev_err(&client->dev, "%s: rst_info->is_reset:%d.\n",
+				__func__, rst_info->is_reset);
+	}
+}
+
+static void s5kjn1_set_vicap_rst_inf(struct s5kjn1 *s5kjn1,
+				      struct rkmodule_vicap_reset_info rst_info)
+{
+	struct i2c_client *client = s5kjn1->client;
+	u64 diff_time_us = 0;
+
+	s5kjn1->cur_timestamp = ktime_get_ns();
+	diff_time_us = get_time_diff_us(s5kjn1->last_timestamp, s5kjn1->cur_timestamp);
+
+	dev_info(&client->dev, "%s: diff_time_us:%lld us.\n",
+			__func__, diff_time_us);
+
+	/* is_reset & err time < 30ms, cnt add */
+	if (rst_info.is_reset && (diff_time_us < 30000))
+		atomic_inc_return(&s5kjn1->reset_cnt);
+	else
+		atomic_set(&s5kjn1->reset_cnt, 0);
+
+	dev_info(&client->dev, "%s: s5kjn1->reset_cnt:%d.\n",
+			__func__,atomic_read(&s5kjn1->reset_cnt));
+}
+
 static long s5kjn1_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 {
 	struct s5kjn1 *s5kjn1 = to_s5kjn1(sd);
@@ -1439,6 +1480,12 @@ static long s5kjn1_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 	case RKMODULE_GET_RGB_PARAMS:
 		s5kjn1_get_rgb_params(s5kjn1, (struct s5kjn1_rgb_params *)arg);
 		break;
+	case RKMODULE_GET_VICAP_RST_INFO:
+		s5kjn1_get_vicap_rst_inf(s5kjn1, (struct rkmodule_vicap_reset_info *)arg);
+		break;
+	case RKMODULE_SET_VICAP_RST_INFO:
+		s5kjn1_set_vicap_rst_inf(s5kjn1, *(struct rkmodule_vicap_reset_info *)arg);
+		break;
 	default:
 		ret = -ENOIOCTLCMD;
 		break;
@@ -1457,9 +1504,9 @@ static long s5kjn1_compat_ioctl32(struct v4l2_subdev *sd,
 	struct rkmodule_hdr_cfg *hdr;
 	struct rkmodule_channel_info *ch_info;
 	struct s5kjn1_rgb_params *rgb_params;
-
 	long ret;
 	u32 stream = 0;
+	struct rkmodule_vicap_reset_info *vicap_rst_inf;
 
 	switch (cmd) {
 	case RKMODULE_GET_MODULE_INFO:
@@ -1561,7 +1608,33 @@ static long s5kjn1_compat_ioctl32(struct v4l2_subdev *sd,
 		}
 		kfree(rgb_params);
 		break;
-
+	case RKMODULE_GET_VICAP_RST_INFO:
+		vicap_rst_inf = kzalloc(sizeof(*vicap_rst_inf), GFP_KERNEL);
+		if (!vicap_rst_inf) {
+			ret = -ENOMEM;
+			return ret;
+		}
+		ret = s5kjn1_ioctl(sd, cmd, vicap_rst_inf);
+		if (!ret) {
+			ret = copy_to_user(up, vicap_rst_inf, sizeof(*vicap_rst_inf));
+			if (ret)
+				ret = -EFAULT;
+		}
+		kfree(vicap_rst_inf);
+		break;
+	case RKMODULE_SET_VICAP_RST_INFO:
+		vicap_rst_inf = kzalloc(sizeof(*vicap_rst_inf), GFP_KERNEL);
+		if (!vicap_rst_inf) {
+			ret = -ENOMEM;
+			return ret;
+		}
+		ret = copy_from_user(vicap_rst_inf, up, sizeof(*vicap_rst_inf));
+		if (!ret)
+			ret = s5kjn1_ioctl(sd, cmd, vicap_rst_inf);
+		else
+			ret = -EFAULT;
+		kfree(vicap_rst_inf);
+		break;
 	default:
 		ret = -ENOIOCTLCMD;
 		break;
@@ -1596,6 +1669,7 @@ static int __s5kjn1_start_stream(struct s5kjn1 *s5kjn1)
 	if (ret)
 		return ret;
 
+	atomic_set(&s5kjn1->reset_cnt, 0);
 	return s5kjn1_write_reg(s5kjn1->client, S5KJN1_REG_CTRL_MODE,
 		S5KJN1_REG_VALUE_08BIT, S5KJN1_MODE_STREAMING);
 }
@@ -1604,6 +1678,8 @@ static int __s5kjn1_stop_stream(struct s5kjn1 *s5kjn1)
 {
 	if (s5kjn1->is_thunderboot)
 		s5kjn1->is_first_streamoff = true;
+
+	atomic_set(&s5kjn1->reset_cnt, 0);
 	return s5kjn1_write_reg(s5kjn1->client, S5KJN1_REG_CTRL_MODE,
 		S5KJN1_REG_VALUE_08BIT, S5KJN1_MODE_SW_STANDBY);
 }
