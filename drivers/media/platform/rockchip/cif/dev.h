@@ -800,6 +800,7 @@ struct rkcif_device {
 	spinlock_t			buffree_lock;
 	struct rkcif_timer		reset_watchdog_timer;
 	struct rkcif_work_struct	reset_work;
+	struct work_struct		stream_work;
 	int				id_use_cnt;
 	unsigned int			csi_host_idx;
 	unsigned int			dvp_sof_in_oneframe;

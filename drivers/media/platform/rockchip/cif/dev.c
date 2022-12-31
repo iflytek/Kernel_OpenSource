@@ -1056,6 +1056,14 @@ static void rkcif_sensor_streaming_cb(void *data)
 	v4l2_subdev_call(subdevs, video, s_stream, 1);
 }
 
+static void rkcif_sensor_streaming_work(struct work_struct *work)
+{
+	struct rkcif_device *dev = container_of(work,
+						struct rkcif_device,
+						stream_work);
+	v4l2_subdev_call(dev->terminal_sensor.sd, video, s_stream, 1);
+}
+
 /*
  * stream-on order: isp_subdev, mipi dphy, sensor
  * stream-off order: mipi dphy, sensor, isp_subdev
@@ -1101,7 +1109,10 @@ static int rkcif_pipeline_set_stream(struct rkcif_pipeline *p, bool on)
 				cif_dev->tb_client.cb = rkcif_sensor_streaming_cb;
 				rk_tb_client_register_cb(&cif_dev->tb_client);
 			} else {
-				ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
+				if (p->subdevs[i] == cif_dev->terminal_sensor.sd && on)
+					schedule_work(&cif_dev->stream_work);
+				else
+					ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
 			}
 			if (on && ret < 0 && ret != -ENOIOCTLCMD && ret != -ENODEV)
 				goto err_stream_off;
@@ -1174,7 +1185,10 @@ static int rkcif_pipeline_set_stream(struct rkcif_pipeline *p, bool on)
 					cif_dev->tb_client.cb = rkcif_sensor_streaming_cb;
 					rk_tb_client_register_cb(&cif_dev->tb_client);
 				} else {
-					ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
+					if (p->subdevs[i] == cif_dev->terminal_sensor.sd && on)
+						schedule_work(&cif_dev->stream_work);
+					else
+						ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
 				}
 				if (on && ret < 0 && ret != -ENOIOCTLCMD && ret != -ENODEV)
 					goto err_stream_off;
@@ -1844,6 +1858,7 @@ static void rkcif_init_reset_monitor(struct rkcif_device *dev)
 	timer_setup(&timer->timer, rkcif_reset_watchdog_timer_handler, 0);
 
 	INIT_WORK(&dev->reset_work.work, rkcif_reset_work);
+	INIT_WORK(&dev->stream_work, rkcif_sensor_streaming_work);
 }
 
 int rkcif_plat_init(struct rkcif_device *cif_dev, struct device_node *node, int inf_id)
