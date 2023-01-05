@@ -40,7 +40,7 @@ endchoice
 config ROCKCHIP_CIF_USE_MONITOR
 	bool "rkcif use monitor"
 	depends on VIDEO_ROCKCHIP_CIF
-	default y
+	default n
 	help
 	  Support for CIF to monitor capture error.
 
@@ -51,7 +51,7 @@ config ROCKCHIP_CIF_MONITOR_MODE
 
 config ROCKCHIP_CIF_MONITOR_START_FRAME
 	hex "the frame id to start monitor"
-	default 2
+	default 0
 	depends on ROCKCHIP_CIF_USE_MONITOR
 
 config ROCKCHIP_CIF_MONITOR_CYCLE

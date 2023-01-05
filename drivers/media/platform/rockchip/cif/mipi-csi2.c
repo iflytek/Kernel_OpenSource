@@ -118,10 +118,6 @@ static void csi2_update_sensor_info(struct csi2_dev *csi2)
 	}
 
 	get_remote_terminal_sensor(&csi2->sd, &terminal_sensor_sd);
-	csi2->terminal_sensor_sd = terminal_sensor_sd;
-
-	if (terminal_sensor_sd)
-		v4l2_info(&csi2->sd, "terminal_sensor_sd name(%s)\n", terminal_sensor_sd->name);
 	ret = v4l2_subdev_call(terminal_sensor_sd, core, ioctl,
 				RKMODULE_GET_CSI_DSI_INFO, &csi2->dsi_input_en);
 	if (ret) {
@@ -752,7 +748,6 @@ static irqreturn_t rk_csirx_irq1_handler(int irq, void *ctx)
 	char err_str[CSI_ERRSTR_LEN] = {0};
 	char vc_info[CSI_VCINFO_LEN] = {0};
 	bool is_add_cnt = false;
-	struct rkmodule_vicap_reset_info rst_info;
 
 	val = read_csihost_reg(csi2->base, CSIHOST_ERR1);
 	if (val) {
@@ -827,15 +822,8 @@ static irqreturn_t rk_csirx_irq1_handler(int irq, void *ctx)
 			atomic_notifier_call_chain(&g_csi_host_chain,
 						   err_stat,
 						   &csi2->csi_idx);
-			/* report reset state to sensor */
-			if (csi2->terminal_sensor_sd) {
-				rst_info.is_reset = 1;
-				v4l2_subdev_call(csi2->terminal_sensor_sd, core, ioctl,
-						 RKMODULE_SET_VICAP_RST_INFO, &rst_info);
-				v4l2_err(&csi2->sd,
-					 "%s: set reset flag to sensor!!\n", __func__);
-			}
 		}
+
 	}
 
 	return IRQ_HANDLED;
