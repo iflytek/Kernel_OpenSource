@@ -151,9 +151,6 @@ struct ov02b10 {
 	bool			has_init_exp;
 	struct preisp_hdrae_exp_s init_hdrae_exp;
 	u8			flip;
-	atomic_t		reset_cnt;
-	u64			last_timestamp;
-	u64			cur_timestamp;
 };
 
 #define to_ov02b10(sd) container_of(sd, struct ov02b10, subdev)
@@ -573,44 +570,6 @@ static void ov02b10_get_module_inf(struct ov02b10 *ov02b10,
 	strlcpy(inf->base.lens, ov02b10->len_name, sizeof(inf->base.lens));
 }
 
-static u64 get_time_diff_us(u64 last_time, u64 cur_time) {
-	return (cur_time - last_time) / 1000;
-}
-
-static void ov02b10_get_vicap_rst_inf(struct ov02b10 *ov02b10,
-				      struct rkmodule_vicap_reset_info *rst_info)
-{
-	struct i2c_client *client = ov02b10->client;
-
-	if (atomic_read(&ov02b10->reset_cnt) > 3) {
-		rst_info->is_reset = 1;
-		dev_info(&client->dev, "%s: rst_info->is_reset:%d.\n",
-			__func__, rst_info->is_reset);
-	}
-}
-
-static void ov02b10_set_vicap_rst_inf(struct ov02b10 *ov02b10,
-				      struct rkmodule_vicap_reset_info rst_info)
-{
-	struct i2c_client *client = ov02b10->client;
-	u64 diff_time_us = 0;
-
-	ov02b10->cur_timestamp = ktime_get_ns();
-	diff_time_us = get_time_diff_us(ov02b10->last_timestamp, ov02b10->cur_timestamp);
-
-	dev_info(&client->dev, "%s: diff_time_us:%lld us.\n",
-			__func__, diff_time_us);
-
-	if (rst_info.is_reset && (diff_time_us < 30000))
-		atomic_inc_return(&ov02b10->reset_cnt);
-	else
-		atomic_set(&ov02b10->reset_cnt, 0);
-
-	ov02b10->last_timestamp = ov02b10->cur_timestamp;
-	dev_info(&client->dev, "%s: ov02b10->reset_cnt:%d.\n",
-			__func__,atomic_read(&ov02b10->reset_cnt));
-}
-
 static long ov02b10_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 {
 	struct ov02b10 *ov02b10 = to_ov02b10(sd);
@@ -646,12 +605,6 @@ static long ov02b10_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 			ret = ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE,
 						OV02B10_MODE_SW_STANDBY);
 		break;
-	case RKMODULE_GET_VICAP_RST_INFO:
-		ov02b10_get_vicap_rst_inf(ov02b10, (struct rkmodule_vicap_reset_info *)arg);
-		break;
-	case RKMODULE_SET_VICAP_RST_INFO:
-		ov02b10_set_vicap_rst_inf(ov02b10, *(struct rkmodule_vicap_reset_info *)arg);
-		break;
 	default:
 		ret = -ENOIOCTLCMD;
 		break;
@@ -672,7 +625,6 @@ static long ov02b10_compat_ioctl32(struct v4l2_subdev *sd,
 	long ret;
 	u32 cg = 0;
 	u32 stream = 0;
-	struct rkmodule_vicap_reset_info *vicap_rst_inf;
 
 	switch (cmd) {
 	case RKMODULE_GET_MODULE_INFO:
@@ -761,33 +713,6 @@ static long ov02b10_compat_ioctl32(struct v4l2_subdev *sd,
 		else
 			ret = -EFAULT;
 		break;
-	case RKMODULE_GET_VICAP_RST_INFO:
-		vicap_rst_inf = kzalloc(sizeof(*vicap_rst_inf), GFP_KERNEL);
-		if (!vicap_rst_inf) {
-			ret = -ENOMEM;
-			return ret;
-		}
-		ret = ov02b10_ioctl(sd, cmd, vicap_rst_inf);
-		if (!ret) {
-			ret = copy_to_user(up, vicap_rst_inf, sizeof(*vicap_rst_inf));
-			if (ret)
-				ret = -EFAULT;
-		}
-		kfree(vicap_rst_inf);
-		break;
-	case RKMODULE_SET_VICAP_RST_INFO:
-		vicap_rst_inf = kzalloc(sizeof(*vicap_rst_inf), GFP_KERNEL);
-		if (!vicap_rst_inf) {
-			ret = -ENOMEM;
-			return ret;
-		}
-		ret = copy_from_user(vicap_rst_inf, up, sizeof(*vicap_rst_inf));
-		if (!ret)
-			ret = ov02b10_ioctl(sd, cmd, vicap_rst_inf);
-		else
-			ret = -EFAULT;
-		kfree(vicap_rst_inf);
-		break;
 	default:
 		ret = -ENOIOCTLCMD;
 		break;
@@ -818,18 +743,12 @@ static int __ov02b10_start_stream(struct ov02b10 *ov02b10)
 			return ret;
 		}
 	}
-	/* init state */
-	atomic_set(&ov02b10->reset_cnt, 0);
-	ov02b10->last_timestamp = 0;
-	ov02b10->cur_timestamp = 0;
-
 	return ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE, OV02B10_MODE_STREAMING);
 }
 
 static int __ov02b10_stop_stream(struct ov02b10 *ov02b10)
 {
 	ov02b10->has_init_exp = false;
-	atomic_set(&ov02b10->reset_cnt, 0);
 	return ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE, OV02B10_MODE_SW_STANDBY);
 }
 

@@ -216,9 +216,6 @@ struct gc8034 {
 #endif
 	struct rkmodule_inf	module_inf;
 	struct rkmodule_awb_cfg	awb_cfg;
-	atomic_t		reset_cnt;
-	u64			last_timestamp;
-	u64			cur_timestamp;
 };
 
 #define to_gc8034(sd) container_of(sd, struct gc8034, subdev)
@@ -2060,44 +2057,6 @@ static int gc8034_get_channel_info(struct gc8034 *gc8034, struct rkmodule_channe
 	return 0;
 }
 
-static u64 get_time_diff_us(u64 last_time, u64 cur_time) {
-	return (cur_time - last_time) / 1000;
-}
-
-static void gc8034_get_vicap_rst_inf(struct gc8034 *gc8034,
-				      struct rkmodule_vicap_reset_info *rst_info)
-{
-	struct i2c_client *client = gc8034->client;
-
-	if (atomic_read(&gc8034->reset_cnt) > 10) {
-		rst_info->is_reset = 1;
-		dev_info(&client->dev, "%s: rst_info->is_reset:%d.\n",
-			__func__, rst_info->is_reset);
-	}
-}
-
-static void gc8034_set_vicap_rst_inf(struct gc8034 *gc8034,
-				      struct rkmodule_vicap_reset_info rst_info)
-{
-	struct i2c_client *client = gc8034->client;
-	u64 diff_time_us = 0;
-
-	gc8034->cur_timestamp = ktime_get_ns();
-	diff_time_us = get_time_diff_us(gc8034->last_timestamp, gc8034->cur_timestamp);
-
-	dev_info(&client->dev, "%s: diff_time_us:%lld us.\n",
-			__func__, diff_time_us);
-
-	if (rst_info.is_reset && (diff_time_us < 30000))
-		atomic_inc_return(&gc8034->reset_cnt);
-	else
-		atomic_set(&gc8034->reset_cnt, 0);
-
-	gc8034->last_timestamp = gc8034->cur_timestamp;
-	dev_info(&client->dev, "%s: gc8034->reset_cnt:%d.\n",
-			__func__,atomic_read(&gc8034->reset_cnt));
-}
-
 static long gc8034_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 {
 	struct gc8034 *gc8034 = to_gc8034(sd);
@@ -2142,12 +2101,6 @@ static long gc8034_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 		ch_info = (struct rkmodule_channel_info *)arg;
 		ret = gc8034_get_channel_info(gc8034, ch_info);
 		break;
-	case RKMODULE_GET_VICAP_RST_INFO:
-		gc8034_get_vicap_rst_inf(gc8034, (struct rkmodule_vicap_reset_info *)arg);
-		break;
-	case RKMODULE_SET_VICAP_RST_INFO:
-		gc8034_set_vicap_rst_inf(gc8034, *(struct rkmodule_vicap_reset_info *)arg);
-		break;
 	default:
 		ret = -ENOTTY;
 		break;
@@ -2166,7 +2119,6 @@ static long gc8034_compat_ioctl32(struct v4l2_subdev *sd,
 	long ret = 0;
 	u32 stream = 0;
 	struct rkmodule_channel_info *ch_info;
-	struct rkmodule_vicap_reset_info *vicap_rst_inf;
 
 	switch (cmd) {
 	case RKMODULE_GET_MODULE_INFO:
@@ -2219,33 +2171,6 @@ static long gc8034_compat_ioctl32(struct v4l2_subdev *sd,
 				ret = -EFAULT;
 		}
 		kfree(ch_info);
-		break;
-	case RKMODULE_GET_VICAP_RST_INFO:
-		vicap_rst_inf = kzalloc(sizeof(*vicap_rst_inf), GFP_KERNEL);
-		if (!vicap_rst_inf) {
-			ret = -ENOMEM;
-			return ret;
-		}
-		ret = gc8034_ioctl(sd, cmd, vicap_rst_inf);
-		if (!ret) {
-			ret = copy_to_user(up, vicap_rst_inf, sizeof(*vicap_rst_inf));
-			if (ret)
-				ret = -EFAULT;
-		}
-		kfree(vicap_rst_inf);
-		break;
-	case RKMODULE_SET_VICAP_RST_INFO:
-		vicap_rst_inf = kzalloc(sizeof(*vicap_rst_inf), GFP_KERNEL);
-		if (!vicap_rst_inf) {
-			ret = -ENOMEM;
-			return ret;
-		}
-		ret = copy_from_user(vicap_rst_inf, up, sizeof(*vicap_rst_inf));
-		if (!ret)
-			ret = gc8034_ioctl(sd, cmd, vicap_rst_inf);
-		else
-			ret = -EFAULT;
-		kfree(vicap_rst_inf);
 		break;
 	default:
 		ret = -ENOTTY;
@@ -2457,11 +2382,6 @@ static int __gc8034_start_stream(struct gc8034 *gc8034)
 	if (ret)
 		return ret;
 
-	/* init state */
-	atomic_set(&gc8034->reset_cnt, 0);
-	gc8034->last_timestamp = 0;
-	gc8034->cur_timestamp = 0;
-
 	/* In case these controls are set before streaming */
 	mutex_unlock(&gc8034->mutex);
 	ret = v4l2_ctrl_handler_setup(&gc8034->ctrl_handler);
@@ -2491,7 +2411,7 @@ static int __gc8034_stop_stream(struct gc8034 *gc8034)
 	ret |= gc8034_write_reg(gc8034->client,
 		GC8034_REG_CTRL_MODE,
 		GC8034_MODE_SW_STANDBY);
-	atomic_set(&gc8034->reset_cnt, 0);
+
 	return ret;
 }
 
