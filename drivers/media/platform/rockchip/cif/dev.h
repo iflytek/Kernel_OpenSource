@@ -517,6 +517,7 @@ struct rkcif_stream {
 	struct rkcif_skip_info		skip_info;
 	struct tasklet_struct		vb_done_tasklet;
 	struct list_head		vb_done_list;
+	unsigned int			frame_loss_cnt;
 	int				last_rx_buf_idx;
 	int				last_frame_idx;
 	bool				stopping;

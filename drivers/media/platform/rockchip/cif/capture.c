@@ -2296,21 +2296,27 @@ static int rkcif_assign_new_buffer_update(struct rkcif_stream *stream,
 			rkcif_write_register(dev, frm_addr_y, dummy_buf->dma_addr);
 			if (stream->cif_fmt_out->fmt_type != CIF_FMT_TYPE_RAW)
 				rkcif_write_register(dev, frm_addr_uv, dummy_buf->dma_addr);
-			v4l2_info(&dev->v4l2_dev,
-				  "not active buffer, use dummy buffer, %s stream[%d]\n",
-				  (mbus_cfg->type == V4L2_MBUS_CSI2_DPHY ||
-				  mbus_cfg->type == V4L2_MBUS_CSI2_CPHY ||
-				  mbus_cfg->type == V4L2_MBUS_CCP2) ? "mipi/lvds" : "dvp",
-				  stream->id);
+			stream->frame_loss_cnt++;
+			if (stream->frame_loss_cnt <= 30 ||
+			    (stream->frame_loss_cnt % 30 == 0))
+				v4l2_info(&dev->v4l2_dev,
+					  "not active buffer, use dummy buffer, %s stream[%d]\n",
+					  (mbus_cfg->type == V4L2_MBUS_CSI2_DPHY ||
+					  mbus_cfg->type == V4L2_MBUS_CSI2_CPHY ||
+					  mbus_cfg->type == V4L2_MBUS_CCP2) ? "mipi/lvds" : "dvp",
+					  stream->id);
 		} else {
-				ret = -EINVAL;
-			v4l2_dbg(3, rkcif_debug, &dev->v4l2_dev,
-				"not active buffer, lack_buf_cnt %d, stop capture, %s stream[%d]\n",
-				stream->lack_buf_cnt,
-				(mbus_cfg->type == V4L2_MBUS_CSI2_DPHY ||
-				mbus_cfg->type == V4L2_MBUS_CSI2_CPHY ||
-				mbus_cfg->type == V4L2_MBUS_CCP2) ? "mipi/lvds" : "dvp",
-				stream->id);
+			stream->frame_loss_cnt++;
+			ret = -EINVAL;
+			if (stream->frame_loss_cnt <= 30 ||
+			    (stream->frame_loss_cnt % 30 == 0))
+				v4l2_info(&dev->v4l2_dev,
+					  "not active buffer, lack_buf_cnt %d, stop capture, %s stream[%d]\n",
+					  stream->lack_buf_cnt,
+					  (mbus_cfg->type == V4L2_MBUS_CSI2_DPHY ||
+					  mbus_cfg->type == V4L2_MBUS_CSI2_CPHY ||
+					  mbus_cfg->type == V4L2_MBUS_CCP2) ? "mipi/lvds" : "dvp",
+					  stream->id);
 		}
 	}
 	spin_unlock_irqrestore(&stream->vbq_lock, flags);
@@ -3240,6 +3246,8 @@ static int rkcif_csi_channel_set_v1(struct rkcif_stream *stream,
 			dma_en = CSI_DMA_ENABLE;
 		else
 			dma_en = LVDS_DMAEN_RV1106;
+	} else {
+		v4l2_info(&dev->v4l2_dev, "Err: %s not dma en\n", __func__);
 	}
 	if (mbus_type == V4L2_MBUS_CSI2_DPHY ||
 	    mbus_type == V4L2_MBUS_CSI2_CPHY) {
@@ -3618,6 +3626,7 @@ static void rkcif_check_buffer_update_pingpong(struct rkcif_stream *stream,
 		}
 		if (stream->lack_buf_cnt)
 			stream->lack_buf_cnt--;
+		stream->frame_loss_cnt--;
 	}
 	spin_unlock_irqrestore(&stream->vbq_lock, flags);
 	if (stream->to_en_dma)
@@ -4066,6 +4075,22 @@ static void rkcif_detach_sync_mode(struct rkcif_device *cif_dev)
 	mutex_unlock(&hw->dev_lock);
 }
 
+static int rkcif_get_ctrl0_reg_value(struct rkcif_stream *stream)
+{
+	struct rkcif_device *cif_dev = stream->cifdev;
+	struct v4l2_mbus_config *mbus_cfg = &cif_dev->active_sensor->mbus;
+	u32 val = 0;
+
+	if (mbus_cfg->type == V4L2_MBUS_CSI2_DPHY ||
+	    mbus_cfg->type == V4L2_MBUS_CSI2_CPHY)
+		val = rkcif_read_register(cif_dev, get_reg_index_of_id_ctrl0(stream->id));
+	else if (mbus_cfg->type == V4L2_MBUS_CCP2)
+		val = rkcif_read_register(cif_dev, get_reg_index_of_lvds_id_ctrl0(stream->id));
+	else
+		val = rkcif_read_register(cif_dev, CIF_REG_DVP_CTRL);
+	return val;
+}
+
 void rkcif_do_stop_stream(struct rkcif_stream *stream,
 			  unsigned int mode)
 {
@@ -4082,11 +4107,13 @@ void rkcif_do_stop_stream(struct rkcif_stream *stream,
 	u32 frame_time_ns = 0;
 	u64 cur_time = 0;
 	u64 fs_time = 0;
+	u32 ctrl0 = 0;
 
 	mutex_lock(&dev->stream_lock);
 
-	v4l2_info(&dev->v4l2_dev, "stream[%d] start stopping, total mode 0x%x, cur 0x%x\n",
-		stream->id, stream->cur_stream_mode, mode);
+	ctrl0 = rkcif_get_ctrl0_reg_value(stream);
+	v4l2_info(&dev->v4l2_dev, "stream[%d] start stopping, total mode 0x%x, cur 0x%x, frm_num %d, ctrl0 0x%x\n",
+		  stream->id, stream->cur_stream_mode, mode, stream->frame_idx, ctrl0);
 
 	if (mode == stream->cur_stream_mode) {
 		stream->stopping = true;
@@ -5140,8 +5167,10 @@ int rkcif_do_start_stream(struct rkcif_stream *stream, unsigned int mode)
 		v4l2_err(v4l2_dev, "stream in busy state\n");
 		goto destroy_buf;
 	}
-	if (stream->dma_en == 0)
+	if (stream->dma_en == 0) {
 		stream->fs_cnt_in_single_frame = 0;
+		stream->frame_loss_cnt = 0;
+	}
 	if (stream->is_line_wake_up)
 		stream->is_line_inten = true;
 	else
@@ -5590,6 +5619,7 @@ void rkcif_stream_init(struct rkcif_device *dev, u32 id)
 	stream->buf_owner = 0;
 	stream->buf_replace_cnt = 0;
 	stream->is_stop_capture = false;
+	stream->frame_loss_cnt = 0;
 }
 
 static int rkcif_fh_open(struct file *filp)
@@ -9114,9 +9144,11 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 		if (intstat & CSI_SIZE_ERR) {
 			cif_dev->irq_stats.csi_size_err_cnt++;
 			rkcif_write_register_or(cif_dev, CIF_REG_MIPI_LVDS_CTRL, 0x000A0000);
-			v4l2_err(&cif_dev->v4l2_dev,
-				 "ERROR: csi size err, intstat:0x%x, lastline:%d!!\n",
-				 intstat, lastline);
+			if (cif_dev->irq_stats.csi_size_err_cnt <= 30 ||
+			    (cif_dev->irq_stats.csi_size_err_cnt % 30 == 0))
+				v4l2_err(&cif_dev->v4l2_dev,
+					 "ERROR: csi size err, intstat:0x%x, lastline:%d, ktime %u\n",
+					 intstat, lastline, (u32)(ktime_get_ns() / 1000000));
 			return;
 		}
 

@@ -352,6 +352,10 @@ static void rkcif_show_format(struct rkcif_device *dev, struct seq_file *f)
 		}
 		seq_printf(f, "\t\t\tall err count:%llu\n", dev->irq_stats.all_err_cnt);
 		seq_printf(f, "\t\t\tframe dma end:%llu\n", dev->irq_stats.all_frm_end_cnt);
+		seq_printf(f, "\tframe loss:%d %d %d %d\n", dev->stream[0].frame_loss_cnt,
+			   dev->stream[1].frame_loss_cnt,
+			   dev->stream[2].frame_loss_cnt,
+			   dev->stream[3].frame_loss_cnt);
 	}
 }
 
