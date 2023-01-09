@@ -1156,12 +1156,10 @@ static int s5kjn1_get_fmt(struct v4l2_subdev *sd,
 	struct s5kjn1 *s5kjn1 = to_s5kjn1(sd);
 	const struct s5kjn1_mode *mode = s5kjn1->cur_mode;
 
-	mutex_lock(&s5kjn1->mutex);
 	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
 #ifdef CONFIG_VIDEO_V4L2_SUBDEV_API
 		fmt->format = *v4l2_subdev_get_try_format(sd, cfg, fmt->pad);
 #else
-		mutex_unlock(&s5kjn1->mutex);
 		return -ENOTTY;
 #endif
 	} else {
@@ -1170,7 +1168,6 @@ static int s5kjn1_get_fmt(struct v4l2_subdev *sd,
 		fmt->format.code = mode->bus_fmt;
 		fmt->format.field = V4L2_FIELD_NONE;
 	}
-	mutex_unlock(&s5kjn1->mutex);
 
 	return 0;
 }
@@ -1228,9 +1225,7 @@ static int s5kjn1_g_frame_interval(struct v4l2_subdev *sd,
 	struct s5kjn1 *s5kjn1 = to_s5kjn1(sd);
 	const struct s5kjn1_mode *mode = s5kjn1->cur_mode;
 
-	mutex_lock(&s5kjn1->mutex);
 	fi->interval = mode->max_fps;
-	mutex_unlock(&s5kjn1->mutex);
 
 	return 0;
 }
