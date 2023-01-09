@@ -249,6 +249,9 @@ end:
 	if (i == hw_dev->num_clk_rate_tbl)
 		i--;
 
+	if (dev->isp_sdev.in_frm.width > CIF_ISP_INPUT_W_MAX_V30)
+		i = hw_dev->num_clk_rate_tbl - 1;
+
 	/* set isp clock rate */
 	rkisp_set_clk_rate(hw_dev->clks[0], hw_dev->clk_rate_tbl[i].clk_rate * 1000000UL);
 	if (hw_dev->is_unite)
