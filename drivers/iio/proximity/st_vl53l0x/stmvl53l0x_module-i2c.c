@@ -185,8 +185,10 @@ static int stmvl53l0x_suspend(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	struct stmvl53l0x_data *data = i2c_get_clientdata(client);
 
-	flush_work(&data->wakeup_work);
-
+	cancel_work_sync(&data->wakeup_work);
+	//flush_work(&data->wakeup_work);
+	if (data->irq > 0)
+		disable_irq(data->irq);
 	return 0;
 }
 
@@ -195,6 +197,8 @@ static int stmvl53l0x_resume(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	struct stmvl53l0x_data *data = i2c_get_clientdata(client);
 
+	if (data->irq)
+		enable_irq(data->irq);
 	data->reset = 1;
 	schedule_work(&data->wakeup_work);
 
