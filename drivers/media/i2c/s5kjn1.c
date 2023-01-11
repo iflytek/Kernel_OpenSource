@@ -139,6 +139,7 @@ struct s5kjn1_mode {
 	u32 exp_def;
 	u32 mipi_freq_idx;
 	u32 bpp;
+	const struct regval *global_reg_list;
 	const struct regval *reg_list;
 	u32 hdr_mode;
 	const struct other_data *spd;
@@ -207,7 +208,7 @@ struct s5kjn1 {
 
 #define to_s5kjn1(sd) container_of(sd, struct s5kjn1, subdev)
 
-static const struct regval s5kjn1_10bit_4080x3072_dphy_30fps_regs[] = {
+static const struct regval s5kjn1_10bit_global_regs[] = {
 	{0x6028, 0x4000}, // Page pointer HW
 	{0x0000, 0x0003}, // Setfile Version
 	{0x0000, 0x38E1}, // JN1( Sensor ID)
@@ -251,6 +252,10 @@ static const struct regval s5kjn1_10bit_4080x3072_dphy_30fps_regs[] = {
 	{0x0118, 0x0002},
 	{0x011A, 0x0001},
 
+	{REG_NULL, 0x00},
+};
+
+static const struct regval s5kjn1_10bit_4080x3072_dphy_30fps_regs[] = {
 	{0x6028, 0x2400}, // Mode setting
 	{0x602A, 0x1A28},
 	{0x6F12, 0x4C00},
@@ -535,49 +540,6 @@ static const struct regval s5kjn1_10bit_4080x3072_dphy_30fps_regs[] = {
 
 /* Attention: only support Tetra-Bayer pattern  output*/
 static const struct regval s5kjn1_10bit_8128x6144_dphy_10fps_regs[] = {
-	{0x6028, 0x4000}, // Page pointer HW
-	{0x0000, 0x0003}, // Setfile Version
-	{0x0000, 0x38E1}, // JN1( Sensor ID)
-	{0x001E, 0x0007}, // V07
-
-	{0x6028, 0x4000}, // Init setting
-	{0x6010, 0x0001},
-	{DELAY_MS, 5}, //Delay 5ms
-	{0x6226, 0x0001},
-	{DELAY_MS, 10}, //Delay 10ms
-	{0x6028, 0x2400}, //Global, Analog setting
-	{0x11d2, 0x00FF}, //Global, Analog setting
-
-	{0x602A, 0x1354},
-	{0x6F12, 0x0100},
-	{0x6F12, 0x7017},
-	{0x602A, 0x13B2},
-	{0x6F12, 0x0000},
-	{0x602A, 0x1236},
-	{0x6F12, 0x0000},
-	{0x602A, 0x1A0A},
-	{0x6F12, 0x4C0A},
-	{0x602A, 0x2210},
-	{0x6F12, 0x3401},
-	{0x602A, 0x2176},
-	{0x6F12, 0x6400},
-	{0x602A, 0x222E},
-	{0x6F12, 0x0001},
-	{0x602A, 0x06B6},
-	{0x6F12, 0x0A00},
-	{0x602A, 0x06BC},
-	{0x6F12, 0x1001},
-	{0x602A, 0x2140},
-	{0x6F12, 0x0101},
-	{0x602A, 0x1A0E},
-	{0x6F12, 0x9600},
-	{0x6028, 0x4000},
-	{0xF44E, 0x0011},
-	{0xF44C, 0x0B0B},
-	{0xF44A, 0x0006},
-	{0x0118, 0x0002},
-	{0x011A, 0x0001},
-
 	{0x6028, 0x2400}, // Mode setting
 	{0x602A, 0x1A28},
 	{0x6F12, 0x4C00},
@@ -893,6 +855,7 @@ static const struct s5kjn1_mode supported_modes_dphy[] = {
 		.vts_def = 0x0c60,//0x0c60: 30fps; 0x1300: 25fps; 0x17c1:20FPS; 0x1fac:15FPS;0x2F82:10fps;0x5F04:5fps;
 		.mipi_freq_idx = 1,
 		.bpp = 10,
+		.global_reg_list = s5kjn1_10bit_global_regs,
 		.reg_list = s5kjn1_10bit_4080x3072_dphy_30fps_regs,
 		.hdr_mode = NO_HDR,
 		.spd = &s5kjn1_spd,
@@ -911,6 +874,7 @@ static const struct s5kjn1_mode supported_modes_dphy[] = {
 		.vts_def = 0x1900,
 		.mipi_freq_idx = 0,
 		.bpp = 10,
+		.global_reg_list = s5kjn1_10bit_global_regs,
 		.reg_list = s5kjn1_10bit_8128x6144_dphy_10fps_regs,
 		.hdr_mode = NO_HDR,
 		.vc[PAD0] = V4L2_MBUS_CSI2_CHANNEL_0,
@@ -1675,6 +1639,12 @@ static int s5kjn1_s_power(struct v4l2_subdev *sd, int on)
 						 S5KJN1_REG_VALUE_08BIT,
 						 0x01);
 			usleep_range(100, 200);
+		}
+		ret = s5kjn1_write_array(s5kjn1->client, s5kjn1->cur_mode->global_reg_list);
+		if (ret) {
+			v4l2_err(sd, "could not set init registers\n");
+			pm_runtime_put_noidle(&client->dev);
+			goto unlock_and_return;
 		}
 
 		s5kjn1->power_on = true;
