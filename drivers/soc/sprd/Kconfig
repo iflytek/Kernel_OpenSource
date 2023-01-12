@@ -27,6 +27,12 @@ config SPRD_PMIC_SYSCON
 	help
 	  Enable this configuration option to enable pmic global driver.
 
+config SPRD_UMP518_EIC_DBNC
+	tristate"Spreadtrum UMP518_EIC_DBNC driver"
+	depends on ARCH_SPRD || COMPILE_TEST
+	help
+	  This driver support for UMP518_EIC_DBNC of PMIC(ump518)
+
 source "drivers/soc/sprd/debug/Kconfig"
 source "drivers/soc/sprd/power/Kconfig"
 source "drivers/soc/sprd/autotest/Kconfig"
