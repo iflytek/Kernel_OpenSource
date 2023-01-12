@@ -27,7 +27,7 @@
 
 	eic_dbnc@2000 {
 		compatible = "sprd,ump518-eic-dbnc";
-		reg = <0x200>;
+		reg = <0x2000>, <0x1800>;
 		interrupt-parent = <&sc2730_pmic>;
 		interrupts = <8>;
 	};
