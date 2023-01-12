@@ -53,6 +53,8 @@ struct sprd_ssphy {
 	u32			vdd_vol;
 	u32			host_eye_pattern;
 	u32			device_eye_pattern;
+	u32			ssphy_ctl5_eye_pattern;
+	u32			ssphy_ctl6_eye_pattern;
 	u32			phy_tune2;
 	u32			revision;
 	atomic_t		reset;
@@ -144,6 +146,9 @@ struct sprd_ssphy {
 #define CHGR_DET_FGU_CTRL		0x23a0
 #define DP_DM_FS_ENB			BIT(14)
 #define DP_DM_BC_ENB			BIT(0)
+
+#define DEFAULT_SSPHY_CTL5_EYE_PATTERN			0x1e40a000
+#define DEFAULT_SSPHY_CTL6_EYE_PATTERN			0x5d000083
 
 static void sc27xx_dpdm_switch_to_phy(struct regmap *regmap, bool enable)
 {
@@ -338,6 +343,10 @@ static void usb_config_4_cts(struct sprd_ssphy *phy)
 	regmap_read(phy->ipa_usb31_dp, 0xc, &reg);
 	reg |= BIT(8) | BIT(7) | BIT(1) | BIT(0);
 	regmap_write(phy->ipa_usb31_dp, 0xc, reg);
+
+	/* Configure usb31 phy eye-pattern */
+	regmap_write(phy->ipa_usb31_dp, 0x44, phy->ssphy_ctl5_eye_pattern);
+	regmap_write(phy->ipa_usb31_dp, 0x48, phy->ssphy_ctl6_eye_pattern);
 }
 
 static int sprd_ssphy_init(struct usb_phy *x)
@@ -631,13 +640,10 @@ static ssize_t hsphy_device_eye_pattern_show(struct device *dev,
 				struct device_attribute *attr,
 				char *buf)
 {
-	struct usb_phy *x = dev_get_drvdata(dev);
-	struct sprd_ssphy *phy;
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
 
-	if (!x)
+	if (!phy)
 		return -EINVAL;
-
-	phy = container_of(x, struct sprd_ssphy, phy);
 
 	return sprintf(buf, "0x%x\n", phy->device_eye_pattern);
 }
@@ -646,13 +652,11 @@ static ssize_t hsphy_device_eye_pattern_store(struct device *dev,
 			       struct device_attribute *attr,
 			       const char *buf, size_t size)
 {
-	struct usb_phy *x = dev_get_drvdata(dev);
-	struct sprd_ssphy *phy;
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
 
-	if (!x)
+	if (!phy)
 		return -EINVAL;
 
-	phy = container_of(x, struct sprd_ssphy, phy);
 	if (kstrtouint(buf, 16, &phy->device_eye_pattern) < 0)
 		return -EINVAL;
 
@@ -664,13 +668,10 @@ static ssize_t hsphy_host_eye_pattern_show(struct device *dev,
 				struct device_attribute *attr,
 				char *buf)
 {
-	struct usb_phy *x = dev_get_drvdata(dev);
-	struct sprd_ssphy *phy;
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
 
-	if (!x)
+	if (!phy)
 		return -EINVAL;
-
-	phy = container_of(x, struct sprd_ssphy, phy);
 
 	return sprintf(buf, "0x%x\n", phy->host_eye_pattern);
 }
@@ -679,13 +680,11 @@ static ssize_t hsphy_host_eye_pattern_store(struct device *dev,
 			       struct device_attribute *attr,
 			       const char *buf, size_t size)
 {
-	struct usb_phy *x = dev_get_drvdata(dev);
-	struct sprd_ssphy *phy;
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
 
-	if (!x)
+	if (!phy)
 		return -EINVAL;
 
-	phy = container_of(x, struct sprd_ssphy, phy);
 	if (kstrtouint(buf, 16, &phy->host_eye_pattern) < 0)
 		return -EINVAL;
 
@@ -693,17 +692,71 @@ static ssize_t hsphy_host_eye_pattern_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(hsphy_host_eye_pattern);
 
+static ssize_t ssphy_ctl5_eye_pattern_show(struct device *dev,
+				struct device_attribute *attr,
+				char *buf)
+{
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
+
+
+	if (!phy)
+		return -EINVAL;
+
+	return sprintf(buf, "0x%x\n", phy->ssphy_ctl5_eye_pattern);
+}
+
+static ssize_t ssphy_ctl5_eye_pattern_store(struct device *dev,
+			       struct device_attribute *attr,
+			       const char *buf, size_t size)
+{
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
+
+	if (!phy)
+		return -EINVAL;
+
+	if (kstrtouint(buf, 16, &phy->ssphy_ctl5_eye_pattern) < 0)
+		return -EINVAL;
+
+	return size;
+}
+static DEVICE_ATTR_RW(ssphy_ctl5_eye_pattern);
+
+static ssize_t ssphy_ctl6_eye_pattern_show(struct device *dev,
+				struct device_attribute *attr,
+				char *buf)
+{
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
+
+	if (!phy)
+		return -EINVAL;
+
+	return sprintf(buf, "0x%x\n", phy->ssphy_ctl6_eye_pattern);
+}
+
+static ssize_t ssphy_ctl6_eye_pattern_store(struct device *dev,
+			       struct device_attribute *attr,
+			       const char *buf, size_t size)
+{
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
+
+	if (!phy)
+		return -EINVAL;
+
+	if (kstrtouint(buf, 16, &phy->ssphy_ctl6_eye_pattern) < 0)
+		return -EINVAL;
+
+	return size;
+}
+static DEVICE_ATTR_RW(ssphy_ctl6_eye_pattern);
+
 static ssize_t vdd_voltage_show(struct device *dev,
 				struct device_attribute *attr,
 				char *buf)
 {
-	struct usb_phy *x = dev_get_drvdata(dev);
-	struct sprd_ssphy *phy;
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
 
-	if (!x)
+	if (!phy)
 		return -EINVAL;
-
-	phy = container_of(x, struct sprd_ssphy, phy);
 
 	return sprintf(buf, "%d\n", phy->vdd_vol);
 }
@@ -712,14 +765,12 @@ static ssize_t vdd_voltage_store(struct device *dev,
 				 struct device_attribute *attr,
 				 const char *buf, size_t size)
 {
-	struct usb_phy *x = dev_get_drvdata(dev);
-	struct sprd_ssphy *phy;
 	u32 vol;
+	struct sprd_ssphy *phy = dev_get_drvdata(dev);
 
-	if (!x)
+	if (!phy)
 		return -EINVAL;
 
-	phy = container_of(x, struct sprd_ssphy, phy);
 	if (kstrtouint(buf, 16, &vol) < 0)
 		return -EINVAL;
 
@@ -736,6 +787,8 @@ static struct attribute *usb_ssphy_attrs[] = {
 	&dev_attr_hsphy_device_eye_pattern.attr,
 	&dev_attr_hsphy_host_eye_pattern.attr,
 	&dev_attr_vdd_voltage.attr,
+	&dev_attr_ssphy_ctl5_eye_pattern.attr,
+	&dev_attr_ssphy_ctl6_eye_pattern.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(usb_ssphy);
@@ -976,6 +1029,28 @@ static int sprd_ssphy_probe(struct platform_device *pdev)
 		dev_err(dev, "unable to get hsphy-host-eye-pattern node\n");
 		phy->host_eye_pattern = DEFAULT_HOST_EYE_PATTERN;
 	}
+
+	/*
+	 * The following two val is initialized for ssphy eye-pattern
+	 * scope : DP/SS combo phy
+	 */
+	ret = of_property_read_u32(dev->of_node, "sprd,ssphy-ctl5-eye-pattern",
+				   &phy->ssphy_ctl5_eye_pattern);
+	if (ret < 0) {
+		dev_err(dev, "unable to get ssphy-ctl5-eye-pattern node\n");
+		phy->ssphy_ctl5_eye_pattern = DEFAULT_SSPHY_CTL5_EYE_PATTERN;
+	}
+	dev_err(dev, "ssphy_ctl5_eye_pattern = 0x%x\n",
+		phy->ssphy_ctl5_eye_pattern);
+
+	ret = of_property_read_u32(dev->of_node, "sprd,ssphy-ctl6-eye-pattern",
+				   &phy->ssphy_ctl6_eye_pattern);
+	if (ret < 0) {
+		dev_err(dev, "unable to get ssphy-ctl6-eye-pattern node\n");
+		phy->ssphy_ctl6_eye_pattern = DEFAULT_SSPHY_CTL6_EYE_PATTERN;
+	}
+	dev_err(dev, "ssphy_ctl6_eye_pattern = 0x%x\n",
+		phy->ssphy_ctl6_eye_pattern);
 
 	if (!phy->pmic) {
 		/*
