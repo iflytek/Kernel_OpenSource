@@ -4093,6 +4093,27 @@ static int rkcif_get_ctrl0_reg_value(struct rkcif_stream *stream)
 	return val;
 }
 
+static void rkcif_dump_reg(struct rkcif_stream *stream)
+{
+	struct rkcif_device *dev = stream->cifdev;
+	struct v4l2_mbus_config *mbus_cfg = &dev->active_sensor->mbus;
+	u32 val = 0;
+
+	if (mbus_cfg->type == V4L2_MBUS_CSI2_DPHY ||
+	    mbus_cfg->type == V4L2_MBUS_CSI2_CPHY) {
+		val = rkcif_read_register(dev, get_reg_index_of_id_ctrl0(stream->id));
+		v4l2_info(&dev->v4l2_dev, "stream[%d] ctrl0 0x%x\n", stream->id, val);
+		val = rkcif_read_register(dev, get_reg_index_of_id_ctrl1(stream->id));
+		v4l2_info(&dev->v4l2_dev, "stream[%d] ctrl1 0x%x\n", stream->id, val);
+		val = rkcif_read_register(dev, CIF_REG_MIPI_LVDS_INTEN);
+		v4l2_info(&dev->v4l2_dev, "stream[%d] intr mask 0x%x\n", stream->id, val);
+		val = rkcif_read_register(dev, CIF_REG_MIPI_LVDS_CTRL);
+		v4l2_info(&dev->v4l2_dev, "stream[%d] dev ctrl 0x%x\n", stream->id, val);
+		val = rkcif_read_register(dev, get_reg_index_of_frm0_y_vlw(stream->id));
+		v4l2_info(&dev->v4l2_dev, "stream[%d] vir width 0x%x\n", stream->id, val);
+	}
+}
+
 void rkcif_do_stop_stream(struct rkcif_stream *stream,
 			  unsigned int mode)
 {
@@ -4116,7 +4137,8 @@ void rkcif_do_stop_stream(struct rkcif_stream *stream,
 	ctrl0 = rkcif_get_ctrl0_reg_value(stream);
 	v4l2_info(&dev->v4l2_dev, "stream[%d] start stopping, total mode 0x%x, cur 0x%x, frm_num %d, ctrl0 0x%x\n",
 		  stream->id, stream->cur_stream_mode, mode, stream->frame_idx, ctrl0);
-
+	if (stream->dma_end_cnt < 1)
+		rkcif_dump_reg(stream);
 	if (mode == stream->cur_stream_mode) {
 		if (stream->dma_en) {
 			stream->stopping = true;
@@ -5175,6 +5197,7 @@ int rkcif_do_start_stream(struct rkcif_stream *stream, unsigned int mode)
 	if (stream->dma_en == 0) {
 		stream->fs_cnt_in_single_frame = 0;
 		stream->frame_loss_cnt = 0;
+		stream->dma_end_cnt = 0;
 	}
 	if (stream->is_line_wake_up)
 		stream->is_line_inten = true;
@@ -9336,6 +9359,7 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 			}
 			rkcif_monitor_reset_event(cif_dev);
 			cif_dev->irq_stats.all_frm_end_cnt++;
+			stream->dma_end_cnt++;
 		}
 
 		for (i = 0; i < RKCIF_MAX_STREAM_MIPI; i++) {

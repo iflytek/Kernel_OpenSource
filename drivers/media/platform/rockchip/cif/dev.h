@@ -520,6 +520,7 @@ struct rkcif_stream {
 	unsigned int			frame_loss_cnt;
 	int				last_rx_buf_idx;
 	int				last_frame_idx;
+	int 				dma_end_cnt;
 	bool				stopping;
 	bool				crop_enable;
 	bool				crop_dyn_en;
