@@ -6230,9 +6230,10 @@ void rkcif_vb_done_oneframe(struct rkcif_stream *stream,
 	}
 
 	vb2_buffer_done(&vb_done->vb2_buf, VB2_BUF_STATE_DONE);
-	v4l2_dbg(2, rkcif_debug, &stream->cifdev->v4l2_dev,
-		 "stream[%d] vb done, index: %d, sequence %d\n", stream->id,
-		 vb_done->vb2_buf.index, vb_done->sequence);
+	if (stream->frame_idx < 5)	
+		v4l2_info(&stream->cifdev->v4l2_dev,
+			 "stream[%d] vb done, index: %d, sequence %d, dma_en 0x%x\n", stream->id,
+			 vb_done->vb2_buf.index, vb_done->sequence, stream->dma_en);
 }
 
 static void rkcif_tasklet_handle(unsigned long data)
@@ -6263,6 +6264,10 @@ static void rkcif_vb_done_tasklet(struct rkcif_stream *stream, struct rkcif_buff
 	spin_lock_irqsave(&stream->vbq_lock, flags);
 	list_add_tail(&buf->queue, &stream->vb_done_list);
 	spin_unlock_irqrestore(&stream->vbq_lock, flags);
+	if (stream->frame_idx < 5)	
+		v4l2_info(&stream->cifdev->v4l2_dev,
+			 "stream[%d] vb done, index: %d, dma_en 0x%x\n", stream->id,
+			 stream->frame_idx, stream->dma_en);
 	tasklet_schedule(&stream->vb_done_tasklet);
 }
 
@@ -7552,10 +7557,15 @@ static void rkcif_buf_done_prepare(struct rkcif_stream *stream,
 		}
 		if (stream->cif_fmt_in->field == V4L2_FIELD_INTERLACED)
 			vb_done->sequence /= 2;
+	} else {	
+			v4l2_err(&cif_dev->v4l2_dev,
+				 "stream[%d] to buf done, but not active!\n", stream->id);
 	}
 
 	if (cif_dev->hdr.hdr_mode == NO_HDR || cif_dev->hdr.hdr_mode == HDR_COMPR) {
 		if (stream->cif_fmt_in->field == V4L2_FIELD_INTERLACED) {
+			v4l2_err(&cif_dev->v4l2_dev,
+				 "stream[%d] 1111111111!\n", stream->id);
 			if (stream->frame_phase == CIF_CSI_FRAME1_READY && active_buf) {
 				if (stream->tools_vdev &&
 				    stream->tools_vdev->state == RKCIF_STATE_STREAMING) {
@@ -7576,6 +7586,8 @@ static void rkcif_buf_done_prepare(struct rkcif_stream *stream,
 			if (active_buf) {
 				if (stream->tools_vdev &&
 				    stream->tools_vdev->state == RKCIF_STATE_STREAMING) {
+					v4l2_err(&cif_dev->v4l2_dev,
+						 "stream[%d] 2222222222!\n", stream->id);
 					spin_lock_irqsave(&stream->tools_vdev->vbq_lock, flags);
 					stream->tools_vdev->tools_work.active_buf = active_buf;
 					stream->tools_vdev->tools_work.frame_idx = active_buf->vb.sequence;
@@ -7591,6 +7603,8 @@ static void rkcif_buf_done_prepare(struct rkcif_stream *stream,
 			}
 		}
 	} else {
+		v4l2_err(&cif_dev->v4l2_dev,
+			 "stream[%d] 333333333!\n", stream->id);
 		if (cif_dev->is_start_hdr) {
 			spin_lock_irqsave(&cif_dev->hdr_lock, flags);
 			if (mipi_id == RKCIF_STREAM_MIPI_ID0) {
@@ -7864,15 +7878,23 @@ static void rkcif_update_stream(struct rkcif_device *cif_dev,
 		ret = rkcif_assign_new_buffer_pingpong(stream,
 					 RKCIF_YUV_ADDR_STATE_UPDATE,
 					 mipi_id);
-		if (ret)
+		if (ret) {
+			v4l2_err(&cif_dev->v4l2_dev,
+				 "stream[%d] update buffer fail!\n", stream->id);
 			return;
+		}
 	} else {
+		v4l2_err(&cif_dev->v4l2_dev,
+			 "stream[%d] work wake up mode!\n", stream->id);
 		ret = rkcif_update_new_buffer_wake_up_mode(stream);
 		if (ret)
 			return;
 	}
 	if (!stream->is_line_wake_up && stream->dma_en & RKCIF_DMAEN_BY_VICAP)
 		rkcif_buf_done_prepare(stream, active_buf, mipi_id, 0);
+	else
+		v4l2_err(&cif_dev->v4l2_dev,
+			 "stream[%d] not to done buf, %d %d!\n", stream->id, stream->is_line_wake_up, stream->dma_en);
 
 	if (cif_dev->chip_id == CHIP_RV1126_CIF ||
 	    cif_dev->chip_id == CHIP_RV1126_CIF_LITE ||
@@ -9208,11 +9230,16 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 				rkcif_stream_stop(stream);
 				stream->stopping = false;
 				wake_up(&stream->wq_stopped);
+				v4l2_err(&cif_dev->v4l2_dev,
+					 "stream[%d] stop:0x%x!!\n", stream->id, intstat);
 				continue;
 			}
 
-			if (stream->state != RKCIF_STATE_STREAMING)
+			if (stream->state != RKCIF_STATE_STREAMING) {
+				v4l2_err(&cif_dev->v4l2_dev,
+					 "stream[%d] not in streamming:0x%x!!\n", stream->id, intstat);
 				continue;
+			}
 			stream->is_in_vblank = true;
 			switch (mipi_id) {
 			case RKCIF_STREAM_MIPI_ID0:
@@ -9251,10 +9278,18 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 					is_update = rkcif_check_buffer_prepare(stream);
 				if (is_update)
 					rkcif_update_stream(cif_dev, stream, mipi_id);
+				else
+					v4l2_err(&cif_dev->v4l2_dev,
+						 "stream[%d] buf update state error :0x%x!!\n", stream->id, intstat);
 				if (cif_dev->chip_id == CHIP_RV1106_CIF)
 					rkcif_modify_frame_skip_config(stream);
 			} else if (stream->dma_en & RKCIF_DMAEN_BY_ISP) {
 				rkcif_update_stream_toisp(cif_dev, stream, mipi_id);
+				v4l2_err(&cif_dev->v4l2_dev,
+					 "stream[%d] dma update toisp:0x%x!!\n", stream->id, intstat);
+			} else {	
+				v4l2_err(&cif_dev->v4l2_dev,
+					 "stream[%d] dma state not enable:0x%x!!\n", stream->id, intstat);
 			}
 			if (stream->is_change_toisp) {
 				stream->is_change_toisp = false;
