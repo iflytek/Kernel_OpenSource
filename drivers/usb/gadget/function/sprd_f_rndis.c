@@ -515,6 +515,12 @@ static void rndis_command_complete(struct usb_ep *ep, struct usb_request *req)
 		return;
 	}
 
+	if (!rndis->params) {
+		pr_err("RNDIS params is NULL\n");
+		spin_unlock_irqrestore(&rndis->lock, flags);
+		return;
+	}
+
 	status = sprd_rndis_msg_parser(rndis->params, (u8 *) req->buf);
 	spin_unlock_irqrestore(&rndis->lock, flags);
 	if (status < 0)
