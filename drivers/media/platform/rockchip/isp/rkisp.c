@@ -774,9 +774,14 @@ run_next:
 	val &= ~SW_IBUF_OP_MODE(0xf);
 	tmp = SW_IBUF_OP_MODE(dev->rd_mode);
 	val |= tmp | SW_CSI2RX_EN | SW_DMA_2FRM_MODE(dma2frm);
-	v4l2_dbg(2, rkisp_debug, &dev->v4l2_dev,
-		 "readback frame:%d time:%d 0x%x\n",
-		 cur_frame_id, dma2frm + 1, val);
+	if (cur_frame_id < 5)
+		v4l2_info(&dev->v4l2_dev,
+			 "readback frame:%d time:%d 0x%x\n",
+			 cur_frame_id, dma2frm + 1, val);
+	else
+		v4l2_dbg(2, rkisp_debug, &dev->v4l2_dev,
+			 "readack frame:%d time:%d 0x%x\n",
+			 cur_frame_id, dma2frm + 1, val);
 	if (!hw->is_shutdown)
 		rkisp_unite_write(dev, CSI2RX_CTRL0, val, true, hw->is_unite);
 }
@@ -3986,6 +3991,8 @@ void rkisp_isp_isr(unsigned int isp_mis,
 			}
 		}
 	}
+	if (dev->dmarx_dev.cur_frame.id < 5)
+		dev_info(dev->dev, "%s seq:%d 0x%x\n", __func__, dev->dmarx_dev.cur_frame.id, isp_mis);
 	v4l2_dbg(3, rkisp_debug, &dev->v4l2_dev,
 		 "isp isr:0x%x, 0x%x\n", isp_mis, isp3a_mis);
 	dev->isp_isr_cnt++;

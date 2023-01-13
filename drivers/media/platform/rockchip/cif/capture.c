@@ -3622,6 +3622,8 @@ static void rkcif_check_buffer_update_pingpong(struct rkcif_stream *stream,
 				wake_up(&stream->wq_stopped);
 			} else {
 				stream->to_en_dma = true;
+				v4l2_info(&stream->cifdev->v4l2_dev,
+					  "%s start dma capture\n", __func__);
 			}
 		}
 		if (stream->lack_buf_cnt)
@@ -9042,8 +9044,7 @@ static void rkcif_deal_sof(struct rkcif_device *cif_dev)
 		rkcif_send_sof(cif_dev);
 		if (!cif_dev->sditf[0] || cif_dev->sditf[0]->mode.rdbk_mode)
 			detect_stream->frame_idx++;
-		if (detect_stream->cifdev->rdbk_debug &&
-		    detect_stream->frame_idx < 15 &&
+		if (detect_stream->frame_idx < 5 &&
 		    (!cif_dev->sditf[0] || cif_dev->sditf[0]->mode.rdbk_mode))
 			v4l2_info(&cif_dev->v4l2_dev,
 				  "stream[%d] sof %d %lld\n",
@@ -9225,8 +9226,7 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 				intstat &= ~CSI_FRAME_END_ID3;
 				break;
 			}
-			if (stream->cifdev->rdbk_debug &&
-			    stream->frame_idx < 15 &&
+			if (stream->frame_idx < 5 &&
 			    (!cif_dev->sditf[0] || cif_dev->sditf[0]->mode.rdbk_mode))
 				v4l2_info(&cif_dev->v4l2_dev,
 					  "stream[%d] fe %d, phase %d, %lld\n",
@@ -9268,6 +9268,8 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 			if (!(stream->dma_en & RKCIF_DMAEN_BY_ISP) && stream->lack_buf_cnt == 2) {
 				stream->to_stop_dma = RKCIF_DMAEN_BY_VICAP;
 				rkcif_stop_dma_capture(stream);
+				v4l2_info(&cif_dev->v4l2_dev,
+					 "%s stop dma capture\n", __func__);
 			}
 			spin_unlock_irqrestore(&stream->vbq_lock, flags);
 			if (stream->to_en_scale) {
@@ -9304,6 +9306,13 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 					stream->readout.fs_timestamp = ktime_get_ns();
 					stream->frame_idx++;
 					spin_unlock_irqrestore(&stream->fps_lock, flags);
+					if (stream->frame_idx < 5 &&
+		    			    (!cif_dev->sditf[0] || cif_dev->sditf[0]->mode.rdbk_mode))
+						v4l2_info(&cif_dev->v4l2_dev,
+				 			  "stream[%d] sof %d %lld\n",
+							  stream->id,
+							  stream->frame_idx - 1,
+							  ktime_get_ns());
 				}
 				stream->is_in_vblank = false;
 				spin_lock_irqsave(&stream->vbq_lock, flags);

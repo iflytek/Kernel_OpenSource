@@ -1230,9 +1230,9 @@ static void rkisp_stop_streaming(struct vb2_queue *queue)
 
 	mutex_lock(&dev->hw_dev->dev_lock);
 
-	v4l2_dbg(1, rkisp_debug, v4l2_dev, "%s %s %d\n",
-		 __func__, node->vdev.name, stream->id);
-
+	rkisp_dmarx_get_frame(dev, &ret, NULL, NULL, true);
+	v4l2_dbg(0, rkisp_debug, v4l2_dev, "%s %s %d seq:%d\n",
+		__func__, node->vdev.name, stream->dbg.id, ret);
 	if (!stream->streaming)
 		goto end;
 
