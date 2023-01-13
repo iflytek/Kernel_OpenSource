@@ -4118,8 +4118,8 @@ void rkcif_do_stop_stream(struct rkcif_stream *stream,
 		  stream->id, stream->cur_stream_mode, mode, stream->frame_idx, ctrl0);
 
 	if (mode == stream->cur_stream_mode) {
-		stream->stopping = true;
 		if (stream->dma_en) {
+			stream->stopping = true;
 			if (!dev->sensor_linetime)
 				dev->sensor_linetime = rkcif_get_linetime(stream);
 			vblank = rkcif_get_sensor_vblank(dev);
@@ -4140,15 +4140,18 @@ void rkcif_do_stop_stream(struct rkcif_stream *stream,
 				rkcif_stop_dma_capture(stream);
 				spin_unlock_irqrestore(&stream->vbq_lock, flags);
 			}
-		}
-		ret = wait_event_timeout(stream->wq_stopped,
+			ret = wait_event_timeout(stream->wq_stopped,
 					 stream->state != RKCIF_STATE_STREAMING,
 					 msecs_to_jiffies(500));
-		if (!ret) {
-			rkcif_stream_stop(stream);
-			stream->stopping = false;
-		}
+			if (!ret) {
+				rkcif_stream_stop(stream);
+				stream->stopping = false;
+			}
 
+		} else {
+			rkcif_stream_stop(stream);
+		}
+	
 		media_pipeline_stop(&node->vdev.entity);
 		ret = dev->pipe.set_stream(&dev->pipe, false);
 		if (ret < 0)
@@ -8701,6 +8704,7 @@ void rkcif_enable_dma_capture(struct rkcif_stream *stream, bool is_only_enable)
 	if (mbus_cfg->type == V4L2_MBUS_CSI2_DPHY ||
 	    mbus_cfg->type == V4L2_MBUS_CSI2_CPHY) {
 		val = rkcif_read_register(cif_dev, get_reg_index_of_id_ctrl0(stream->id));
+		val |= ENABLE_CAPTURE;
 		if (!stream->is_compact)
 			val |= CSI_WRDDR_TYPE_RAW_UNCOMPACT;
 		else
@@ -8709,6 +8713,7 @@ void rkcif_enable_dma_capture(struct rkcif_stream *stream, bool is_only_enable)
 		rkcif_write_register(cif_dev, get_reg_index_of_id_ctrl0(stream->id), val);
 	} else if (mbus_cfg->type == V4L2_MBUS_CCP2) {
 		val = rkcif_read_register(cif_dev, get_reg_index_of_lvds_id_ctrl0(stream->id));
+		val |= ENABLE_CAPTURE;
 		if (!stream->is_compact)
 			val |= CSI_WRDDR_TYPE_RAW_UNCOMPACT << 17;
 		else
@@ -8723,6 +8728,7 @@ void rkcif_enable_dma_capture(struct rkcif_stream *stream, bool is_only_enable)
 			val &= ~(CSI_WRDDR_TYPE_RAW_UNCOMPACT << 11);
 		rkcif_write_register(cif_dev, CIF_REG_DVP_FOR, val);
 		val = rkcif_read_register(cif_dev, CIF_REG_DVP_CTRL);
+		val |= ENABLE_CAPTURE;
 		if (cif_dev->chip_id == CHIP_RK3588_CIF)
 			val |= DVP_DMA_EN;
 		else if (cif_dev->chip_id == CHIP_RV1106_CIF)
@@ -9267,6 +9273,7 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 			}
 			if (!(stream->dma_en & RKCIF_DMAEN_BY_ISP) && stream->lack_buf_cnt == 2) {
 				stream->to_stop_dma = RKCIF_DMAEN_BY_VICAP;
+				stream->is_stop_capture = true;
 				rkcif_stop_dma_capture(stream);
 				v4l2_info(&cif_dev->v4l2_dev,
 					 "%s stop dma capture\n", __func__);
