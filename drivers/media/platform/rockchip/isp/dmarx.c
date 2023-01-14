@@ -626,9 +626,14 @@ static void rkisp_buf_queue(struct vb2_buffer *vb)
 		}
 	}
 
-	v4l2_dbg(2, rkisp_debug, &stream->ispdev->v4l2_dev,
-		 "rx:%d queue buf:0x%x\n",
-		 stream->id, ispbuf->buff_addr[0]);
+	if (atomic_read(&stream->ispdev->isp_sdev.frm_sync_seq) < 5)
+		dev_info(stream->ispdev->dev,
+			 "rx:%d queue buf:0x%x index:%d\n",
+			 stream->id, ispbuf->buff_addr[0], ispbuf->vb.vb2_buf.index);
+	else
+		v4l2_dbg(2, rkisp_debug, &stream->ispdev->v4l2_dev,
+			 "rx:%d queue buf:0x%x\n",
+			 stream->id, ispbuf->buff_addr[0]);
 
 	spin_lock_irqsave(&stream->vbq_lock, lock_flags);
 	if (stream->streaming &&
@@ -667,7 +672,7 @@ static void dmarx_stop_streaming(struct vb2_queue *queue)
 	struct rkisp_stream *stream = queue->drv_priv;
 	struct v4l2_device *v4l2_dev = &stream->ispdev->v4l2_dev;
 
-	v4l2_dbg(1, rkisp_debug, v4l2_dev, "%s %s id:%d\n",
+	v4l2_dbg(0, rkisp_debug, v4l2_dev, "%s %s id:%d\n",
 		 __func__, stream->vnode.vdev.name, stream->id);
 
 	if (!stream->streaming)
@@ -692,7 +697,7 @@ static int dmarx_start_streaming(struct vb2_queue *queue,
 	struct v4l2_device *v4l2_dev = &dev->v4l2_dev;
 	int ret = -1;
 
-	v4l2_dbg(1, rkisp_debug, v4l2_dev, "%s %s id:%d\n",
+	v4l2_dbg(0, rkisp_debug, v4l2_dev, "%s %s id:%d\n",
 		 __func__, stream->vnode.vdev.name, stream->id);
 
 	if (WARN_ON(stream->streaming))

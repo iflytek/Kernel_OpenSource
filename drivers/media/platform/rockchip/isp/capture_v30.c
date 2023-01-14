@@ -1173,9 +1173,14 @@ static void rkisp_buf_queue(struct vb2_buffer *vb)
 		}
 	}
 
-	v4l2_dbg(2, rkisp_debug, &stream->ispdev->v4l2_dev,
-		 "stream:%d queue buf:0x%x\n",
-		 stream->id, ispbuf->buff_addr[0]);
+	if (atomic_read(&stream->ispdev->isp_sdev.frm_sync_seq) < 5)
+		dev_info(stream->ispdev->dev,
+			 "stream:%d queue buf:0x%x index:%d\n",
+			 stream->id, ispbuf->buff_addr[0], ispbuf->vb.vb2_buf.index);
+	else
+		v4l2_dbg(2, rkisp_debug, &stream->ispdev->v4l2_dev,
+			 "stream:%d queue buf:0x%x\n",
+			 stream->id, ispbuf->buff_addr[0]);
 
 	spin_lock_irqsave(&stream->vbq_lock, lock_flags);
 	list_add_tail(&ispbuf->queue, &stream->buf_queue);
@@ -1406,7 +1411,7 @@ rkisp_start_streaming(struct vb2_queue *queue, unsigned int count)
 
 	mutex_lock(&dev->hw_dev->dev_lock);
 
-	v4l2_dbg(1, rkisp_debug, v4l2_dev, "%s %s id:%d\n",
+	v4l2_dbg(0, rkisp_debug, v4l2_dev, "%s %s id:%d\n",
 		 __func__, node->vdev.name, stream->id);
 
 	if (WARN_ON(stream->streaming)) {

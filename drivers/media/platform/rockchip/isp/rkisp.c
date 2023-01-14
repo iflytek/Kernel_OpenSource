@@ -916,10 +916,15 @@ int rkisp_rdbk_trigger_event(struct rkisp_device *dev, u32 cmd, void *arg)
 		trigger = arg;
 		if (!trigger)
 			break;
-               v4l2_dbg(2, rkisp_debug, &dev->v4l2_dev,
-                        "input seq:%d delay:%lldus\n",
-                        trigger->frame_id,
-                        ktime_us_delta(ktime_get(), trigger->frame_timestamp));
+		if (trigger->frame_id < 5)
+			dev_info(dev->dev, "input seq:%d delay:%lldus\n",
+				trigger->frame_id,
+				ktime_us_delta(ktime_get(), trigger->frame_timestamp));
+		else
+			v4l2_dbg(2, rkisp_debug, &dev->v4l2_dev,
+				"input seq:%d delay:%lldus\n",
+				trigger->frame_id,
+				ktime_us_delta(ktime_get(), trigger->frame_timestamp));
 		if (!kfifo_is_full(fifo))
 			kfifo_in(fifo, trigger, sizeof(*trigger));
 		else
@@ -1981,7 +1986,7 @@ static int rkisp_isp_stop(struct rkisp_device *dev)
 	u32 val;
 	u32 i;
 
-	v4l2_dbg(1, rkisp_debug, &dev->v4l2_dev,
+	v4l2_dbg(0, rkisp_debug, &dev->v4l2_dev,
 		 "%s refcnt:%d\n", __func__,
 		 atomic_read(&dev->hw_dev->refcnt));
 
@@ -2123,7 +2128,7 @@ static int rkisp_isp_start(struct rkisp_device *dev)
 	bool is_direct = true;
 	u32 val;
 
-	v4l2_dbg(1, rkisp_debug, &dev->v4l2_dev,
+	v4l2_dbg(0, rkisp_debug, &dev->v4l2_dev,
 		 "%s refcnt:%d link_num:%d\n", __func__,
 		 atomic_read(&dev->hw_dev->refcnt),
 		 dev->hw_dev->dev_link_num);
@@ -3081,7 +3086,7 @@ static int rkisp_isp_sd_s_power(struct v4l2_subdev *sd, int on)
 	struct rkisp_device *isp_dev = sd_to_isp_dev(sd);
 	int ret;
 
-	v4l2_dbg(1, rkisp_debug, &isp_dev->v4l2_dev,
+	v4l2_dbg(0, rkisp_debug, &isp_dev->v4l2_dev,
 		 "%s on:%d\n", __func__, on);
 
 	if (on) {

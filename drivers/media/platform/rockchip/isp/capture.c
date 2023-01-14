@@ -1523,6 +1523,9 @@ static void rkisp_buf_done_task(unsigned long arg)
 		buf = list_first_entry(&local_list,
 				       struct rkisp_buffer, queue);
 		list_del(&buf->queue);
+		if (buf->vb.sequence < 5)
+			dev_info(stream->ispdev->dev, "%s stream:%d seq:%d index:%d\n",
+				 __func__, stream->id, buf->vb.sequence, buf->vb.vb2_buf.index);
 		vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_DONE);
 	}
 }
