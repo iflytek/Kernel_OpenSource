@@ -2016,7 +2016,7 @@ static void rkcif_assign_new_buffer_init(struct rkcif_stream *stream,
 
 	if (stream->curr_buf) {
 		v4l2_info(&dev->v4l2_dev,
-			  "init cur_buf 0x%x",
+			  "stream[%d] init cur_buf 0x%x", stream->id,
 			  stream->curr_buf->buff_addr[RKCIF_PLANE_Y]);
 		rkcif_write_register(dev, frm0_addr_y,
 				     stream->curr_buf->buff_addr[RKCIF_PLANE_Y]);
@@ -2054,7 +2054,7 @@ static void rkcif_assign_new_buffer_init(struct rkcif_stream *stream,
 
 		if (stream->next_buf) {
 			v4l2_info(&dev->v4l2_dev,
-				  "init next_buf 0x%x",
+				  "stream[%d] init next_buf 0x%x", stream->id,
 				  stream->next_buf->buff_addr[RKCIF_PLANE_Y]);
 			rkcif_write_register(dev, frm1_addr_y,
 					     stream->next_buf->buff_addr[RKCIF_PLANE_Y]);
@@ -2308,6 +2308,8 @@ static int rkcif_assign_new_buffer_update(struct rkcif_stream *stream,
 		} else {
 			stream->frame_loss_cnt++;
 			ret = -EINVAL;
+			stream->curr_buf = NULL;
+			stream->next_buf = NULL;
 			if (stream->frame_loss_cnt <= 30 ||
 			    (stream->frame_loss_cnt % 30 == 0))
 				v4l2_info(&dev->v4l2_dev,
@@ -3621,9 +3623,9 @@ static void rkcif_check_buffer_update_pingpong(struct rkcif_stream *stream,
 				stream->to_stop_dma = 0;
 				wake_up(&stream->wq_stopped);
 			} else {
-				stream->to_en_dma = true;
+				stream->to_en_dma = RKCIF_DMAEN_BY_VICAP;
 				v4l2_info(&stream->cifdev->v4l2_dev,
-					  "%s start dma capture\n", __func__);
+					  "%s stream[%d] start dma capture\n", __func__, stream->id);
 			}
 		}
 		if (stream->lack_buf_cnt)
@@ -3728,7 +3730,8 @@ void rkcif_buf_queue(struct vb2_buffer *vb)
 	v4l2_dbg(2, rkcif_debug, &stream->cifdev->v4l2_dev,
 		 "stream[%d] buf queue, index: %d, dma_addr 0x%x\n",
 		 stream->id, vb->index, cifbuf->buff_addr[0]);
-	if (stream->state != RKCIF_STATE_STREAMING)
+	if (stream->state != RKCIF_STATE_STREAMING ||
+		stream->frame_idx < 10)
 		v4l2_info(&stream->cifdev->v4l2_dev,
 			  "stream[%d] buf queue, index: %d, dma_addr 0x%x, size %d\n",
 			  stream->id, vb->index, cifbuf->buff_addr[0], pixm->plane_fmt[0].sizeimage);
@@ -6253,7 +6256,7 @@ void rkcif_vb_done_oneframe(struct rkcif_stream *stream,
 	}
 
 	vb2_buffer_done(&vb_done->vb2_buf, VB2_BUF_STATE_DONE);
-	if (stream->frame_idx < 5)	
+	if (vb_done->sequence < 10)	
 		v4l2_info(&stream->cifdev->v4l2_dev,
 			 "stream[%d] vb done, index: %d, sequence %d, dma_en 0x%x\n", stream->id,
 			 vb_done->vb2_buf.index, vb_done->sequence, stream->dma_en);
@@ -6287,10 +6290,10 @@ static void rkcif_vb_done_tasklet(struct rkcif_stream *stream, struct rkcif_buff
 	spin_lock_irqsave(&stream->vbq_lock, flags);
 	list_add_tail(&buf->queue, &stream->vb_done_list);
 	spin_unlock_irqrestore(&stream->vbq_lock, flags);
-	if (stream->frame_idx < 5)	
+	if (buf->vb.sequence < 10)	
 		v4l2_info(&stream->cifdev->v4l2_dev,
-			 "stream[%d] vb done, index: %d, dma_en 0x%x\n", stream->id,
-			 stream->frame_idx, stream->dma_en);
+			 "stream[%d] vb done, sequence: %d, dma_en 0x%x\n", stream->id,
+			 buf->vb.sequence, stream->dma_en);
 	tasklet_schedule(&stream->vb_done_tasklet);
 }
 
@@ -7901,7 +7904,7 @@ static void rkcif_update_stream(struct rkcif_device *cif_dev,
 		ret = rkcif_assign_new_buffer_pingpong(stream,
 					 RKCIF_YUV_ADDR_STATE_UPDATE,
 					 mipi_id);
-		if (ret) {
+		if (ret && cif_dev->chip_id < CHIP_RK3588_CIF) {
 			v4l2_err(&cif_dev->v4l2_dev,
 				 "stream[%d] update buffer fail!\n", stream->id);
 			return;
@@ -9095,14 +9098,13 @@ static void rkcif_deal_sof(struct rkcif_device *cif_dev)
 		rkcif_send_sof(cif_dev);
 		if (!cif_dev->sditf[0] || cif_dev->sditf[0]->mode.rdbk_mode)
 			detect_stream->frame_idx++;
-		if (detect_stream->frame_idx < 5 &&
-		    (!cif_dev->sditf[0] || cif_dev->sditf[0]->mode.rdbk_mode))
+	}
+		if (detect_stream->frame_idx < 10)
 			v4l2_info(&cif_dev->v4l2_dev,
 				  "stream[%d] sof %d %lld\n",
 				  detect_stream->id,
 				  detect_stream->frame_idx - 1,
 				  ktime_get_ns());
-	}
 }
 
 unsigned int rkcif_irq_global(struct rkcif_device *cif_dev)
@@ -9258,11 +9260,6 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 				continue;
 			}
 
-			if (stream->state != RKCIF_STATE_STREAMING) {
-				v4l2_err(&cif_dev->v4l2_dev,
-					 "stream[%d] not in streamming:0x%x!!\n", stream->id, intstat);
-				continue;
-			}
 			stream->is_in_vblank = true;
 			switch (mipi_id) {
 			case RKCIF_STREAM_MIPI_ID0:
@@ -9282,8 +9279,12 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 				intstat &= ~CSI_FRAME_END_ID3;
 				break;
 			}
-			if (stream->frame_idx < 5 &&
-			    (!cif_dev->sditf[0] || cif_dev->sditf[0]->mode.rdbk_mode))
+			if (stream->state != RKCIF_STATE_STREAMING) {
+				v4l2_err(&cif_dev->v4l2_dev,
+					 "stream[%d] not in streamming:0x%x!!\n", stream->id, intstat);
+				continue;
+			}
+			if (stream->frame_idx < 10)
 				v4l2_info(&cif_dev->v4l2_dev,
 					  "stream[%d] fe %d, phase %d, %lld\n",
 					  stream->id,
@@ -9334,7 +9335,7 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 				stream->is_stop_capture = true;
 				rkcif_stop_dma_capture(stream);
 				v4l2_info(&cif_dev->v4l2_dev,
-					 "%s stop dma capture\n", __func__);
+					 "%s  stream[%d] stop dma capture\n", __func__, stream->id);
 			}
 			spin_unlock_irqrestore(&stream->vbq_lock, flags);
 			if (stream->to_en_scale) {
@@ -9372,8 +9373,7 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 					stream->readout.fs_timestamp = ktime_get_ns();
 					stream->frame_idx++;
 					spin_unlock_irqrestore(&stream->fps_lock, flags);
-					if (stream->frame_idx < 5 &&
-		    			    (!cif_dev->sditf[0] || cif_dev->sditf[0]->mode.rdbk_mode))
+					if (stream->frame_idx < 10)
 						v4l2_info(&cif_dev->v4l2_dev,
 				 			  "stream[%d] sof %d %lld\n",
 							  stream->id,
