@@ -9330,6 +9330,7 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 				wake_up(&stream->wq_stopped);
 				stream->is_finish_stop_dma = false;
 			}
+#if 0
 			if (!(stream->dma_en & RKCIF_DMAEN_BY_ISP) && stream->lack_buf_cnt == 2) {
 				stream->to_stop_dma = RKCIF_DMAEN_BY_VICAP;
 				stream->is_stop_capture = true;
@@ -9337,6 +9338,7 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 				v4l2_info(&cif_dev->v4l2_dev,
 					 "%s  stream[%d] stop dma capture\n", __func__, stream->id);
 			}
+#endif
 			spin_unlock_irqrestore(&stream->vbq_lock, flags);
 			if (stream->to_en_scale) {
 				stream->to_en_scale = false;
