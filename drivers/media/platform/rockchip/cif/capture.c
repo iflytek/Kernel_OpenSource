@@ -3659,8 +3659,9 @@ static void rkcif_check_buffer_update_pingpong(struct rkcif_stream *stream,
 				stream->to_en_dma = RKCIF_DMAEN_BY_VICAP;
 				stream->print_debug = stream->frame_idx + 10;
 				v4l2_info(&stream->cifdev->v4l2_dev,
-					  "%s stream[%d] start dma capture, fs %d, fe %d\n",
-					  __func__, stream->id, stream->frame_idx, stream->dma_end_cnt);
+					  "%s stream[%d] start dma capture, fs %d, fe %d, q_cnt %d, done_cnt %d\n",
+					  __func__, stream->id, stream->frame_idx, stream->dma_end_cnt,
+					  stream->queue_cnt, stream->done_cnt);
 			}
 		} else {
 			v4l2_info(&dev->v4l2_dev, "%s %d, dma_en 0x%x, fs %d, fe %d\n",
@@ -3697,6 +3698,7 @@ void rkcif_buf_queue(struct vb2_buffer *vb)
 	int i;
 	bool is_find_tools_buf = false;
 
+	stream->queue_cnt++;
 	if (tools_vdev) {
 		spin_lock_irqsave(&stream->tools_vdev->vbq_lock, flags);
 		if (!list_empty(&tools_vdev->src_buf_head)) {
@@ -5246,6 +5248,8 @@ int rkcif_do_start_stream(struct rkcif_stream *stream, unsigned int mode)
 		stream->frame_loss_cnt = 0;
 		stream->dma_end_cnt = 0;
 		stream->print_debug = 10;
+		stream->queue_cnt = 0;
+		stream->done_cnt = 0;
 	}
 	if (stream->is_line_wake_up)
 		stream->is_line_inten = true;
@@ -6299,7 +6303,7 @@ void rkcif_vb_done_oneframe(struct rkcif_stream *stream,
 		vb2_set_plane_payload(&vb_done->vb2_buf, i,
 				      stream->pixm.plane_fmt[i].sizeimage);
 	}
-
+	stream->done_cnt++;
 	vb2_buffer_done(&vb_done->vb2_buf, VB2_BUF_STATE_DONE);
 	if (vb_done->sequence < stream->print_debug)	
 		v4l2_info(&stream->cifdev->v4l2_dev,
