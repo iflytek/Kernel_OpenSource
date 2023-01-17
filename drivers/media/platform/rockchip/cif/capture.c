@@ -2199,7 +2199,7 @@ static int rkcif_assign_new_buffer_update(struct rkcif_stream *stream,
 		}
 	} else if (!(stream->dma_en & RKCIF_DMAEN_BY_ISP)) {
 		buffer = NULL;
-		if (dummy_buf->vaddr) {
+		if (dummy_buf->is_active) {
 			if (stream->frame_phase == CIF_CSI_FRAME0_READY) {
 				stream->curr_buf  = NULL;
 			} else if (stream->frame_phase == CIF_CSI_FRAME1_READY) {
@@ -2292,13 +2292,13 @@ static int rkcif_assign_new_buffer_update(struct rkcif_stream *stream,
 				if (stream->buf_replace_cnt)
 					stream->buf_replace_cnt--;
 			}
-		} else if (dummy_buf->vaddr) {
-			rkcif_write_register(dev, frm_addr_y, dummy_buf->dma_addr);
-			if (stream->cif_fmt_out->fmt_type != CIF_FMT_TYPE_RAW)
-				rkcif_write_register(dev, frm_addr_uv, dummy_buf->dma_addr);
+		} else if (dummy_buf->is_active) {
+			//rkcif_write_register(dev, frm_addr_y, dummy_buf->dma_addr);
+			//if (stream->cif_fmt_out->fmt_type != CIF_FMT_TYPE_RAW)
+			//	rkcif_write_register(dev, frm_addr_uv, dummy_buf->dma_addr);
 			stream->frame_loss_cnt++;
-			if (stream->frame_loss_cnt <= 30 ||
-			    (stream->frame_loss_cnt % 30 == 0))
+			//if (stream->frame_loss_cnt <= 30 ||
+			  //  (stream->frame_loss_cnt % 30 == 0))
 				v4l2_info(&dev->v4l2_dev,
 					  "not active buffer, use dummy buffer, %s stream[%d]\n",
 					  (mbus_cfg->type == V4L2_MBUS_CSI2_DPHY ||
