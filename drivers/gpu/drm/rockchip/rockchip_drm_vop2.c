@@ -5331,7 +5331,9 @@ static int vop2_crtc_debugfs_dump(struct drm_crtc *crtc, struct seq_file *s)
 		    mode->vsync_end, mode->vtotal);
 
 	drm_atomic_crtc_for_each_plane(plane, crtc) {
+		drm_modeset_lock(&plane->mutex, NULL);
 		vop2_plane_info_dump(s, plane);
+		drm_modeset_unlock(&plane->mutex);
 	}
 
 	return 0;
