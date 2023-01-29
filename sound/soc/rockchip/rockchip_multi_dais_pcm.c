@@ -776,10 +776,10 @@ static void dmaengine_pcm_lp_release(struct snd_soc_component *component,
 	 * anyway, we should use the smaller one, obviously, it's hw_ptr.
 	 */
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-		spin_lock(&pcm->pref_lock);
+		spin_lock_irqsave(&pcm->pref_lock, flags);
 		kref_put(&pref->refcount, dmaengine_free_prtd);
 		pcm->pref = NULL;
-		spin_unlock(&pcm->pref_lock);
+		spin_unlock_irqrestore(&pcm->pref_lock, flags);
 		dlp_info("STOP-P: applptr: %lu, hwptr: %lu\n", appl_ptr, hw_ptr);
 	} else {
 		/* free residue playback ref list for capture when stop */
@@ -1296,10 +1296,11 @@ static int process_playback(struct snd_soc_component *component,
 {
 	struct dmaengine_mpcm *pcm = soc_component_to_mpcm(component);
 	struct dmaengine_mpcm_runtime_data *pref;
+	unsigned long flags;
 	char *pbuf;
 	int ret = 0;
 
-	spin_lock(&pcm->pref_lock);
+	spin_lock_irqsave(&pcm->pref_lock, flags);
 	pref = pcm->pref;
 	if (!pref) {
 		ret = -EFAULT;
@@ -1317,7 +1318,7 @@ static int process_playback(struct snd_soc_component *component,
 	pref->buf_ofs %= dlp_frames_to_bytes(pref, pref->buf_sz);
 
 err_unlock:
-	spin_unlock(&pcm->pref_lock);
+	spin_unlock_irqrestore(&pcm->pref_lock, flags);
 
 	return ret;
 }
@@ -1413,6 +1414,7 @@ static int dmaengine_mpcm_prepare(struct snd_soc_component *component,
 	struct dmaengine_mpcm_runtime_data *prtd = substream_to_prtd(substream);
 	struct dmaengine_mpcm_runtime_data *pref = NULL;
 	int buf_bytes = dlp_frames_to_bytes(prtd, prtd->buf_sz);
+	unsigned long flags;
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		pref = kmemdup(prtd, sizeof(*prtd), GFP_KERNEL);
@@ -1427,9 +1429,9 @@ static int dmaengine_mpcm_prepare(struct snd_soc_component *component,
 			return -ENOMEM;
 		}
 
-		spin_lock(&pcm->pref_lock);
+		spin_lock_irqsave(&pcm->pref_lock, flags);
 		pcm->pref = pref;
-		spin_unlock(&pcm->pref_lock);
+		spin_unlock_irqrestore(&pcm->pref_lock, flags);
 		dlp_info("PREF-CREATE: 0x%px\n",pref);
 	} else {
 		prtd->buf = kzalloc(buf_bytes, GFP_KERNEL);
