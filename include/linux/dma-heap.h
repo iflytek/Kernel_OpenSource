@@ -125,4 +125,18 @@ void dma_heap_buffer_free(struct dma_buf *);
 int dma_heap_bufferfd_alloc(struct dma_heap *heap, size_t len,
 			    unsigned int fd_flags,
 			    unsigned int heap_flags);
+
+#ifdef CONFIG_DMABUF_HEAPS_SYSTEM
+struct page *rk_system_heap_alloc(size_t len);
+void rk_system_heap_free(struct page *page);
+#else
+static inline struct page *rk_system_heap_alloc(size_t len)
+{
+	return NULL;
+}
+static inline void rk_system_heap_free(struct page *page)
+{
+}
+#endif
+
 #endif /* _DMA_HEAPS_H */

@@ -510,6 +510,19 @@ static struct page *system_heap_alloc_largest_available(struct dma_heap *heap,
 	return NULL;
 }
 
+#ifdef CONFIG_DMABUF_HEAPS_SYSTEM
+struct page *rk_system_heap_alloc(size_t len)
+{
+	return dmabuf_page_pool_alloc(pools[NUM_ORDERS - 1]);
+}
+EXPORT_SYMBOL_GPL(rk_system_heap_alloc);
+
+void rk_system_heap_free(struct page *page)
+{
+	dmabuf_page_pool_free(pools[NUM_ORDERS - 1], page);
+}
+EXPORT_SYMBOL_GPL(rk_system_heap_free);
+#endif
 static struct dma_buf *system_heap_do_allocate(struct dma_heap *heap,
 					       unsigned long len,
 					       unsigned long fd_flags,

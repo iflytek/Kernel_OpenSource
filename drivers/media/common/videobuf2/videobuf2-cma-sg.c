@@ -8,6 +8,7 @@
 #include <linux/mm.h>
 #include <linux/refcount.h>
 #include <linux/rk-dma-heap.h>
+#include <linux/dma-heap.h>
 #include <linux/scatterlist.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
@@ -51,38 +52,32 @@ static int vb2_cma_sg_alloc_compacted(struct vb2_cma_sg_buf *buf,
 	unsigned long size = buf->size;
 
 	while (size > 0) {
-		struct page *pages;
-		int order;
-		int i;
+		struct page *page = NULL;
 
-		order = get_order(size);
-		/* Don't over allocate*/
-		if ((PAGE_SIZE << order) > size)
-			order--;
+		/*
+		 * Avoid trying to allocate memory if the process
+		 * has been killed by SIGKILL
+		 */
+		if (fatal_signal_pending(current))
+			goto free_buffer;
 
-		pages = NULL;
-		while (!pages) {
-			pages = alloc_pages(GFP_KERNEL | __GFP_ZERO |
-					__GFP_NOWARN | gfp_flags, order);
-			if (pages)
-				break;
+		page = rk_system_heap_alloc(size);
+		if (!page)
+			goto free_buffer;
 
-			if (order == 0) {
-				while (last_page--)
-					__free_page(buf->pages[last_page]);
-				return -ENOMEM;
-			}
-			order--;
-		}
-
-		split_page(pages, order);
-		for (i = 0; i < (1 << order); i++)
-			buf->pages[last_page++] = &pages[i];
-
-		size -= PAGE_SIZE << order;
+		buf->pages[last_page++] = page;
+		size -= page_size(page);
 	}
 
 	return 0;
+
+free_buffer:
+	for (; last_page >= 0; last_page--) {
+		rk_system_heap_free(buf->pages[last_page]);
+		buf->pages[last_page] = NULL;
+	}
+
+	return -ENOMEM;
 }
 
 static void vb2_cma_sg_free_compacted(struct vb2_cma_sg_buf *buf)
@@ -90,7 +85,7 @@ static void vb2_cma_sg_free_compacted(struct vb2_cma_sg_buf *buf)
 	int num_pages = buf->num_pages;
 
 	while (num_pages--) {
-		__free_page(buf->pages[num_pages]);
+		rk_system_heap_free(buf->pages[num_pages]);
 		buf->pages[num_pages] = NULL;
 	}
 }
