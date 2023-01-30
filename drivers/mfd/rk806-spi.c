@@ -37,6 +37,9 @@ static int rk806_spi_write(struct spi_device *spi,
 	spi_message_init(&m);
 	spi_message_add_tail(&write_cmd_packet, &m);
 	ret = spi_sync(spi, &m);
+	if (ret)
+		dev_err(&spi->dev, "regmap write(addr: 0x%x, data: 0x%x) err!\n", addr,  *data);
+
 	return ret;
 }
 
@@ -65,6 +68,7 @@ static int rk806_spi_bus_read(void *context,
 	struct spi_device *spi = to_spi_device(dev);
 	char addr;
 	char txbuf[3] = { 0 };
+	int ret;
 
 	if (reg_size != sizeof(char) || val_size < 1)
 		return -EINVAL;
@@ -76,7 +80,11 @@ static int rk806_spi_bus_read(void *context,
 	txbuf[1] = addr;
 	txbuf[2] = RK806_REG_H;
 
-	return spi_write_then_read(spi, txbuf, 3, val, val_size);
+	ret =  spi_write_then_read(spi, txbuf, 3, val, val_size);
+	if (ret)
+		dev_err(&spi->dev, "regmap read(addr: 0x%x) err!\n", addr);
+
+	return ret;
 }
 
 static const struct regmap_bus rk806_regmap_bus_spi = {
