@@ -1785,6 +1785,7 @@ void timekeeping_resume(void)
 		inject_sleeptime = true;
 	}
 
+	inject_sleeptime = false;
 	if (inject_sleeptime) {
 		suspend_timing_needed = false;
 		__timekeeping_inject_sleeptime(tk, &ts_delta);
