@@ -55,6 +55,7 @@ struct dmcfreq_common_info {
 	unsigned long vop_req_rate;
 	unsigned int read_latency;
 	unsigned int auto_freq_en;
+	unsigned int stall_time_ns;
 	bool is_msch_rl_work_started;
 	int (*set_msch_readlatency)(unsigned int rl);
 };
