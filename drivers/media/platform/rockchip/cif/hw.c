@@ -1243,6 +1243,7 @@ static int rkcif_plat_hw_probe(struct platform_device *pdev)
 
 	cif_hw->is_dma_sg_ops = true;
 	cif_hw->is_dma_contig = true;
+	cif_hw->is_dma32 = true;
 	mutex_init(&cif_hw->dev_lock);
 	spin_lock_init(&cif_hw->group_lock);
 	atomic_set(&cif_hw->power_cnt, 0);
@@ -1257,6 +1258,8 @@ static int rkcif_plat_hw_probe(struct platform_device *pdev)
 	if (cif_hw->iommu_en && !is_mem_reserved)
 		cif_hw->is_dma_contig = false;
 	cif_hw->mem_ops = &vb2_cma_sg_memops;
+	if (cif_hw->iommu_en && data->chip_id == CHIP_RK3588_CIF)
+		cif_hw->is_dma32 = false;
 
 	if (data->chip_id < CHIP_RK1808_CIF) {
 		cif_dev = devm_kzalloc(dev, sizeof(*cif_dev), GFP_KERNEL);

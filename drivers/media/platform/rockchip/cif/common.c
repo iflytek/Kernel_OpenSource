@@ -12,6 +12,7 @@ int rkcif_alloc_buffer(struct rkcif_device *dev,
 {
 	unsigned long attrs = buf->is_need_vaddr ? 0 : DMA_ATTR_NO_KERNEL_MAPPING;
 	const struct vb2_mem_ops *g_ops = dev->hw_dev->mem_ops;
+	gfp_t gfp_flags = GFP_KERNEL;
 	struct sg_table	 *sg_tbl;
 	void *mem_priv;
 	int ret = 0;
@@ -23,9 +24,11 @@ int rkcif_alloc_buffer(struct rkcif_device *dev,
 
 	if (dev->hw_dev->is_dma_contig)
 		attrs |= DMA_ATTR_FORCE_CONTIGUOUS;
+	if (dev->hw_dev->is_dma32)
+		gfp_flags |= GFP_DMA32;
 	buf->size = PAGE_ALIGN(buf->size);
 	mem_priv = g_ops->alloc(dev->hw_dev->dev, attrs, buf->size,
-				DMA_BIDIRECTIONAL, GFP_KERNEL | GFP_DMA32);
+				DMA_BIDIRECTIONAL, gfp_flags);
 	if (IS_ERR_OR_NULL(mem_priv)) {
 		ret = -ENOMEM;
 		goto err;

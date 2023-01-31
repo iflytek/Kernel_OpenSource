@@ -146,6 +146,7 @@ struct rkcif_hw {
 	bool				can_be_reset;
 	bool				is_dma_sg_ops;
 	bool				is_dma_contig;
+	bool				is_dma32;
 	bool				adapt_to_usbcamerahal;
 };
 
