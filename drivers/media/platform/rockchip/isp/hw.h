@@ -92,6 +92,7 @@ struct rkisp_hw_dev {
 	bool is_feature_on;
 	bool is_dma_contig;
 	bool is_dma_sg_ops;
+	bool is_dma32;
 	bool is_mmu;
 	bool is_idle;
 	bool is_single;

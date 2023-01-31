@@ -947,6 +947,7 @@ static int rkisp_hw_probe(struct platform_device *pdev)
 	hw_dev->is_dma_sg_ops = true;
 	hw_dev->is_buf_init = false;
 	hw_dev->is_shutdown = false;
+	hw_dev->is_dma32 = true;
 	hw_dev->is_mmu = is_iommu_enable(dev);
 	ret = of_reserved_mem_device_init(dev);
 	if (ret) {
@@ -957,7 +958,8 @@ static int rkisp_hw_probe(struct platform_device *pdev)
 	if (hw_dev->is_mmu && !is_mem_reserved)
 		hw_dev->is_dma_contig = false;
 	hw_dev->mem_ops = &vb2_cma_sg_memops;
-
+	if (hw_dev->is_mmu && hw_dev->isp_ver == ISP_V30)
+		hw_dev->is_dma32 = false;
 	pm_runtime_enable(dev);
 
 	return 0;
