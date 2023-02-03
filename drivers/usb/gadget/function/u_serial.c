@@ -726,7 +726,7 @@ static void gs_close(struct tty_struct *tty, struct file *file)
 		goto exit;
 	}
 
-	pr_debug("gs_close: ttyGS%d (%p,%p) ...\n", port->port_num, tty, file);
+	pr_info("gs_close: ttyGS%d (%p,%p) ...\n", port->port_num, tty, file);
 
 	/* mark port as closing but in use; we can drop port lock
 	 * and sleep if necessary
@@ -1407,6 +1407,8 @@ void gserial_disconnect(struct gserial *gser)
 
 	gs_console_disconnect(gser->in);
 	spin_unlock_irqrestore(&port->port_lock, flags);
+
+	pr_info("gserial disconnect succeeded\n");
 }
 EXPORT_SYMBOL_GPL(gserial_disconnect);
 
