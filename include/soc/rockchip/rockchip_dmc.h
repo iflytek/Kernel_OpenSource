@@ -67,6 +67,11 @@ struct dmcfreq_vop_info {
 	unsigned int plane_num_4k;
 };
 
+struct dmcfreq_bandwidth_info {
+	unsigned int stall_time_ns;
+	unsigned long status;
+};
+
 #if IS_REACHABLE(CONFIG_ARM_ROCKCHIP_DMC_DEVFREQ)
 void rockchip_dmcfreq_lock(void);
 void rockchip_dmcfreq_lock_nested(void);
@@ -77,6 +82,8 @@ int rockchip_dmcfreq_wait_complete(void);
 int rockchip_dmcfreq_vop_bandwidth_init(struct dmcfreq_common_info *info);
 int rockchip_dmcfreq_vop_bandwidth_request(struct dmcfreq_vop_info *vop_info);
 void rockchip_dmcfreq_vop_bandwidth_update(struct dmcfreq_vop_info *vop_info);
+int rockchip_dmcfreq_bandwidth_request(struct dmcfreq_bandwidth_info *bw_info,
+				       bool is_requested);
 #else
 static inline void rockchip_dmcfreq_lock(void)
 {
@@ -118,6 +125,13 @@ rockchip_dmcfreq_vop_bandwidth_update(struct dmcfreq_vop_info *vop_info)
 static inline void
 rockchip_dmcfreq_vop_bandwidth_init(struct dmcfreq_common_info *info)
 {
+}
+
+static inline int
+rockchip_dmcfreq_bandwidth_request(struct dmcfreq_bandwidth_info *bw_info,
+				   bool is_requested)
+{
+	return 0;
 }
 #endif
 

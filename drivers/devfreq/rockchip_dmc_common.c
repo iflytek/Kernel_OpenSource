@@ -8,6 +8,7 @@
 
 #include <linux/module.h>
 #include <soc/rockchip/rockchip_dmc.h>
+#include <soc/rockchip/rockchip-system-status.h>
 
 #define msch_rl_to_dmcfreq(work) container_of(to_delayed_work(work), \
 					      struct rockchip_dmcfreq, \
@@ -165,6 +166,24 @@ int rockchip_dmcfreq_vop_bandwidth_request(struct dmcfreq_vop_info *vop_info)
 	return 0;
 }
 EXPORT_SYMBOL(rockchip_dmcfreq_vop_bandwidth_request);
+
+int rockchip_dmcfreq_bandwidth_request(struct dmcfreq_bandwidth_info *bw_info,
+				       bool is_requested)
+{
+	if (!common_info || !bw_info)
+		return 0;
+
+	if (bw_info->stall_time_ns > common_info->stall_time_ns)
+		return 0;
+
+	if (is_requested)
+		rockchip_set_system_status(bw_info->status);
+	else
+		rockchip_clear_system_status(bw_info->status);
+
+	return 0;
+}
+EXPORT_SYMBOL(rockchip_dmcfreq_bandwidth_request);
 
 MODULE_AUTHOR("Finley Xiao <finley.xiao@rock-chips.com>");
 MODULE_DESCRIPTION("rockchip dmcfreq driver with devfreq framework");
