@@ -3657,7 +3657,7 @@ static void rkcif_check_buffer_update_pingpong(struct rkcif_stream *stream,
 				wake_up(&stream->wq_stopped);
 			} else {
 				stream->to_en_dma = RKCIF_DMAEN_BY_VICAP;
-				stream->print_debug = stream->frame_idx + 10;
+				stream->print_debug = stream->frame_idx + 6;
 				v4l2_info(&stream->cifdev->v4l2_dev,
 					  "%s stream[%d] start dma capture, fs %d, fe %d, q_cnt %d, done_cnt %d\n",
 					  __func__, stream->id, stream->frame_idx, stream->dma_end_cnt,
@@ -5247,7 +5247,7 @@ int rkcif_do_start_stream(struct rkcif_stream *stream, unsigned int mode)
 		stream->fs_cnt_in_single_frame = 0;
 		stream->frame_loss_cnt = 0;
 		stream->dma_end_cnt = 0;
-		stream->print_debug = 10;
+		stream->print_debug = 6;
 		stream->queue_cnt = 0;
 		stream->done_cnt = 0;
 	}
