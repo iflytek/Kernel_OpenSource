@@ -699,10 +699,25 @@ static void wcn_sipc_sblk_recv(struct sipc_chn_info *sipc_chn)
 	int ret;
 	struct sblock blk;
 
+	u64 cur_pt = 0;
+	u32 last_index = 0;
+	u64 loop_cnt = 0;
+
 	WCN_DEBUG("[%s] idx %d recv sblock msg",
 		  sipc_chn_tostr(sipc_chn->chn, 0), sipc_chn->index);
 
 	while (!sblock_receive(sipc_chn->dst, sipc_chn->chn, &blk, 0)) {
+		last_index = g_sipc_info.chn8_dbg_info.pt_idx;
+		g_sipc_info.chn8_dbg_info.pt_idx++;
+		g_sipc_info.chn8_dbg_info.pt_idx = g_sipc_info.chn8_dbg_info.pt_idx % DBG_PT_NUM;
+		g_sipc_info.chn8_dbg_info.dbg_pt[g_sipc_info.chn8_dbg_info.pt_idx] = \
+			div_u64(ktime_get_boot_fast_ns(), 1000);
+		cur_pt = g_sipc_info.chn8_dbg_info.dbg_pt[g_sipc_info.chn8_dbg_info.pt_idx];
+		if (loop_cnt)
+			g_sipc_info.chn8_dbg_info.dbg_pt[last_index] = cur_pt - \
+				g_sipc_info.chn8_dbg_info.dbg_pt[last_index];
+		loop_cnt++;
+
 		length = blk.length - SIPC_SBLOCK_HEAD_RESERV;
 		WCN_DEBUG("sblk length %d", length);
 		wcn_sipc_record_mbuf_recv_from_bus(sipc_chn->index, 1);
@@ -927,6 +942,11 @@ static int wcn_sipc_chn_init(struct mchn_ops_t *ops)
 
 		/* rx chn record tx chn */
 		sipc_chn->relate_index = sipc_chn->index;
+		if (sipc_chn->chn == 8) {
+			g_sipc_info.chn8_dbg_info.pt_idx = 0;
+			memset(&g_sipc_info.chn8_dbg_info.dbg_pt, 0, sizeof(u64) * DBG_PT_NUM);
+			WCN_INFO("sipc chn[%d] clear debug point!\n", idx);
+		}
 		/* sblock */
 		if (SIPC_CHN_STATUS(sipc_chn->chn) == SIPC_CHANNEL_UNCREATED) {
 			ret = sblock_create(sipc_chn->dst, sipc_chn->chn, sipc_chn->sblk.txblocknum,	\
@@ -1211,6 +1231,33 @@ static int wcn_sipc_pm_qos(unsigned int mode, bool set)
 	return wcn_pm_qos_config_common(mode, set);
 }
 
+#define PT_NUM_PER_LINE 10
+static void sipc_debug_point_show(void)
+{
+	int i = 0;
+	char *buftest;
+	int pos = 0;
+	const size_t bufsz = 12 * DBG_PT_NUM;
+	int i_recd = 0;
+	u64 * dbg_pt = g_sipc_info.chn8_dbg_info.dbg_pt;
+
+	buftest = kmalloc(bufsz, GFP_KERNEL);
+	WCN_INFO("SIPC CHN8 DBG INFO SHOW: index is %d :\n", g_sipc_info.chn8_dbg_info.pt_idx);
+	while (i < DBG_PT_NUM) {
+		pos += scnprintf(buftest + pos, bufsz - pos, "%012lu  ", *dbg_pt++);
+		i++;
+		if (!(i % PT_NUM_PER_LINE)) {
+			pos = 0;
+			WCN_INFO("dbg pt[%04d -- %04d](us): %s\n", i-PT_NUM_PER_LINE+1, i, buftest);
+			memset(buftest, 0, bufsz);
+			i_recd = i;
+		}
+	}
+	if (pos)
+		WCN_INFO("dbg pt[%04d -- %04d]: %s\n", i_recd+1, DBG_PT_NUM, buftest);
+	kfree(buftest);
+}
+
 static struct sprdwcn_bus_ops sipc_bus_ops = {
 	.preinit = wcn_sipc_preinit,
 	.chn_init = wcn_sipc_chn_init,
@@ -1223,6 +1270,7 @@ static struct sprdwcn_bus_ops sipc_bus_ops = {
 	.set_carddump_status = wcn_sipc_set_status,
 	.get_rx_total_cnt = wcn_sipc_get_rxcnt,
 	.pm_qos = wcn_sipc_pm_qos,
+	.debug_point_show = sipc_debug_point_show,
 };
 
 void module_bus_sipc_init(void)
