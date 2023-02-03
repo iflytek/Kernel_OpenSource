@@ -23,6 +23,7 @@ static irqreturn_t pwrkey_fall_irq(int irq, void *_pwr)
 	input_report_key(pwr, KEY_POWER, 1);
 	input_sync(pwr);
 
+	printk("rk806 power key pressed\n");
 	return IRQ_HANDLED;
 }
 
@@ -33,6 +34,7 @@ static irqreturn_t pwrkey_rise_irq(int irq, void *_pwr)
 	input_report_key(pwr, KEY_POWER, 0);
 	input_sync(pwr);
 
+	printk("rk806 power key released\n");
 	return IRQ_HANDLED;
 }
 
