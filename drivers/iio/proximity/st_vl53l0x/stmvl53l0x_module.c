@@ -782,6 +782,11 @@ static irqreturn_t stmvl53l0x_interrupt_handler(int vec, void *info)
 	if (data->enable_ps_sensor == 0)
 		goto out;
 
+#ifdef USE_IIO
+	if (!iio_buffer_enabled(data->indio_dev))
+		goto out;
+#endif
+
 	mutex_lock(&data->work_mutex);
 
 	data->interruptStatus = 0;
@@ -2356,6 +2361,8 @@ static int stmvl53l0x_buffer_preenable(struct iio_dev *indio_dev)
 		data->enable_ps_sensor = 1;
 		papi_func_tbl->ClearInterruptMask(data, 0);
 		papi_func_tbl->StartMeasurement(data);
+	} else {
+		papi_func_tbl->ClearInterruptMask(data, 0);
 	}
 
 	mutex_unlock(&data->work_mutex);
