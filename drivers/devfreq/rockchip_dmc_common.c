@@ -173,8 +173,14 @@ int rockchip_dmcfreq_bandwidth_request(struct dmcfreq_bandwidth_info *bw_info,
 	if (!common_info || !bw_info)
 		return 0;
 
-	if (bw_info->stall_time_ns > common_info->stall_time_ns)
+	if (bw_info->stall_time_ns > common_info->stall_time_ns * 2) {
+		printk("camera overflow time %d, ddr bw stall time(x2) %d, do not fix freq\n",
+		       bw_info->stall_time_ns, common_info->stall_time_ns*2);
 		return 0;
+	}
+
+	printk("camera overflow time %d, ddr bw stall time(x2) %d, request %d\n",
+	       bw_info->stall_time_ns, common_info->stall_time_ns*2, is_requested);
 
 	if (is_requested)
 		rockchip_set_system_status(bw_info->status);

@@ -827,6 +827,7 @@ struct rkcif_device {
 	u32				early_line;
 	int				isp_runtime_max;
 	int				sensor_linetime;
+	int				overflow_time;
 };
 
 extern struct platform_driver rkcif_plat_drv;
@@ -909,5 +910,7 @@ int rkcif_get_linetime(struct rkcif_stream *stream);
 void rkcif_assign_check_buffer_update_toisp(struct rkcif_stream *stream);
 
 struct rkcif_rx_buffer *to_cif_rx_buf(struct rkisp_rx_buf *dbufs);
+
+unsigned int get_input_bitwidth(u32 pixelformat);
 
 #endif

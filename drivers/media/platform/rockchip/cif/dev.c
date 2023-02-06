@@ -30,6 +30,7 @@
 #include "../../../../phy/rockchip/phy-rockchip-csi2-dphy-common.h"
 #include <linux/of_reserved_mem.h>
 #include <linux/of_address.h>
+#include <soc/rockchip/rockchip_dmc.h>
 
 #define RKCIF_VERNO_LEN		10
 
@@ -1062,6 +1063,66 @@ static void rkcif_sensor_streaming_work(struct work_struct *work)
 						struct rkcif_device,
 						stream_work);
 	v4l2_subdev_call(dev->terminal_sensor.sd, video, s_stream, 1);
+
+}
+
+static u64 rkcif_get_overflow_time_ns(struct rkcif_device *cif_dev)
+{
+	int width = 0;
+	int multi = 1;
+	int i = 0;
+	struct rkmodule_channel_info ch_info = {0};
+	struct v4l2_subdev_format fmt;
+	int total_mem = 0;
+	int bitwidth = 0;
+	int byte_per_line = 0;
+	int ret = 0;
+	int overflow_time = 0;
+
+	cif_dev->sensor_linetime = rkcif_get_linetime(&cif_dev->stream[0]);
+
+	if (cif_dev->hdr.hdr_mode == HDR_X2)
+		multi = 2;
+	else if (cif_dev->hdr.hdr_mode == HDR_X3)
+		multi = 3;
+	width = cif_dev->terminal_sensor.raw_rect.width * multi;
+
+	fmt.pad = 0;
+	fmt.which = V4L2_SUBDEV_FORMAT_ACTIVE;
+	fmt.reserved[0] = 0;
+	fmt.format.field = V4L2_FIELD_NONE;
+	ret = v4l2_subdev_call(cif_dev->terminal_sensor.sd, pad, get_fmt, NULL, &fmt);
+	if (ret < 0) {
+		v4l2_warn(&cif_dev->v4l2_dev,
+			  "get sensor fmt fail\n");
+		return -EINVAL;
+	}
+
+	bitwidth = get_input_bitwidth(fmt.format.code);
+	byte_per_line = width * bitwidth / 8;
+	for (i = 0; i < 4; i++) {
+		ch_info.index = i;
+		ret = v4l2_subdev_call(cif_dev->terminal_sensor.sd,
+				       core, ioctl,
+				       RKMODULE_GET_CHANNEL_INFO,
+				       &ch_info);
+		if (ch_info.bus_fmt == MEDIA_BUS_FMT_SPD_2X8) {
+			multi += 1;
+			width += ch_info.width;
+			break;
+		}
+	}
+	if (cif_dev->chip_id == CHIP_RK3568_CIF ||
+	    cif_dev->chip_id == CHIP_RK3588_CIF)
+		total_mem = 16 * 1024;
+	else if (cif_dev->chip_id == CHIP_RV1106_CIF)
+		total_mem = 8 * 1024;
+	else
+		total_mem = 8 * 1024;
+	overflow_time = (int)total_mem / byte_per_line * cif_dev->sensor_linetime;
+	v4l2_info(&cif_dev->v4l2_dev,
+		  "get FIFO overflow time %d\n", overflow_time);
+	return overflow_time;
 }
 
 /*
@@ -1073,6 +1134,7 @@ static int rkcif_pipeline_set_stream(struct rkcif_pipeline *p, bool on)
 	struct rkcif_device *cif_dev = container_of(p, struct rkcif_device, pipe);
 	bool can_be_set = false;
 	int i, ret = 0;
+	struct dmcfreq_bandwidth_info bw_info = {0};
 
 	if (cif_dev->hdr.hdr_mode == NO_HDR || cif_dev->hdr.hdr_mode == HDR_COMPR) {
 		if ((on && atomic_inc_return(&p->stream_cnt) > 1) ||
@@ -1080,7 +1142,14 @@ static int rkcif_pipeline_set_stream(struct rkcif_pipeline *p, bool on)
 			return 0;
 
 		if (on) {
-			rockchip_set_system_status(SYS_STATUS_CIF0);
+			cif_dev->overflow_time = rkcif_get_overflow_time_ns(cif_dev);
+			if (cif_dev->overflow_time > 0) {
+				bw_info.stall_time_ns = cif_dev->overflow_time;
+				bw_info.status = SYS_STATUS_CIF0;
+				rockchip_dmcfreq_bandwidth_request(&bw_info, true);
+			} else {
+				rockchip_set_system_status(SYS_STATUS_CIF0);
+			}
 			cif_dev->irq_stats.csi_overflow_cnt = 0;
 			cif_dev->irq_stats.csi_bwidth_lack_cnt = 0;
 			cif_dev->irq_stats.dvp_bus_err_cnt = 0;
@@ -1139,14 +1208,28 @@ static int rkcif_pipeline_set_stream(struct rkcif_pipeline *p, bool on)
 			atomic_inc(&p->stream_cnt);
 			if (cif_dev->hdr.hdr_mode == HDR_X2) {
 				if (atomic_read(&p->stream_cnt) == 1) {
-					rockchip_set_system_status(SYS_STATUS_CIF0);
+					cif_dev->overflow_time = rkcif_get_overflow_time_ns(cif_dev);
+					if (cif_dev->overflow_time > 0) {
+						bw_info.stall_time_ns = cif_dev->overflow_time;
+						bw_info.status = SYS_STATUS_CIF0;
+						rockchip_dmcfreq_bandwidth_request(&bw_info, true);
+					} else {
+						rockchip_set_system_status(SYS_STATUS_CIF0);
+					}
 					can_be_set = false;
 				} else if (atomic_read(&p->stream_cnt) == 2) {
 					can_be_set = true;
 				}
 			} else if (cif_dev->hdr.hdr_mode == HDR_X3) {
 				if (atomic_read(&p->stream_cnt) == 1) {
-					rockchip_set_system_status(SYS_STATUS_CIF0);
+					cif_dev->overflow_time = rkcif_get_overflow_time_ns(cif_dev);
+					if (cif_dev->overflow_time > 0) {
+						bw_info.stall_time_ns = cif_dev->overflow_time;
+						bw_info.status = SYS_STATUS_CIF0;
+						rockchip_dmcfreq_bandwidth_request(&bw_info, true);
+					} else {
+						rockchip_set_system_status(SYS_STATUS_CIF0);
+					}
 					can_be_set = false;
 				} else if (atomic_read(&p->stream_cnt) == 3) {
 					can_be_set = true;
@@ -1209,15 +1292,28 @@ static int rkcif_pipeline_set_stream(struct rkcif_pipeline *p, bool on)
 		}
 	}
 
-	if (!on)
-		rockchip_clear_system_status(SYS_STATUS_CIF0);
+	if (!on) {
+		if (cif_dev->overflow_time > 0) {
+			bw_info.stall_time_ns = cif_dev->overflow_time;
+			bw_info.status = SYS_STATUS_CIF0;
+			rockchip_dmcfreq_bandwidth_request(&bw_info, false);
+		} else {
+			rockchip_clear_system_status(SYS_STATUS_CIF0);
+		}
+	}
 
 	return 0;
 
 err_stream_off:
 	for (--i; i >= 0; --i)
 		v4l2_subdev_call(p->subdevs[i], video, s_stream, false);
-	rockchip_clear_system_status(SYS_STATUS_CIF0);
+	if (cif_dev->overflow_time > 0) {
+		bw_info.stall_time_ns = cif_dev->overflow_time;
+		bw_info.status = SYS_STATUS_CIF0;
+		rockchip_dmcfreq_bandwidth_request(&bw_info, false);
+	} else {
+		rockchip_clear_system_status(SYS_STATUS_CIF0);
+	}
 	return ret;
 }
 
