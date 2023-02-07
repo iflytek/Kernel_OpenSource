@@ -322,7 +322,7 @@ static int rkisp_pipeline_set_stream(struct rkisp_pipeline *p, bool on)
 	if (on) {
 		if (dev->vs_irq >= 0)
 			enable_irq(dev->vs_irq);
-		rockchip_set_system_status(SYS_STATUS_ISP);
+		//rockchip_set_system_status(SYS_STATUS_ISP);
 		ret = v4l2_subdev_call(&dev->isp_sdev.sd, video, s_stream, true);
 		if (ret < 0)
 			goto err;
@@ -346,7 +346,7 @@ static int rkisp_pipeline_set_stream(struct rkisp_pipeline *p, bool on)
 		if (dev->vs_irq >= 0)
 			disable_irq(dev->vs_irq);
 		v4l2_subdev_call(&dev->isp_sdev.sd, video, s_stream, false);
-		rockchip_clear_system_status(SYS_STATUS_ISP);
+		//rockchip_clear_system_status(SYS_STATUS_ISP);
 	}
 
 	return 0;
@@ -356,7 +356,7 @@ err_stream_off:
 		v4l2_subdev_call(p->subdevs[i], video, s_stream, false);
 	v4l2_subdev_call(&dev->isp_sdev.sd, video, s_stream, false);
 err:
-	rockchip_clear_system_status(SYS_STATUS_ISP);
+	//rockchip_clear_system_status(SYS_STATUS_ISP);
 	atomic_dec_return(&p->stream_cnt);
 	return ret;
 }
