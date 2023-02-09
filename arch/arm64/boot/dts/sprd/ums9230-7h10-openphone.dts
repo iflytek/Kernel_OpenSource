@@ -507,7 +507,7 @@
 
 		sc,sc8549,bus-ovp-threshold = <11500>;
 		sc,sc8549,bus-ovp-alarm-threshold = <10500>;
-		sc,sc8549,bus-ocp-threshold = <3250>;
+		sc,sc8549,bus-ocp-threshold = <3500>;
 		sc,sc8549,bus-ocp-alarm-threshold = <3000>;
 
 		sc,sc8549,bat-ucp-alarm-threshold = <1000>;
@@ -646,7 +646,7 @@
 
 		sc,sc8549,bus-ovp-threshold = <11500>;
 		sc,sc8549,bus-ovp-alarm-threshold = <10500>;
-		sc,sc8549,bus-ocp-threshold = <3250>;
+		sc,sc8549,bus-ocp-threshold = <3500>;
 		sc,sc8549,bus-ocp-alarm-threshold = <3000>;
 
 		sc,sc8549,bat-ucp-alarm-threshold = <1000>;
