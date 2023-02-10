@@ -17,7 +17,7 @@ static int devfreq_powersave_func(struct devfreq *df,
 	 * target callback should be able to get ceiling value as
 	 * said in devfreq.h
 	 */
-	*freq = DEVFREQ_MIN_FREQ;
+	*freq = 600000000;
 	return 0;
 }
 

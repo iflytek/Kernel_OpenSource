@@ -792,6 +792,7 @@ static ssize_t store_scaling_governor(struct cpufreq_policy *policy,
 	if (ret != 1)
 		return -EINVAL;
 
+	printk("%s: Android try change governor: %s\n", __func__, str_governor);
 	if (cpufreq_driver->setpolicy) {
 		unsigned int new_pol;
 
