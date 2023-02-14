@@ -92,6 +92,7 @@ static struct completion find_tsx_completion;
 static const struct firmware *tsx_firmware;
 static bool is_tsx_found = true;
 unsigned char  is_ums9620;
+unsigned char  is_ums9620_uob;
 unsigned char  flag_reset;
 unsigned char  flag_download_done;
 char functionmask[8];
@@ -191,6 +192,27 @@ static int get_boot_hardware(void)
 	if (strstr(cmd_line, "ums9620")) {
 		is_ums9620 = 1;
 		pr_info("boot ums9620 \n");
+		return 0;
+	}
+
+	return 0;
+}
+
+static int get_boot_board(void)
+{
+	struct device_node *cmdline_node;
+	const char *cmd_line;
+	int ret;
+
+	is_ums9620_uob = 0;
+	cmdline_node = of_find_node_by_path("/chosen");
+	ret = of_property_read_string(cmdline_node, "bootargs", &cmd_line);
+	if (ret)
+		return ret;
+
+	if (strstr(cmd_line, "ums9620_2h10_uob")) {
+		is_ums9620_uob = 1;
+		pr_info("boot ums9620 uob\n");
 		return 0;
 	}
 
@@ -1976,6 +1998,47 @@ static int set_cp_mem_status(enum wcn_sub_sys subsys, int val)
 	return ret;
 }
 
+int set_cp_pin_ds(unsigned int addr, unsigned int val)
+{
+	int ret = 0;
+	unsigned int temp_val = 0;
+
+	struct wcn_match_data *g_match_config = get_wcn_match_config();
+
+	if (g_match_config && (!g_match_config->unisoc_wcn_m3lite)) {
+		pr_info("g_match_config:%x\n", g_match_config->unisoc_wcn_m3lite);
+		return 0;
+	}
+
+	ret = sprdwcn_bus_reg_read(addr, &temp_val, 1);
+	if (ret < 0) {
+		pr_err("%s read pin_reg error:%d\n", __func__, ret);
+		return ret;
+	}
+	pr_info("addr:0x%x, read val:0x%x\n", addr, temp_val);
+
+	temp_val &= ~(0x7 << 19);
+	temp_val |= (val << 19);
+
+	pr_info("addr:0x%x, modify val:0x%x\n", addr, temp_val);
+
+	ret = sprdwcn_bus_reg_write(addr, &temp_val, 1);
+	if (ret < 0) {
+		pr_err("write pin_reg error:%d\n", ret);
+		return ret;
+	}
+
+	ret = sprdwcn_bus_reg_read(addr, &temp_val, 1);
+	if (ret < 0) {
+		pr_err("%s read pin_reg error:%d\n", __func__, ret);
+		return ret;
+	}
+
+	pr_info("addr:0x%x, write val:0x%x\n", addr, temp_val);
+
+	return ret;
+}
+
 int enable_spur_remove(void)
 {
 	int ret;
@@ -2919,6 +2982,16 @@ int start_marlin(enum wcn_sub_sys subsys)
 	}
 	if (marlin_set_power(subsys, true) < 0)
 		goto unlock;
+
+	if (g_match_config && g_match_config->unisoc_wcn_m3lite && is_ums9620_uob) {
+		set_cp_pin_ds(SD_D3, 3);
+		set_cp_pin_ds(SD_D0, 3);
+		set_cp_pin_ds(SD_D2, 3);
+		set_cp_pin_ds(SD_D1, 3);
+		set_cp_pin_ds(SD_CLK, 3);
+		set_cp_pin_ds(SD_CMD, 3);
+	}
+
 	if (g_match_config && !g_match_config->unisoc_wcn_pcie)
 		ret = mem_pd_mgr(subsys, true);
 
@@ -3041,6 +3114,7 @@ int marlin_probe(struct platform_device *pdev)
 	/* register ops */
 	wcn_bus_init();
 	get_boot_device();
+	get_boot_board();
 	bus_ops = get_wcn_bus_ops();
 	bus_ops->start_wcn = start_marlin;
 	bus_ops->stop_wcn = stop_marlin;
