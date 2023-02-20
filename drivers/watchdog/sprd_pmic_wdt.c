@@ -86,6 +86,7 @@ struct sprd_pmic_wdt {
 	struct kthread_worker wdt_kworker;
 	struct kthread_work wdt_kwork;
 	struct task_struct *wdt_thread;
+	u32 wdt_flag;
 
 };
 
@@ -119,14 +120,22 @@ static void sprd_pimc_wdt_init(int event, void *data)
 	struct sprd_pmic_wdt *pmic_wdt = data;
 
 	switch (event) {
-	case SBUF_NOTIFY_READY:
-		dev_info(pmic_wdt->dev, "sbuf ready for pmic wdt init!\n");
-
-		pm_wakeup_event(pmic_wdt->dev, PMIC_WDT_WAKE_UP_MS);
-		kthread_queue_work(&pmic_wdt->wdt_kworker, &pmic_wdt->wdt_kwork);
-		break;
-	default:
-		return;
+		case SBUF_NOTIFY_READY:
+			dev_info(pmic_wdt->dev, "sbuf ready for pmic wdt init!\n");
+			pm_wakeup_event(pmic_wdt->dev, PMIC_WDT_WAKE_UP_MS);
+			kthread_queue_work(&pmic_wdt->wdt_kworker, &pmic_wdt->wdt_kwork);
+			pmic_wdt->wdt_flag = 1;
+			break;
+		case SBUF_NOTIFY_READ:
+			if (!pmic_wdt->wdt_flag) {
+				dev_info(pmic_wdt->dev, "sbuf read for pmic wdt init!\n");
+				pm_wakeup_event(pmic_wdt->dev, PMIC_WDT_WAKE_UP_MS);
+				kthread_queue_work(&pmic_wdt->wdt_kworker, &pmic_wdt->wdt_kwork);
+				pmic_wdt->wdt_flag = 1;
+			}
+			break;
+		default:
+			return;
 	}
 }
 
@@ -186,7 +195,7 @@ static int sprd_pmic_wdt_probe(struct platform_device *pdev)
 	int ret, rval;
 	struct device_node *node = pdev->dev.of_node;
 	struct sprd_pmic_wdt *pmic_wdt;
-	struct sched_param param = { .sched_priority = 1 };
+	struct sched_param param = { .sched_priority =  MAX_RT_PRIO - 1 };
 
 	pmic_wdt = devm_kzalloc(&pdev->dev, sizeof(*pmic_wdt), GFP_KERNEL);
 	if (!pmic_wdt)
@@ -208,7 +217,7 @@ static int sprd_pmic_wdt_probe(struct platform_device *pdev)
 				      sprd_pimc_wdt_init, pmic_wdt);
 	if (rval) {
 		dev_err(&pdev->dev, "sbuf notifier failed rval = %d\n", rval);
-		return rval;
+		return EPROBE_DEFER; /* depends on SIPC_SPIPE for SP9863-GO */
 	}
 
 	device_init_wakeup(pmic_wdt->dev, true);
