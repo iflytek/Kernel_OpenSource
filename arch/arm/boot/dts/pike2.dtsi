@@ -140,7 +140,6 @@
 					     "sprd,sc9836-uart";
 				reg = <0x70000000 0x100>;
 				interrupts = <GIC_SPI 2 IRQ_TYPE_LEVEL_HIGH>;
-				source-base = <0x21500050>;
 				clock-names = "enable", "uart", "source";
 				clocks = <&apapb_gate CLK_UART0_EB>,
 					<&ap_clk CLK_AP_UART0>, <&ext_26m>;
@@ -151,7 +150,6 @@
 					     "sprd,sc9836-uart";
 				reg = <0x70100000 0x100>;
 				interrupts = <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH>;
-				source-base = <0x21500054>;
 				clock-names = "enable", "uart", "source";
 				clocks = <&apapb_gate CLK_UART1_EB>,
 					<&ap_clk CLK_AP_UART1>, <&ext_26m>;
