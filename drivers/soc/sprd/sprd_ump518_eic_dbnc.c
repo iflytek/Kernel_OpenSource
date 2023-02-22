@@ -529,7 +529,7 @@ static __inline unsigned long eic_ffs(u64 word)
 
 static struct eic_dbnc_desc_priv *dbnc_get(const char *dbnc_id)
 {
-	unsigned int i;
+	unsigned int i = 0;
 	for (i = 0; i < DBNC_SIZE(ump518_eic_dbnc_desc); i++) {
 		if (!strcmp(dbnc_id, ump518_eic_dbnc_desc[i].power))
 			return &ump518_eic_dbnc_desc[i];
@@ -540,7 +540,7 @@ static struct eic_dbnc_desc_priv *dbnc_get(const char *dbnc_id)
 
 static int power_ocp_mode_ctrl(struct sprd_eic_dbnc *eic_dbnc, const char dbnc_id[], bool ocp_mode)
 {
-	int ret, type;
+	int ret = 0, type = 0;
 	struct eic_dbnc_desc_priv *desc = dbnc_get(dbnc_id);
 
 	if (!desc)
@@ -586,7 +586,7 @@ static int power_ocp_mode_ctrl(struct sprd_eic_dbnc *eic_dbnc, const char dbnc_i
 
 static int power_scp_mode_ctrl(struct sprd_eic_dbnc *eic_dbnc, const char dbnc_id[], bool scp_mode)
 {
-	int ret, type;
+	int ret = 0, type = 0;
 	struct eic_dbnc_desc_priv *desc = dbnc_get(dbnc_id);
 
 	if (!desc)
@@ -631,9 +631,9 @@ static int __get_eic_dbnc_base_info(u32 eic_dbnc_id, struct eic_dbnc_info *info)
 static int sprd_eic_dbnc_irq_mask(struct sprd_eic_dbnc *eic_dbnc, unsigned int offset)
 {
 	unsigned eic_dbnc_id = offset;
-	struct eic_dbnc_info eic_dbnc_info;
+	struct eic_dbnc_info eic_dbnc_info = {};
 	unsigned long reg_addr = 0;
-	int ret;
+	int ret = 0;
 
 	__get_eic_dbnc_base_info(eic_dbnc_id, &eic_dbnc_info);
 	if (eic_dbnc_info.bit_bank == 0)
@@ -654,9 +654,9 @@ static int sprd_eic_dbnc_irq_mask(struct sprd_eic_dbnc *eic_dbnc, unsigned int o
 static int sprd_eic_dbnc_irq_unmask(struct sprd_eic_dbnc *eic_dbnc, unsigned int offset)
 {
 	unsigned eic_dbnc_id = offset;
-	struct eic_dbnc_info eic_dbnc_info;
+	struct eic_dbnc_info eic_dbnc_info = {};
 	unsigned long reg_addr = 0;
-	int ret;
+	int ret = 0;
 
 	__get_eic_dbnc_base_info(eic_dbnc_id, &eic_dbnc_info);
 	if (eic_dbnc_info.bit_bank == 0)
@@ -676,8 +676,8 @@ static int sprd_eic_dbnc_irq_unmask(struct sprd_eic_dbnc *eic_dbnc, unsigned int
 
 static int sprd_eic_dbnc_check_module_en(struct sprd_eic_dbnc *eic_dbnc)
 {
-	u32 module_en, clk_en;
-	int ret;
+	u32 module_en = 0, clk_en = 0;
+	int ret = 0;
 
 	ret = regmap_read(eic_dbnc->reg_map, eic_dbnc->glb_base + ANA_REG_GLB_MODULE_EN0,
 			&module_en);
@@ -726,9 +726,9 @@ static int sprd_eic_dbnc_check_mode_ctrl(struct sprd_eic_dbnc *eic_dbnc)
 static int sprd_eic_dbnc_irq_ack(struct sprd_eic_dbnc *eic_dbnc, unsigned int offset)
 {
 	unsigned eic_dbnc_id = offset;
-	struct eic_dbnc_info eic_dbnc_info;
+	struct eic_dbnc_info eic_dbnc_info = {};
 	unsigned long reg_addr = 0;
-	int ret;
+	int ret = 0;
 
 	__get_eic_dbnc_base_info(eic_dbnc_id, &eic_dbnc_info);
 	if (eic_dbnc_info.bit_bank == 0)
@@ -749,7 +749,7 @@ static int sprd_eic_dbnc_irq_ack(struct sprd_eic_dbnc *eic_dbnc, unsigned int of
 static irqreturn_t sprd_ump518_eic_dbnc_handler(int irq, void *data)
 {
 	struct sprd_eic_dbnc *eic_dbnc = data;
-	int ret, n, eic_dbnc_id;
+	int ret = 0, n = 0, eic_dbnc_id = 0;
 	u64 value = 0;
 	u32 tmp = 0;
 
@@ -788,7 +788,7 @@ MODULE_DEVICE_TABLE(of, sprd_eic_dbnc_of_match);
 
 static int sprd_ump518_eic_dbnc_probe(struct platform_device *pdev)
 {
-	int ret;
+	int ret = 0;
 	struct device *dev = &pdev->dev;
 	struct device_node *np = pdev->dev.of_node;
 	struct sprd_eic_dbnc *sprd_eic_dbnc_dev;
