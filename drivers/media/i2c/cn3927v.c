@@ -9,6 +9,7 @@
  * V0.0X01.0X03
  * 1. fix suspend cause i2c error issue.
  * 2. use v4l2_dbg replace dev_dbg for dynamic print debug info.
+ * V0.0X01.0X04 reduce open time to optimize camera switch.
  */
 
 #include <linux/delay.h>
@@ -30,7 +31,7 @@
 
 #define CN3927V_MAX_CURRENT		120U
 #define CN3927V_MAX_REG			1023U
-#define CN3927V_GRADUAL_MOVELENS_STEPS	32
+#define CN3927V_GRADUAL_MOVELENS_STEPS	128
 
 #define CN3927V_DEFAULT_START_CURRENT	0
 #define CN3927V_DEFAULT_RATED_CURRENT	100
@@ -680,9 +681,10 @@ static int cn3927v_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 		 __func__, dev_vcm->current_lens_pos, dev_vcm->current_related_pos);
 
 	move_time = 1000 * cn3927v_move_time(dev_vcm, CN3927V_GRADUAL_MOVELENS_STEPS);
+	dac += CN3927V_GRADUAL_MOVELENS_STEPS;
 	while (dac <= dev_vcm->current_lens_pos) {
 		cn3927v_set_dac(dev_vcm, dac);
-		usleep_range(move_time, move_time + 1000);
+		usleep_range(move_time, move_time + 200);
 		dac += CN3927V_GRADUAL_MOVELENS_STEPS;
 		if (dac >= dev_vcm->current_lens_pos)
 			break;
@@ -711,17 +713,18 @@ static int cn3927v_close(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 
 	v4l2_dbg(1, debug, sd, "%s: current_lens_pos %d, current_related_pos %d\n",
 		 __func__, dev_vcm->current_lens_pos, dev_vcm->current_related_pos);
-	move_time = 1000 * cn3927v_move_time(dev_vcm, CN3927V_GRADUAL_MOVELENS_STEPS);
-	while (dac >= CN3927V_GRADUAL_MOVELENS_STEPS) {
+	dac -= CN3927V_GRADUAL_MOVELENS_STEPS/2;
+	move_time = 1000 * cn3927v_move_time(dev_vcm, CN3927V_GRADUAL_MOVELENS_STEPS/2);
+	while (dac >= CN3927V_GRADUAL_MOVELENS_STEPS/2) {
 		cn3927v_set_dac(dev_vcm, dac);
 		usleep_range(move_time, move_time + 1000);
-		dac -= CN3927V_GRADUAL_MOVELENS_STEPS;
+		dac -= CN3927V_GRADUAL_MOVELENS_STEPS/2;
 		if (dac <= 0)
 			break;
 	}
 
-	if (dac < CN3927V_GRADUAL_MOVELENS_STEPS) {
-		dac = CN3927V_GRADUAL_MOVELENS_STEPS;
+	if (dac < CN3927V_GRADUAL_MOVELENS_STEPS/2) {
+		dac = CN3927V_GRADUAL_MOVELENS_STEPS/4;
 		cn3927v_set_dac(dev_vcm, dac);
 	}
 	/* set to power down mode */
