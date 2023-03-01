@@ -43,6 +43,8 @@ DECLARE_GLOBAL_DATA_PTR;
 #define LED_CHARGING_NAME			"battery_charging"
 #define LED_CHARGING_FULL_NAME			"battery_full"
 
+extern int nvme_shutdown(void);
+
 struct charge_image {
 	const char *name;
 	int soc;
@@ -486,6 +488,7 @@ static int sys_shutdown(struct udevice *dev)
 	fuel_gauge_get_voltage(fg);
 	fuel_gauge_update_get_soc(fg);
 
+	nvme_shutdown();
 	flushc();
 	mdelay(50);
 	pmic_shutdown(pmic);
