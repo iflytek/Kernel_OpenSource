@@ -1688,7 +1688,7 @@ static void vop2_win_disable(struct vop2_win *win, bool skip_splice_win)
 			 * in splice mode.
 			 *
 			 */
-			if (win->pd->data->id == VOP2_PD_ESMART && win->splice_mode_right)
+			if (win->pd->data->id == VOP2_PD_ESMART)
 				return;
 
 			vop2_power_domain_put(win->pd);
