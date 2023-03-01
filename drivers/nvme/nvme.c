@@ -50,6 +50,8 @@ struct nvme_queue {
 	unsigned long cmdid_data[];
 };
 
+struct nvme_dev *g_ndev;
+
 static int nvme_wait_ready(struct nvme_dev *dev, bool enabled)
 {
 	u32 bit = enabled ? NVME_CSTS_RDY : 0;
@@ -314,6 +316,35 @@ static int nvme_disable_ctrl(struct nvme_dev *dev)
 	writel(dev->ctrl_config, &dev->bar->cc);
 
 	return nvme_wait_ready(dev, false);
+}
+
+static int nvme_wait_csts(struct nvme_dev *dev, u32 mask, u32 val)
+{
+	int timeout;
+	ulong start;
+
+	/* Timeout field in the CAP register is in 500 millisecond units */
+	timeout = NVME_CAP_TIMEOUT(dev->cap) * 500;
+
+	start = get_timer(0);
+	while (get_timer(start) < timeout) {
+		if ((readl(&dev->bar->csts) & mask) == val) {
+			printf("nvme check status, ssd shutdown complete\n");
+			return 0;
+		}
+	}
+
+	return -ETIME;
+}
+
+static int nvme_shutdown_ctrl(struct nvme_dev *dev)
+{
+	dev->ctrl_config &= ~NVME_CC_SHN_MASK;
+	dev->ctrl_config |= NVME_CC_SHN_NORMAL;
+	writel(dev->ctrl_config, &dev->bar->cc);
+
+	printf("nvme notify ssd shutdown begin\n");
+	return nvme_wait_csts(dev, NVME_CSTS_SHST_MASK, NVME_CSTS_SHST_CMPLT);
 }
 
 static void nvme_free_queue(struct nvme_queue *nvmeq)
@@ -706,6 +737,7 @@ static int nvme_blk_probe(struct udevice *udev)
 		return -ENOMEM;
 
 	ns->dev = ndev;
+	g_ndev = ndev;
 	/* extract the namespace id from the block device name */
 	ns->ns_id = trailing_strtol(udev->name);
 	if (nvme_identify(ndev, ns->ns_id, 0, (dma_addr_t)(long)id)) {
@@ -931,6 +963,19 @@ free_queue:
 	free((void *)ndev->queues);
 free_nvme:
 	return ret;
+}
+
+int nvme_shutdown(void)
+{
+	int ret;
+
+	ret = nvme_shutdown_ctrl(g_ndev);
+	if (ret < 0) {
+		printf("Error: nvme shutdown timed out!\n");
+		return ret;
+	}
+
+	return nvme_disable_ctrl(g_ndev);
 }
 
 U_BOOT_DRIVER(nvme) = {

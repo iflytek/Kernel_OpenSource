@@ -644,4 +644,10 @@ struct nvme_ns {
 	u8 flbas;
 };
 
+/**
+ * nvme_shutdown() - Shutdown NVM Express device
+ * Return: 0 if OK, -ve on error
+ */
+int nvme_shutdown(void);
+
 #endif /* __DRIVER_NVME_H__ */
