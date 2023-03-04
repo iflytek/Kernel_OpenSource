@@ -2431,9 +2431,13 @@ int nvme_shutdown_ctrl(struct nvme_ctrl *ctrl)
 	if (ret)
 		return ret;
 
+	dev_info(ctrl->device, "nvme notify ssd shutdown begin\n");
+
 	while ((ret = ctrl->ops->reg_read32(ctrl, NVME_REG_CSTS, &csts)) == 0) {
-		if ((csts & NVME_CSTS_SHST_MASK) == NVME_CSTS_SHST_CMPLT)
+		if ((csts & NVME_CSTS_SHST_MASK) == NVME_CSTS_SHST_CMPLT) {
+			dev_info(ctrl->device, "nvme check status, ssd shutdown complete\n");
 			break;
+		}
 
 		msleep(100);
 		if (fatal_signal_pending(current))

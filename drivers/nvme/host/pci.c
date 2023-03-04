@@ -2987,6 +2987,7 @@ static void nvme_shutdown(struct pci_dev *pdev)
 {
 	struct nvme_dev *dev = pci_get_drvdata(pdev);
 
+	dev_info(&pdev->dev, "nvme_shutdown\n");
 	nvme_disable_prepare_reset(dev, true);
 }
 
