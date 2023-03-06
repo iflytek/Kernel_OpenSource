@@ -15,6 +15,8 @@
 #include <dm/root.h>
 #include <linux/err.h>
 
+extern int nvme_shutdown(void);
+
 int sysreset_request(struct udevice *dev, enum sysreset_t type)
 {
 	struct sysreset_ops *ops = sysreset_get_ops(dev);
@@ -89,6 +91,9 @@ void reset_cpu(ulong addr)
 void reboot(const char *mode)
 {
 	sysreset_walk_reboot_mode(mode);
+	#ifndef CONFIG_SPL_BUILD
+	nvme_shutdown();
+	#endif
 	flushc();
 	sysreset_walk_halt(SYSRESET_COLD);
 }
