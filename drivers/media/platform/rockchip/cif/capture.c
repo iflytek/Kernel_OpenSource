@@ -9337,8 +9337,8 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 			if (mipi_id < 0)
 				continue;
 
-			stream->dma_end_cnt++;
 			stream = &cif_dev->stream[mipi_id];
+			stream->dma_end_cnt++;
 			if (!cif_dev->sditf[0] ||
 			    cif_dev->sditf[0]->mode.rdbk_mode)
 				stream->buf_wake_up_cnt++;
