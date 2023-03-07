@@ -4243,6 +4243,13 @@ void rkcif_do_stop_stream(struct rkcif_stream *stream,
 			cur_time = ktime_get_ns();
 			if (cur_time > fs_time &&
 			    cur_time - fs_time < (frame_time_ns - 10000000)) {
+				if (stream->is_in_vblank) {
+					v4l2_info(&dev->v4l2_dev, "stream[%d] in vblank, no need wait!\n",
+						  stream->id);
+					rkcif_stream_stop(stream);
+					stream->stopping = false;
+					goto stop_pipe;
+				}
 				spin_lock_irqsave(&stream->vbq_lock, flags);
 				if (stream->dma_en & RKCIF_DMAEN_BY_VICAP)
 					stream->to_stop_dma = RKCIF_DMAEN_BY_VICAP;
@@ -4256,6 +4263,7 @@ void rkcif_do_stop_stream(struct rkcif_stream *stream,
 					 stream->state != RKCIF_STATE_STREAMING,
 					 msecs_to_jiffies(500));
 			if (!ret) {
+				v4l2_warn(&dev->v4l2_dev, "stream[%d] wait_event_timeout\n", stream->id);
 				rkcif_stream_stop(stream);
 				stream->stopping = false;
 			}
@@ -4263,7 +4271,7 @@ void rkcif_do_stop_stream(struct rkcif_stream *stream,
 		} else {
 			rkcif_stream_stop(stream);
 		}
-	
+stop_pipe:
 		media_pipeline_stop(&node->vdev.entity);
 		ret = dev->pipe.set_stream(&dev->pipe, false);
 		if (ret < 0)
@@ -4360,7 +4368,7 @@ void rkcif_do_stop_stream(struct rkcif_stream *stream,
 	stream->cur_stream_mode &= ~mode;
 	tasklet_disable(&stream->vb_done_tasklet);
 	INIT_LIST_HEAD(&stream->vb_done_list);
-	v4l2_info(&dev->v4l2_dev, "stream[%d] stopping finished, dma_en 0x%x\n", stream->id, stream->dma_en);
+	v4l2_info(&dev->v4l2_dev, "stream[%d] stopping finished, dma_en 0x%x, cifdev->id_use_cnt(%d)\n", stream->id, stream->dma_en, stream->cifdev->id_use_cnt);
 	mutex_unlock(&dev->stream_lock);
 	rkcif_detach_sync_mode(dev);
 }
