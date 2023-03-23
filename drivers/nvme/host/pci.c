@@ -105,6 +105,7 @@ struct nvme_queue;
 
 static void nvme_dev_disable(struct nvme_dev *dev, bool shutdown);
 static bool __nvme_disable_io_queues(struct nvme_dev *dev, u8 opcode);
+static int nvme_panic(struct notifier_block *this, unsigned long ev, void *ptr);
 
 /*
  * Represents an NVM Express device.  Each nvme_dev is a PCI function.
@@ -153,6 +154,7 @@ struct nvme_dev {
 	unsigned int nr_allocated_queues;
 	unsigned int nr_write_queues;
 	unsigned int nr_poll_queues;
+	struct notifier_block panic_nb;
 };
 
 static int io_queue_depth_set(const char *val, const struct kernel_param *kp)
@@ -2946,6 +2948,9 @@ static int nvme_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	nvme_reset_ctrl(&dev->ctrl);
 	async_schedule(nvme_async_probe, dev);
 
+	dev->panic_nb.notifier_call = nvme_panic;
+	atomic_notifier_chain_register(&panic_notifier_list, &dev->panic_nb);
+
 	return 0;
 
  release_mempool:
@@ -2991,6 +2996,33 @@ static void nvme_shutdown(struct pci_dev *pdev)
 	nvme_disable_prepare_reset(dev, true);
 }
 
+static int nvme_panic(struct notifier_block *this, unsigned long ev, void *ptr)
+{
+	struct nvme_dev *dev;
+	struct nvme_ctrl *ctrl;
+	u32 csts;
+	int ret;
+
+	dev = container_of(this, struct nvme_dev, panic_nb);
+	ctrl = &dev->ctrl;
+
+	dev_info(dev->ctrl.device, "panic, nvme notify ssd shutdown begin\n");
+	ctrl->ctrl_config &= ~NVME_CC_SHN_MASK;
+	ctrl->ctrl_config |= NVME_CC_SHN_NORMAL;
+
+	ret = ctrl->ops->reg_write32(ctrl, NVME_REG_CC, ctrl->ctrl_config);
+	if (ret)
+		return ret;
+
+	while (ctrl->ops->reg_read32(ctrl, NVME_REG_CSTS, &csts) == 0) {
+		if ((csts & NVME_CSTS_SHST_MASK) == NVME_CSTS_SHST_CMPLT)
+			break;
+	}
+	dev_info(dev->ctrl.device, "panic, nvme check status, ssd shutdown complete\n");
+
+	return NOTIFY_DONE;
+}
+
 /*
  * The driver's remove may be called on a device in a partially initialized
  * state. This function must not have any dependencies on the device state in
@@ -3019,6 +3051,7 @@ static void nvme_remove(struct pci_dev *pdev)
 	nvme_release_prp_pools(dev);
 	nvme_dev_unmap(dev);
 	nvme_uninit_ctrl(&dev->ctrl);
+	atomic_notifier_chain_unregister(&panic_notifier_list, &dev->panic_nb);
 }
 
 #ifdef CONFIG_PM_SLEEP
