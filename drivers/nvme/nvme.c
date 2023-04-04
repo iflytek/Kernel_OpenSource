@@ -737,14 +737,13 @@ static int nvme_blk_probe(struct udevice *udev)
 		return -ENOMEM;
 
 	ns->dev = ndev;
-	g_ndev = ndev;
 	/* extract the namespace id from the block device name */
 	ns->ns_id = trailing_strtol(udev->name);
 	if (nvme_identify(ndev, ns->ns_id, 0, (dma_addr_t)(long)id)) {
 		free(id);
 		return -EIO;
 	}
-
+	g_ndev = ndev;
 	memcpy(&ns->eui64, &id->eui64, sizeof(id->eui64));
 	flbas = id->flbas & NVME_NS_FLBAS_LBA_MASK;
 	ns->flbas = flbas;
@@ -969,6 +968,10 @@ int nvme_shutdown(void)
 {
 	int ret;
 
+	if (!g_ndev) {
+		printf("no nvme dev!\n");
+		return 0;
+	}
 	ret = nvme_shutdown_ctrl(g_ndev);
 	if (ret < 0) {
 		printf("Error: nvme shutdown timed out!\n");
