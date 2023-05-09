@@ -39,6 +39,17 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c3m1_xfer>;
 
+	qmi8658: qmi8658@6a {
+		compatible = "qst,qmi8658";
+		status = "okay";
+		reg = <0x6a>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lsm6dsr_irq>;
+		interrupt-parent = <&gpio3>;
+		interrupts = <RK_PA3 IRQ_TYPE_LEVEL_HIGH>;
+		qst,fifo-enabled;
+	};
+
 	lsm6dsr: lsm6dsr@6b {
 		compatible = "st,lsm6dsr";
 		status = "okay";
