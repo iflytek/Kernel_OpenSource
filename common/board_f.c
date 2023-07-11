@@ -511,7 +511,8 @@ static int reserve_fdt(void)
 		u32 extrasize = 0;
 
 		if (gd->fdt_blob_kern)
-			extrasize = fdt_totalsize(gd->fdt_blob_kern);
+			extrasize = GLB_KERN_DTB_MAXSIZE; /* assume fdt/resource is enough */
+
 		gd->fdt_size = ALIGN(fdt_totalsize(gd->fdt_blob) + extrasize + 0x1000, 32);
 		gd->start_addr_sp -= gd->fdt_size;
 
@@ -705,8 +706,18 @@ static int setup_reloc(void)
 	printf("Relocation fdt: %08lx - %08lx",  (ulong)gd->new_fdt,
 	       (ulong)gd->new_fdt + fdt_totalsize(gd->fdt_blob));
 	if (gd->fdt_blob_kern) {
-		printf(", kfdt: %08lx - %08lx", (ulong)gd->fdt_blob_kern,
-		  (ulong)gd->fdt_blob_kern + fdt_totalsize(gd->fdt_blob_kern));
+		char *name;
+		ulong len;
+
+		if (!fdt_check_header(gd->fdt_blob_kern)) {
+			len = fdt_totalsize(gd->fdt_blob_kern);
+			name = "kfdt";
+		} else {
+			len = GLB_KERN_DTB_MAXSIZE;
+			name = "resource";
+		}
+		printf(", %s: %08lx - %08lx", name, (ulong)gd->fdt_blob_kern,
+		       (ulong)gd->fdt_blob_kern + len);
 	}
 	puts("\n");
 #endif

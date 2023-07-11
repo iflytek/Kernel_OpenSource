@@ -339,23 +339,62 @@ int init_kernel_dtb(void)
 dtb_embed:
 #endif
 	if (gd->fdt_blob_kern) {
-		if (!dtb_check_ok((void *)gd->fdt_blob_kern, (void *)gd->fdt_blob)) {
-			printf("Embedded kernel dtb mismatch this platform!\n");
-			return -EINVAL;
+		if (!resource_image_check_header((void *)gd->fdt_blob_kern)) {
+			struct blk_desc desc;
+			void *resc_addr;
+			ulong resc_size;
+			int hash_size = 0;
+			char *hash;
+
+			desc.blksz = 512;
+			resc_size = resource_totalsize(&desc, (void *)gd->fdt_blob_kern);
+			resc_addr = memalign(ARCH_DMA_MINALIGN, resc_size);
+			if (!resc_addr)
+				return -ENOMEM;
+
+			memcpy(resc_addr, gd->fdt_blob_kern, resc_size);
+			ret = resource_create_ram_list(&desc, resc_addr);
+			if (ret) {
+				free(resc_addr);
+				return ret;
+			}
+
+			if (resc_size > GLB_KERN_DTB_MAXSIZE) {
+				printf("ERROR: embedded resource.img size 0x%08lx "
+				       "is larger than GLB_KERN_DTB_MAXSIZE: 0x%08x!\n",
+				       resc_size, GLB_KERN_DTB_MAXSIZE);
+				return -EINVAL;
+			}
+
+			fdt_addr = (ulong)memalign(ARCH_DMA_MINALIGN,
+						   GLB_KERN_DTB_MAXSIZE);
+			if (!fdt_addr) {
+				free(resc_addr);
+				return -ENOMEM;
+			}
+
+			ret = rockchip_read_resource_dtb((void *)fdt_addr, &hash, &hash_size);
+			if (ret) {
+				free(resc_addr);
+				return ret;
+			}
+			resource_destroy(resc_addr);
+			free(resc_addr);
+			printf("dtb is from embed resource.img\n");
+		} else {
+			fdt_addr = (ulong)memalign(ARCH_DMA_MINALIGN,
+					fdt_totalsize(gd->fdt_blob_kern));
+			if (!fdt_addr)
+				return -ENOMEM;
+
+			/*
+			 * Alloc another space for this embed kernel dtb.
+			 * Because "fdt_addr_r" *MUST* be the fdt passed to kernel.
+			 */
+			memcpy((void *)fdt_addr, gd->fdt_blob_kern,
+			       fdt_totalsize(gd->fdt_blob_kern));
+			printf("DTB: %s\n", CONFIG_EMBED_KERNEL_DTB_PATH);
 		}
-
-		fdt_addr = (ulong)memalign(ARCH_DMA_MINALIGN,
-				fdt_totalsize(gd->fdt_blob_kern));
-		if (!fdt_addr)
-			return -ENOMEM;
-
-		/*
-		 * Alloc another space for this embed kernel dtb.
-		 * Because "fdt_addr_r" *MUST* be the fdt passed to kernel.
-		 */
-		memcpy((void *)fdt_addr, gd->fdt_blob_kern,
-		       fdt_totalsize(gd->fdt_blob_kern));
-		printf("DTB: %s\n", CONFIG_EMBED_KERNEL_DTB_PATH);
 	} else
 #endif
 	{
@@ -404,4 +443,3 @@ dtb_okay:
 
 	return 0;
 }
-

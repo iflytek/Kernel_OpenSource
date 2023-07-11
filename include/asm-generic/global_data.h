@@ -187,4 +187,6 @@ typedef struct global_data {
 #define GD_FLG_BL32_ENABLED	0x20000
 #endif
 
+#define GLB_KERN_DTB_MAXSIZE	SZ_2M
+
 #endif /* __ASM_GENERIC_GBL_DATA_H */

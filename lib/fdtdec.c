@@ -16,6 +16,7 @@
 #include <asm/sections.h>
 #include <linux/ctype.h>
 #include <linux/lzo.h>
+#include <asm/arch/resource_img.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -1288,8 +1289,12 @@ int fdtdec_setup(void)
 #    ifdef CONFIG_USING_KERNEL_DTB
 	gd->fdt_blob_kern = (ulong *)ALIGN((ulong)gd->fdt_blob +
 				fdt_totalsize(gd->fdt_blob), 8);
-	if (fdt_check_header(gd->fdt_blob_kern))
+	if (fdt_check_header((void *)gd->fdt_blob_kern)) {
+#	  ifdef CONFIG_ROCKCHIP_RESOURCE_IMAGE
+		if (resource_image_check_header((void *)gd->fdt_blob_kern))
+#	  endif
 		gd->fdt_blob_kern = NULL;
+	}
 #    endif
 #  endif
 # elif defined(CONFIG_OF_BOARD)

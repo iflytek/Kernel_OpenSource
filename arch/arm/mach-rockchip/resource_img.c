@@ -126,6 +126,37 @@ int resource_image_check_header(void *rsce_hdr)
 	return ret;
 }
 
+void resource_destroy(void *hdr)
+{
+	list_del_init(&entrys_head);
+	list_del_init(&entrys_dtbs_head);
+}
+
+ulong resource_totalsize(struct blk_desc *desc, void *resc_hdr)
+{
+	struct resource_img_hdr *hdr = resc_hdr;
+	struct resource_entry *et;
+	u32 i, stride;
+	ulong size;
+	void *pos;
+
+	/* size of header and entry */
+	size = (hdr->blks + hdr->e_blks * hdr->e_nums) * desc->blksz;
+
+	/* size of contents */
+	pos = (void *)hdr + hdr->c_offset * desc->blksz;
+	stride = hdr->e_blks * desc->blksz;
+	for (i = 0; i < hdr->e_nums; i++) {
+		et = pos + (i * stride);
+		if (memcmp(et->tag, ENTRY_TAG, ENTRY_TAG_SIZE))
+			continue;
+
+		size += round_up(et->f_size, desc->blksz);
+	}
+
+	return size;
+}
+
 static int add_file_to_list(struct resource_entry *entry, int rsce_base, bool ram)
 {
 	struct resource_file *file;
@@ -212,6 +243,7 @@ int resource_create_ram_list(struct blk_desc *dev_desc, void *rsce_hdr)
 		add_file_to_list(entry, (ulong)hdr, true);
 	}
 out:
+	if (0)
 	resource_read_logo_bmps();
 
 	return ret;
@@ -479,21 +511,21 @@ int rockchip_read_resource_file(void *buf, const char *name, int offset, int len
 		return -ENOENT;
 	}
 
-	dev_desc = rockchip_get_bootdev();
-	if (!dev_desc) {
-		printf("No dev_desc!\n");
-		return -ENODEV;
-	}
-
 	if (len <= 0 || len > file->f_size)
 		len = file->f_size;
 
 	if (file->ram) {
 		src = file->rsce_base +
-			(file->f_offset + offset) * dev_desc->blksz;
+			(file->f_offset + offset) * 512;
 		memcpy(buf, (char *)src, len);
 		ret = len;
 	} else {
+		dev_desc = rockchip_get_bootdev();
+		if (!dev_desc) {
+			printf("No dev_desc!\n");
+			return -ENODEV;
+		}
+
 		blks = DIV_ROUND_UP(len, dev_desc->blksz);
 		ret = blk_dread(dev_desc,
 				file->rsce_base + file->f_offset + offset,

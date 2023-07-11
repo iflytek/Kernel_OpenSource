@@ -28,6 +28,33 @@ struct resource_file {
 extern struct list_head entrys_head;
 
 /*
+ * resource_check_header() - check resource header magic.
+ *
+ * @hdr: resource file hdr
+ *
+ * return 0 when valid, otherwise invalid.
+ */
+int resource_check_header(void *hdr);
+
+/*
+ * resource_destroy() - desctroy resource list.
+ *
+ * @hdr: resource file hdr
+ *
+ */
+void resource_destroy(void *hdr);
+
+/*
+ * resource_totalsize() - get resource image total size.
+ *
+ * @dev_desc: boot device
+ * @hdr: resource file hdr
+ *
+ * return totalsize.
+ */
+ulong resource_totalsize(struct blk_desc *desc, void *hdr);
+
+/*
  * resource_image_check_header - check resource image header
  *
  * @rsce_hdr: resource file hdr
