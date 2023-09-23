@@ -48,6 +48,7 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/filemap.h>
+#include <trace/events/readahead.h>
 
 #undef CREATE_TRACE_POINTS
 #include <trace/hooks/mm.h>
@@ -58,6 +59,7 @@
 #include <linux/buffer_head.h> /* for try_to_free_buffers */
 
 #include <asm/mman.h>
+
 
 /*
  * Shared mappings implemented 30.11.1994. It's not fully working yet,
@@ -2751,8 +2753,36 @@ vm_fault_t filemap_fault(struct vm_fault *vmf)
 		 * We found the page, so try async readahead before
 		 * waiting for the lock.
 		 */
+	#if 1
+	{
+		char *path;
+		char path_buf[128] = {0};
+		char *comm = current ? current->comm : " ";
+
+		path = file_path(file, path_buf, sizeof(path_buf));
+		if (!IS_ERR(path)) {
+			trace_do_file_map(offset << PAGE_SHIFT, PAGE_SIZE, path, comm, true);
+		}
+
+	}
+	#endif
 		fpin = do_async_mmap_readahead(vmf, page);
 	} else if (!page) {
+
+	#if 1
+	{
+		char *path;
+		char path_buf[128] = {0};
+		char *comm = current ? current->comm : " ";
+
+		path = file_path(file, path_buf, sizeof(path_buf));
+		if (!IS_ERR(path)) {
+			trace_do_file_map(offset << PAGE_SHIFT, PAGE_SIZE, path, comm, false);
+		}
+		
+	}
+	#endif
+
 		/* No page in the page cache at all */
 		count_vm_event(PGMAJFAULT);
 		count_memcg_event_mm(vmf->vma->vm_mm, PGMAJFAULT);
