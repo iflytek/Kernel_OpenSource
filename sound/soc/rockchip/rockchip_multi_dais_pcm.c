@@ -1309,11 +1309,13 @@ static int process_playback(struct snd_soc_component *component,
 
 	pbuf = pref->buf + pref->buf_ofs;
 
+	spin_unlock_irqrestore(&pcm->pref_lock, flags);
 	if (copy_from_user(pbuf, buf, bytes)) {
 		ret = -EFAULT;
-		goto err_unlock;
+		return ret;
 	}
 
+	spin_lock_irqsave(&pcm->pref_lock, flags);
 	pref->buf_ofs += bytes;
 	pref->buf_ofs %= dlp_frames_to_bytes(pref, pref->buf_sz);
 
