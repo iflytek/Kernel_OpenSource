@@ -929,13 +929,14 @@ int arch_cpu_init(void)
 
 	/* Select usb otg0 phy status to 0 that make rockusb can work at high-speed */
 	writel(0x00080008, USBGRF_BASE + USB_GRF_USB3OTG0_CON1);
+#ifndef CONFIG_SPL_BUILD
 	/*
 	 * set VOP M0 and VOP M1 to priority 0x303,then
 	 * Peri > VOP > ISP/VICAP > other
 	 */
 	writel(QOS_PRIORITY_LEVEL(3, 3), VOP_M0_PRIORITY_REG);
 	writel(QOS_PRIORITY_LEVEL(3, 3), VOP_M1_PRIORITY_REG);
-
+#endif
 	return 0;
 }
 #endif
