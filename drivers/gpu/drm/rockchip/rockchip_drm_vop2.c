@@ -1190,7 +1190,7 @@ static struct drm_crtc *vop2_find_crtc_by_plane_mask(struct vop2 *vop2, uint8_t 
 	return NULL;
 }
 
-static int vop2_clk_reset(struct reset_control *rstc)
+static int __maybe_unused vop2_clk_reset(struct reset_control *rstc)
 {
 	int ret;
 
@@ -7912,8 +7912,6 @@ static void vop2_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_crtc_state
 		vop3_mcu_mode_setup(crtc);
 	}
 
-	if (!vp->loader_protect)
-		vop2_clk_reset(vp->dclk_rst);
 	if (vcstate->dsc_enable)
 		rk3588_vop2_dsc_cfg_done(crtc);
 	drm_crtc_vblank_on(crtc);
