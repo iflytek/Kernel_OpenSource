@@ -2062,19 +2062,23 @@ dhd_dbg_monitor_get_tx_pkts(dhd_pub_t *dhdp, void __user *user_buf,
 			compat_wifi_tx_report_t *comp_ptr = compat_ptr((uintptr_t) cptr);
 			compat_dhd_dbg_pkt_info_t compat_tx_pkt;
 			__dhd_dbg_dump_tx_pkt_info(dhdp, tx_pkt, count);
-			__COPY_TO_USER(&comp_ptr->fate, &tx_pkt->fate, sizeof(tx_pkt->fate));
+			//__COPY_TO_USER(&comp_ptr->fate, &tx_pkt->fate, sizeof(tx_pkt->fate));
 
 			compat_tx_pkt.payload_type = tx_pkt->info.payload_type;
 			compat_tx_pkt.pkt_len = tx_pkt->info.pkt_len;
 			compat_tx_pkt.driver_ts = tx_pkt->info.driver_ts;
 			compat_tx_pkt.firmware_ts = tx_pkt->info.firmware_ts;
 			compat_tx_pkt.pkt_hash = tx_pkt->info.pkt_hash;
+
+			DHD_PKT_MON_UNLOCK(dhdp->dbg->pkt_mon_lock, flags);
+			__COPY_TO_USER(&comp_ptr->fate, &tx_pkt->fate, sizeof(tx_pkt->fate));
 			__COPY_TO_USER(&comp_ptr->frame_inf.payload_type,
 				&compat_tx_pkt.payload_type,
 				OFFSETOF(compat_dhd_dbg_pkt_info_t, pkt_hash));
 			__COPY_TO_USER(comp_ptr->frame_inf.frame_content.ethernet_ii,
 				PKTDATA(dhdp->osh, tx_pkt->info.pkt), tx_pkt->info.pkt_len);
 
+			DHD_PKT_MON_LOCK(dhdp->dbg->pkt_mon_lock, flags);
 			cptr++;
 			tx_pkt++;
 			count++;
@@ -2085,6 +2089,8 @@ dhd_dbg_monitor_get_tx_pkts(dhd_pub_t *dhdp, void __user *user_buf,
 		ptr = (wifi_tx_report_t *)user_buf;
 		while ((count < pkt_count) && tx_pkt && ptr) {
 			__dhd_dbg_dump_tx_pkt_info(dhdp, tx_pkt, count);
+
+			DHD_PKT_MON_UNLOCK(dhdp->dbg->pkt_mon_lock, flags);
 			__COPY_TO_USER(&ptr->fate, &tx_pkt->fate, sizeof(tx_pkt->fate));
 			__COPY_TO_USER(&ptr->frame_inf.payload_type,
 				&tx_pkt->info.payload_type,
@@ -2092,6 +2098,7 @@ dhd_dbg_monitor_get_tx_pkts(dhd_pub_t *dhdp, void __user *user_buf,
 			__COPY_TO_USER(ptr->frame_inf.frame_content.ethernet_ii,
 				PKTDATA(dhdp->osh, tx_pkt->info.pkt), tx_pkt->info.pkt_len);
 
+			DHD_PKT_MON_LOCK(dhdp->dbg->pkt_mon_lock, flags);
 			ptr++;
 			tx_pkt++;
 			count++;
@@ -2156,19 +2163,22 @@ dhd_dbg_monitor_get_rx_pkts(dhd_pub_t *dhdp, void __user *user_buf,
 			compat_wifi_rx_report_t *comp_ptr = compat_ptr((uintptr_t) cptr);
 			compat_dhd_dbg_pkt_info_t compat_rx_pkt;
 			__dhd_dbg_dump_rx_pkt_info(dhdp, rx_pkt, count);
-			__COPY_TO_USER(&comp_ptr->fate, &rx_pkt->fate, sizeof(rx_pkt->fate));
+			//__COPY_TO_USER(&comp_ptr->fate, &rx_pkt->fate, sizeof(rx_pkt->fate));
 
 			compat_rx_pkt.payload_type = rx_pkt->info.payload_type;
 			compat_rx_pkt.pkt_len = rx_pkt->info.pkt_len;
 			compat_rx_pkt.driver_ts = rx_pkt->info.driver_ts;
 			compat_rx_pkt.firmware_ts = rx_pkt->info.firmware_ts;
 			compat_rx_pkt.pkt_hash = rx_pkt->info.pkt_hash;
+			DHD_PKT_MON_UNLOCK(dhdp->dbg->pkt_mon_lock, flags);
+			__COPY_TO_USER(&comp_ptr->fate, &rx_pkt->fate, sizeof(rx_pkt->fate));
 			__COPY_TO_USER(&comp_ptr->frame_inf.payload_type,
 				&compat_rx_pkt.payload_type,
 				OFFSETOF(compat_dhd_dbg_pkt_info_t, pkt_hash));
 			__COPY_TO_USER(comp_ptr->frame_inf.frame_content.ethernet_ii,
 				PKTDATA(dhdp->osh, rx_pkt->info.pkt), rx_pkt->info.pkt_len);
 
+			DHD_PKT_MON_LOCK(dhdp->dbg->pkt_mon_lock, flags);
 			cptr++;
 			rx_pkt++;
 			count++;
@@ -2180,6 +2190,7 @@ dhd_dbg_monitor_get_rx_pkts(dhd_pub_t *dhdp, void __user *user_buf,
 		while ((count < pkt_count) && rx_pkt && ptr) {
 			__dhd_dbg_dump_rx_pkt_info(dhdp, rx_pkt, count);
 
+			DHD_PKT_MON_UNLOCK(dhdp->dbg->pkt_mon_lock, flags);
 			__COPY_TO_USER(&ptr->fate, &rx_pkt->fate, sizeof(rx_pkt->fate));
 			__COPY_TO_USER(&ptr->frame_inf.payload_type,
 				&rx_pkt->info.payload_type,
@@ -2187,6 +2198,7 @@ dhd_dbg_monitor_get_rx_pkts(dhd_pub_t *dhdp, void __user *user_buf,
 			__COPY_TO_USER(ptr->frame_inf.frame_content.ethernet_ii,
 				PKTDATA(dhdp->osh, rx_pkt->info.pkt), rx_pkt->info.pkt_len);
 
+			DHD_PKT_MON_LOCK(dhdp->dbg->pkt_mon_lock, flags);
 			ptr++;
 			rx_pkt++;
 			count++;

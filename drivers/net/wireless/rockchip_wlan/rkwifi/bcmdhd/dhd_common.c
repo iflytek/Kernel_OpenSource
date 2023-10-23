@@ -7853,7 +7853,8 @@ int dhd_get_download_buffer(dhd_pub_t	*dhd, char *file_path, download_type_t com
 					*length = fw->size;
 					goto err;
 				}
-				*buffer = VMALLOCZ(dhd->osh, fw->size);
+				*buffer = VMALLOCZ(dhd->osh, fw->size + 8);
+				printk("%s,%d,buffer_p=%p,fw->size=%ld,fw->size + 8=%ld\n",__func__,__LINE__,buffer,fw->size,fw->size + 8);
 				if (*buffer == NULL) {
 					DHD_ERROR(("%s: Failed to allocate memory %d bytes\n",
 						__FUNCTION__, (int)fw->size));
@@ -7861,6 +7862,7 @@ int dhd_get_download_buffer(dhd_pub_t	*dhd, char *file_path, download_type_t com
 					goto err;
 				}
 				*length = fw->size;
+				printk("%s,%d,buffer_p=%p,*length=%d\n",__func__,__LINE__,buffer,*length);
 				ret = memcpy_s(*buffer, fw->size, fw->data, fw->size);
 				if (ret != BCME_OK) {
 					DHD_ERROR(("%s: memcpy_s failed, err : %d\n",

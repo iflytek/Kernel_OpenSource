@@ -4372,7 +4372,7 @@ dhdpcie_download_nvram(struct dhd_bus *bus)
 		nvram_uefi_exists = TRUE;
 	}
 #ifdef DHD_LINUX_STD_FW_API
-	memblock_len = len;
+	memblock_len = len + 8;
 #else
 	memblock_len = MAX_NVRAMBUF_SIZE;
 #endif /* DHD_LINUX_STD_FW_API */
@@ -4436,6 +4436,7 @@ err:
 		if (local_alloc) {
 			MFREE(bus->dhd->osh, memblock, MAX_NVRAMBUF_SIZE);
 		} else {
+			printk("%s,%d,bufp=%p,len=%d,memblock_len=%d\n",__func__,__LINE__,&bufp[0],len,memblock_len);
 			dhd_free_download_buffer(bus->dhd, memblock, memblock_len);
 		}
 	}
