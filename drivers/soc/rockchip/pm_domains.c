@@ -578,6 +578,7 @@ static int rockchip_do_pmu_set_power_domain(struct rockchip_pm_domain *pd,
 	struct rockchip_pmu *pmu = pd->pmu;
 	struct generic_pm_domain *genpd = &pd->genpd;
 	u32 pd_pwr_offset = 0;
+	u32 st0, st1;
 	bool is_on, is_mem_on = false;
 	int ret = 0;
 
@@ -613,7 +614,18 @@ static int rockchip_do_pmu_set_power_domain(struct rockchip_pm_domain *pd,
 		dev_err(pmu->dev,
 			"failed to set domain '%s', target_on= %d, val=%d\n",
 			genpd->name, on, is_on);
-			goto error;
+
+		regmap_read(pmu->regmap, 0x1e8, &st0);
+		regmap_read(pmu->regmap, 0x1ec, &st1);
+		dev_err(pmu->dev, "chain0_sts0=0x%x, sts1=0x%x\n", st0, st1);
+		regmap_read(pmu->regmap, 0x1f0, &st0);
+		regmap_read(pmu->regmap, 0x1f4, &st1);
+		dev_err(pmu->dev, "chain1_sts0=0x%x, sts1=0x%x\n", st0, st1);
+		regmap_read(pmu->regmap, 0x1f8, &st0);
+		regmap_read(pmu->regmap, 0x1fc, &st1);
+		dev_err(pmu->dev, "mem_sts0=0x%x, sts1=0x%x\n", st0, st1);
+
+		goto error;
 	}
 	return ret;
 
