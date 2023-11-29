@@ -248,5 +248,6 @@ config RK_MEMBLOCK_PROCFS
 	  result of total size by KiB format.
 
 source "drivers/soc/rockchip/minidump/Kconfig"
+source "drivers/soc/rockchip/sched/Kconfig"
 
 endif
