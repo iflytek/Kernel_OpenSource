@@ -73,8 +73,12 @@ static int vb2_cma_sg_alloc_compacted(struct vb2_cma_sg_buf *buf,
 
 free_buffer:
 	for (; last_page >= 0; last_page--) {
-		rk_system_heap_free(buf->pages[last_page]);
-		buf->pages[last_page] = NULL;
+		if (buf->pages[last_page]) {
+			rk_system_heap_free(buf->pages[last_page]);
+			buf->pages[last_page] = NULL;
+		} else {
+			pr_err("Page[%d] has been freeed\n", last_page);
+		}
 	}
 
 	return -ENOMEM;
@@ -84,9 +88,13 @@ static void vb2_cma_sg_free_compacted(struct vb2_cma_sg_buf *buf)
 {
 	int num_pages = buf->num_pages;
 
-	while (num_pages--) {
-		rk_system_heap_free(buf->pages[num_pages]);
-		buf->pages[num_pages] = NULL;
+	while (num_pages-- > 0) {
+		if (buf->pages[num_pages]) {
+			rk_system_heap_free(buf->pages[num_pages]);
+			buf->pages[num_pages] = NULL;
+		} else {
+			pr_err("Page has been freeed[%d]\n", num_pages);
+		}
 	}
 }
 
