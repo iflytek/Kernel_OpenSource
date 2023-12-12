@@ -251,6 +251,8 @@ static int rk_pm_callback_power_on(struct kbase_device *kbdev)
 		err = rk_pm_enable_regulator(kbdev);
 		if (err) {
 			E("fail to enable regulator, err : %d.", err);
+			E("regulator enabled failed, it's not allow, panic it");
+			BUG();
 			ret = err;
 			goto out;
 		}
