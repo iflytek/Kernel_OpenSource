@@ -3790,8 +3790,10 @@ static void rk3588_vop2_regsbak(struct vop2 *vop2)
 
 static void vop2_initial(struct drm_crtc *crtc)
 {
+	struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc->state);
 	struct vop2_video_port *vp = to_vop2_video_port(crtc);
 	struct vop2 *vop2 = vp->vop2;
+	struct vop2_video_port *vp1 = &vop2->vps[1];
 	uint32_t current_vp_id = vp->id;
 	struct vop2_wb *wb = &vop2->wb;
 	int ret;
@@ -3879,6 +3881,12 @@ static void vop2_initial(struct drm_crtc *crtc)
 	if (ret < 0)
 		DRM_DEV_ERROR(vop2->dev, "failed to enable dclk for video port%d - %d\n",
 			      vp->id, ret);
+	if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE) {
+		ret = clk_prepare_enable(vp1->dclk);
+		if (ret < 0)
+			DRM_DEV_ERROR(vop2->dev, "failed to enable dclk for video port%d - %d\n",
+				      vp1->id, ret);
+	}
 }
 
 /*
@@ -3970,10 +3978,14 @@ static void vop2_power_off_all_pd(struct vop2 *vop2)
 
 static void vop2_disable(struct drm_crtc *crtc)
 {
+	struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc->state);
 	struct vop2_video_port *vp = to_vop2_video_port(crtc);
 	struct vop2 *vop2 = vp->vop2;
+	struct vop2_video_port *vp1 = &vop2->vps[1];
 
 	clk_disable_unprepare(vp->dclk);
+	if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE)
+		clk_disable_unprepare(vp1->dclk);
 
 	if (--vop2->enable_count > 0)
 		return;
@@ -9070,7 +9082,77 @@ out:
 	kfree(vop2_zpos_splice_hdr);
 }
 
-static void vop2_crtc_update_vrr(struct drm_crtc *crtc)
+static void vop2_crtc_dclk_seamless_switch(struct drm_crtc *crtc)
+{
+	struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc->state);
+	struct vop2_video_port *vp = to_vop2_video_port(crtc);
+	struct vop2 *vop2 = vp->vop2;
+	struct vop2_video_port *vp1 = &vop2->vps[1];
+	struct drm_display_mode *adjust_mode = &crtc->state->adjusted_mode;
+	struct vop2_clk *dclk;
+	char clk_name[32];
+	unsigned int dclk_src;
+	unsigned int vrefresh;
+	unsigned long dclk_rate;
+
+	DRM_DEV_INFO(vop2->dev, "change refresh rate by changing dclk\n");
+	if (vop2->version != VOP_VERSION_RK3588)
+		return;
+
+	if (vp->id != 0 && vp->id != 2)
+		return;
+
+	dclk_src = VOP_MODULE_GET(vop2, vp, dclk_src_sel);
+
+	snprintf(clk_name, sizeof(clk_name), "dclk%d", vp->id);
+	dclk = vop2_clk_get(vop2, clk_name);
+	vrefresh = drm_mode_vrefresh(adjust_mode);
+	DRM_DEV_INFO(vop2->dev, "origin fresh rate:%u, request fresh rate:%u\n",
+		     vrefresh, vcstate->request_refresh_rate);
+	dclk_rate = dclk->rate * vcstate->request_refresh_rate / vrefresh;
+	DRM_DEV_INFO(vop2->dev, "origin dclk rate:%lu, request dclk rate:%lu\n",
+		     dclk->rate, dclk_rate);
+	if (dclk_src) {
+		rockchip_drm_dclk_set_rate(vop2->version, vp->dclk, dclk_rate);
+		DRM_DEV_INFO(vop2->dev, "set %s to %ld, get %ld\n",
+			     __clk_get_name(vp->dclk), dclk_rate, clk_get_rate(vp->dclk));
+	} else {
+		rockchip_drm_dclk_set_rate(vop2->version, vp1->dclk, dclk_rate);
+		DRM_DEV_INFO(vop2->dev, "set %s to %ld, get %ld\n",
+			     __clk_get_name(vp1->dclk), dclk_rate, clk_get_rate(vp1->dclk));
+	}
+
+	VOP_MODULE_SET(vop2, vp, dclk_src_sel, dclk_src ? 0 : 1);
+}
+
+static void vop2_crtc_hfp_seamless_switch(struct drm_crtc *crtc)
+{
+	struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc->state);
+	struct vop2_video_port *vp = to_vop2_video_port(crtc);
+	struct vop2 *vop2 = vp->vop2;
+	struct drm_display_mode *adjust_mode = &crtc->state->adjusted_mode;
+	u32 hsync_len;
+
+	unsigned int vrefresh;
+	unsigned int new_htotal, hfp, new_hfp;
+
+	DRM_DEV_INFO(vop2->dev, "change refresh rate by changing hfp\n");
+	vrefresh = drm_mode_vrefresh(adjust_mode);
+
+	/* calculate new hfp for new refresh rate */
+	new_htotal = adjust_mode->htotal * vrefresh / vcstate->request_refresh_rate;
+	hfp = adjust_mode->hsync_start -  adjust_mode->hdisplay;
+	new_hfp = hfp + new_htotal - adjust_mode->htotal;
+
+	DRM_DEV_INFO(vop2->dev, "origin fresh rate:%u, request fresh rate:%u\n",
+		     vrefresh, vcstate->request_refresh_rate);
+	DRM_DEV_INFO(vop2->dev, "origin hfp:%u, request hfp:%u\n", hfp, new_hfp);
+	/* config vop2 htotal register */
+	hsync_len = VOP_MODULE_GET(vop2, vp, htotal_pw) & 0xffff;
+	VOP_MODULE_SET(vop2, vp, htotal_pw, (new_htotal << 16) | hsync_len);
+}
+
+static void vop2_crtc_vfp_seamless_switch(struct drm_crtc *crtc)
 {
 	struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc->state);
 	struct vop2_video_port *vp = to_vop2_video_port(crtc);
@@ -9080,18 +9162,7 @@ static void vop2_crtc_update_vrr(struct drm_crtc *crtc)
 	unsigned int vrefresh;
 	unsigned int new_vtotal, vfp, new_vfp;
 
-	if (!vp->refresh_rate_change)
-		return;
-
-	if (!vcstate->min_refresh_rate || !vcstate->max_refresh_rate)
-		return;
-
-	if (vcstate->request_refresh_rate < vcstate->min_refresh_rate ||
-	    vcstate->request_refresh_rate > vcstate->max_refresh_rate) {
-		DRM_ERROR("invalid rate:%d\n", vcstate->request_refresh_rate);
-		return;
-	}
-
+	DRM_DEV_INFO(vop2->dev, "change refresh rate by changing vfp\n");
 	vrefresh = drm_mode_vrefresh(adjust_mode);
 
 	/* calculate new vfp for new refresh rate */
@@ -9117,6 +9188,36 @@ static void vop2_crtc_update_vrr(struct drm_crtc *crtc)
 
 	/* config all connectors attach to this crtc */
 	rockchip_connector_update_vfp_for_vrr(crtc, adjust_mode, new_vfp);
+}
+static void vop2_crtc_update_vrr(struct drm_crtc *crtc)
+{
+	struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc->state);
+	struct vop2_video_port *vp = to_vop2_video_port(crtc);
+
+	if (!vp->refresh_rate_change)
+		return;
+
+	if (!vcstate->min_refresh_rate || !vcstate->max_refresh_rate)
+		return;
+
+	if (vcstate->request_refresh_rate < vcstate->min_refresh_rate ||
+	    vcstate->request_refresh_rate > vcstate->max_refresh_rate) {
+		DRM_ERROR("invalid rate:%d\n", vcstate->request_refresh_rate);
+		return;
+	}
+
+	switch(vcstate->vrr_type) {
+	case ROCKCHIP_VRR_DCLK_MODE:
+		vop2_crtc_dclk_seamless_switch(crtc);
+		break;
+	case ROCKCHIP_VRR_HFP_MODE:
+		vop2_crtc_hfp_seamless_switch(crtc);
+		break;
+	case ROCKCHIP_VRR_VFP_MODE:
+		vop2_crtc_vfp_seamless_switch(crtc);
+	default:
+		break;
+	}
 }
 
 static void vop2_crtc_atomic_begin(struct drm_crtc *crtc, struct drm_crtc_state *old_crtc_state)
