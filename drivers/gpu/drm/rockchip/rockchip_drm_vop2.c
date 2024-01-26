@@ -118,6 +118,9 @@
 #define VOP_WIN_GET(vop2, win, name) \
 		vop2_read_reg(vop2, win->offset, &VOP_WIN_NAME(win, name))
 
+#define VOP_WIN_GET_REG_BAK(vop2, win, name) \
+			vop2_read_reg_bak(vop2, win->offset, &VOP_WIN_NAME(win, name))
+
 #define VOP_WIN_NAME(win, name) \
 		(vop2_get_win_regs(win, &win->regs->name)->name)
 
@@ -890,6 +893,12 @@ static inline uint32_t vop2_read_reg(struct vop2 *vop2, uint32_t base,
 	return (vop2_readl(vop2, base + reg->offset) >> reg->shift) & reg->mask;
 }
 
+static inline uint32_t vop2_read_reg_bak(struct vop2 *vop2, uint32_t base,
+					 const struct vop_reg *reg)
+{
+	return (vop2->regsbak[(base + reg->offset) >> 2] >> reg->shift) & reg->mask;
+}
+
 static inline uint32_t vop2_read_grf_reg(struct regmap *regmap, const struct vop_reg *reg)
 {
 	return (vop2_grf_readl(regmap, reg) >> reg->shift) & reg->mask;
@@ -1623,8 +1632,26 @@ static void vop2_power_domain_esmat_off(struct drm_crtc *crtc)
 
 static void vop2_win_enable(struct vop2_win *win)
 {
-	if (!VOP_WIN_GET(win->vop2, win, enable)) {
+	/*
+	 * a win such as cursor update by async:
+	 * first frame enable win pd, enable win, return without wait vsync
+	 * second frame come, but the first frame may still not enabled
+	 * in this case, the win pd is turn on by fist frame, so we don't
+	 * need get pd again.
+	 *
+	 * another case:
+	 * first frame: disable win, disable pd, return without wait vsync
+	 * second frame come very soon, the previous win disable may still not
+	 * take effect, but the pd is disable in progress, we should do pd_get
+	 * at this situation.
+	 *
+	 * check the backup register for previous enable operation.
+	 */
+	if (!VOP_WIN_GET_REG_BAK(win->vop2, win, enable)) {
 		if (win->pd) {
+			if (win->pd->data->id == VOP2_PD_ESMART)
+				return;
+
 			vop2_power_domain_get(win->pd);
 			win->pd->vp_mask |= win->vp_mask;
 		}
@@ -1656,7 +1683,7 @@ static void vop2_win_disable(struct vop2_win *win, bool skip_splice_win)
 		win->splice_mode_right = false;
 	}
 
-	if (VOP_WIN_GET(vop2, win, enable)) {
+	if (VOP_WIN_GET(vop2, win, enable) || VOP_WIN_GET_REG_BAK(vop2, win, enable)) {
 		VOP_WIN_SET(vop2, win, enable, 0);
 		if (win->feature & WIN_FEATURE_CLUSTER_MAIN) {
 			struct vop2_win *sub_win;
@@ -3346,6 +3373,15 @@ static void vop2_initial(struct drm_crtc *crtc)
 		 */
 		VOP_CTRL_SET(vop2, if_ctrl_cfg_done_imd, 1);
 
+		/* Close dynamic turn on/off rk3588 PD_ESMART and keep esmart pd on when enable */
+		if (vop2->version == VOP_VERSION_RK3588) {
+			struct vop2_power_domain *esmart_pd = vop2_find_pd_by_id(vop2, VOP2_PD_ESMART);
+
+			if (vop2_power_domain_status(esmart_pd))
+				esmart_pd->on = true;
+			else
+				vop2_power_domain_on(esmart_pd);
+		}
 		vop2_layer_map_initial(vop2, current_vp_id);
 		vop2_axi_irqs_enable(vop2);
 		vop2->is_enabled = true;
@@ -3403,7 +3439,8 @@ static void vop2_power_domain_off_by_disabled_vp(struct vop2_power_domain *pd)
 	int ret;
 
 	if (pd->data->id == VOP2_PD_CLUSTER0 || pd->data->id == VOP2_PD_CLUSTER1 ||
-	    pd->data->id == VOP2_PD_CLUSTER2 || pd->data->id == VOP2_PD_CLUSTER3) {
+	    pd->data->id == VOP2_PD_CLUSTER2 || pd->data->id == VOP2_PD_CLUSTER3 ||
+	    pd->data->id == VOP2_PD_ESMART) {
 		phys_id = ffs(pd->data->module_id_mask) - 1;
 		win = vop2_find_win_by_phys_id(vop2, phys_id);
 		vp_id = ffs(win->vp_mask) - 1;
