@@ -513,6 +513,136 @@ static const struct cif_input_fmt in_fmts[] = {
 	}
 };
 
+static int rkcif_output_fmt_check(struct rkcif_stream *stream,
+				  const struct cif_output_fmt *output_fmt)
+{
+	const struct cif_input_fmt *input_fmt = stream->cif_fmt_in;
+	struct csi_channel_info *channel = &stream->cifdev->channels[stream->id];
+	int ret = -EINVAL;
+
+	switch (input_fmt->mbus_code) {
+	case MEDIA_BUS_FMT_YUYV8_2X8:
+	case MEDIA_BUS_FMT_YVYU8_2X8:
+	case MEDIA_BUS_FMT_UYVY8_2X8:
+	case MEDIA_BUS_FMT_VYUY8_2X8:
+		if (output_fmt->fourcc == V4L2_PIX_FMT_NV16 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_NV61 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_NV12 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_NV21 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_YUYV ||
+			output_fmt->fourcc == V4L2_PIX_FMT_YVYU ||
+			output_fmt->fourcc == V4L2_PIX_FMT_UYVY ||
+			output_fmt->fourcc == V4L2_PIX_FMT_VYUY)
+			ret = 0;
+		break;
+	case MEDIA_BUS_FMT_SBGGR8_1X8:
+	case MEDIA_BUS_FMT_SGBRG8_1X8:
+	case MEDIA_BUS_FMT_SGRBG8_1X8:
+	case MEDIA_BUS_FMT_SRGGB8_1X8:
+	case MEDIA_BUS_FMT_Y8_1X8:
+		if (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB8 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SGRBG8 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SGBRG8 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SBGGR8 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_GREY)
+			ret = 0;
+		break;
+	case MEDIA_BUS_FMT_SBGGR10_1X10:
+	case MEDIA_BUS_FMT_SGBRG10_1X10:
+	case MEDIA_BUS_FMT_SGRBG10_1X10:
+	case MEDIA_BUS_FMT_SRGGB10_1X10:
+	case MEDIA_BUS_FMT_Y10_1X10:
+		if (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB10 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SGRBG10 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SGBRG10 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SBGGR10 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_Y10)
+			ret = 0;
+		break;
+	case MEDIA_BUS_FMT_SBGGR12_1X12:
+	case MEDIA_BUS_FMT_SGBRG12_1X12:
+	case MEDIA_BUS_FMT_SGRBG12_1X12:
+	case MEDIA_BUS_FMT_SRGGB12_1X12:
+	case MEDIA_BUS_FMT_Y12_1X12:
+		if (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB12 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SGRBG12 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SGBRG12 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_SBGGR12 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_Y12)
+			ret = 0;
+		break;
+	case MEDIA_BUS_FMT_RGB888_1X24:
+	case MEDIA_BUS_FMT_BGR888_1X24:
+		if (output_fmt->fourcc == V4L2_PIX_FMT_RGB24 ||
+			output_fmt->fourcc == V4L2_PIX_FMT_BGR24)
+			ret = 0;
+		break;
+	case MEDIA_BUS_FMT_RGB565_1X16:
+		if (output_fmt->fourcc == V4L2_PIX_FMT_RGB565)
+			ret = 0;
+		break;
+	case MEDIA_BUS_FMT_EBD_1X8:
+		if (output_fmt->fourcc == V4l2_PIX_FMT_EBD8 ||
+			(channel->data_bit == 8 &&
+			 (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB8 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGRBG8 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGBRG8 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SBGGR8)) ||
+			(channel->data_bit == 10 &&
+			 (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB10 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGRBG10 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGBRG10 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SBGGR10)) ||
+			(channel->data_bit == 12 &&
+			 (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB12 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGRBG12 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGBRG12 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SBGGR12)) ||
+			(channel->data_bit == 16 &&
+			 (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB16 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGRBG16 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGBRG16 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SBGGR16)))
+			ret = 0;
+		break;
+	case MEDIA_BUS_FMT_SPD_2X8:
+		if (output_fmt->fourcc == V4l2_PIX_FMT_SPD16 ||
+			(channel->data_bit == 8 &&
+			 (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB8 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGRBG8 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGBRG8 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SBGGR8)) ||
+			(channel->data_bit == 10 &&
+			 (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB10 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGRBG10 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGBRG10 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SBGGR10)) ||
+			(channel->data_bit == 12 &&
+			 (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB12 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGRBG12 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGBRG12 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SBGGR12)) ||
+			(channel->data_bit == 16 &&
+			 (output_fmt->fourcc == V4L2_PIX_FMT_SRGGB16 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGRBG16 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SGBRG16 ||
+			  output_fmt->fourcc == V4L2_PIX_FMT_SBGGR16)))
+			ret = 0;
+		break;
+	default:
+		break;
+	}
+	if (ret)
+		v4l2_err(&stream->cifdev->v4l2_dev,
+			 "input mbus_code 0x%x, can't transform to %c%c%c%c\n",
+			 input_fmt->mbus_code,
+			 output_fmt->fourcc & 0xff,
+			 (output_fmt->fourcc >> 8) & 0xff,
+			 (output_fmt->fourcc >> 16) & 0xff,
+			 (output_fmt->fourcc >> 24) & 0xff);
+	return ret;
+}
+
 static int rkcif_stop_dma_capture(struct rkcif_stream *stream);
 
 struct rkcif_rx_buffer *to_cif_rx_buf(struct rkisp_rx_buf *dbufs)
@@ -714,6 +844,8 @@ static int get_csi_crop_align(const struct cif_input_fmt *fmt_in)
 		return -1;
 	}
 }
+
+
 
 const struct
 cif_input_fmt *rkcif_get_input_fmt(struct rkcif_device *dev, struct v4l2_rect *rect,
@@ -3842,6 +3974,7 @@ static void rkcif_check_buffer_update_pingpong(struct rkcif_stream *stream,
 	u32 frm_addr_y, frm_addr_uv;
 	u32 frm0_addr_y, frm0_addr_uv;
 	u32 frm1_addr_y, frm1_addr_uv;
+	u32 buff_addr_y, buff_addr_cbcr;
 	unsigned long flags;
 	int frame_phase = 0;
 	bool is_dual_update_buf = false;
@@ -6291,6 +6424,13 @@ static int rkcif_enum_fmt_vid_cap_mplane(struct file *file, void *priv,
 					 struct v4l2_fmtdesc *f)
 {
 	const struct cif_output_fmt *fmt = NULL;
+	struct rkcif_stream *stream = video_drvdata(file);
+	struct rkcif_device *dev = stream->cifdev;
+	const struct cif_input_fmt *cif_fmt_in = NULL;
+	struct v4l2_rect input_rect;
+	int i = 0;
+	int ret = 0;
+	int fource_idx = 0;
 
 	if (f->index >= ARRAY_SIZE(out_fmts))
 		return -EINVAL;
@@ -8356,7 +8496,6 @@ static void rkcif_update_stream(struct rkcif_device *cif_dev,
 		if (ret && cif_dev->chip_id < CHIP_RK3588_CIF) {
 			v4l2_err(&cif_dev->v4l2_dev,
 				 "stream[%d] update buffer fail!\n", stream->id);
-						       mipi_id);
 			return;
 		}
 	} else {

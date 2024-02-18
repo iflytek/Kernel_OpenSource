@@ -526,6 +526,7 @@ struct rkcif_stream {
 	int 				dma_end_cnt;
 	int 				queue_cnt;
 	int 				done_cnt;
+	int 				new_fource_idx;
 	bool				stopping;
 	bool				crop_enable;
 	bool				crop_dyn_en;
