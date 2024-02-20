@@ -1,14 +1,25 @@
-/* SPDX-License-Identifier: GPL-2.0+ */
+/* SPDX-License-Identifier: GPL-2.0
+ * aw883xx_data_type.h   aw883xx codec driver
+ *
+ * Copyright (c) 2020 AWINIC Technology CO., LTD
+ *
+ *  Author: Bruce zhao <zhaolei@awinic.com>
+ *
+ * This program is free software; you can redistribute  it and/or modify it
+ * under  the terms of  the GNU General  Public License as published by the
+ * Free Software Foundation;  either version 2 of the  License, or (at your
+ * option) any later version.
+ */
 
-#ifndef __AWINIC_DATA_TYPE_H__
-#define __AWINIC_DATA_TYPE_H__
+#ifndef __AW883XX_DATA_TYPE_H__
+#define __AW883XX_DATA_TYPE_H__
 
 #define AW_NAME_BUF_MAX (50)
 
 
 /******************************************************************
-* aw profile
-*******************************************************************/
+ * aw profile
+ *******************************************************************/
 #define PROJECT_NAME_MAX (24)
 #define CUSTOMER_NAME_MAX (16)
 #define CFG_VERSION_MAX (4)
@@ -16,6 +27,50 @@
 #define PROFILE_STR_MAX (32)
 
 #define ACF_FILE_ID (0xa15f908)
+
+typedef enum {
+	AW_RECORD_SEC_DATA = 0,
+	AW_RECOVERY_SEC_DATA = 1,
+} backup_sec_t;
+
+typedef enum {
+	AW_GET_DEV_PARAMS = 0,
+	AW_SET_DEV_PARAMS = 1,
+} params_option_t;
+
+typedef enum {
+	AW_GET_DEV_STATUS = 0,
+	AW_SET_DEV_STATUS = 1,
+} status_option_t;
+
+typedef enum {
+	AW_DEV_NONE_MSG = 0,
+	AW_DEV_DSP_PARAMS,
+	AW_DEV_HMUTE_PARAMS,
+	AW_DEV_INT_PARAMS,
+	AW_DEV_VOLUME_PARAMS,
+	AW_DEV_FADE_STEP_PARAMS,
+	AW_DEV_FADE_IN_TIME_PARAMS,
+	AW_DEV_FADE_OUT_TIME_PARAMS,
+	AW_DEV_CHANNEL_MODE_PARAMS,
+	AW_DEV_CRC_FLAG_PARAMS,
+	AW_DEV_SYSST_PARAMS,
+	AW_DEV_CALI_RE_PARAMS,
+	AW_DEV_BIN_RE_PARAMS,
+	AW_DEV_TE_PARAMS,
+	AW_DEV_HOLD_SPIN_PARAMS,
+	AW_DEV_REALTIME_CRC_GET_PARAMS,
+	AW_DEV_REALTIME_CRC_SET_PARAMS,
+	AW_DEV_DSP_NOISE_GATE_PARAMS,
+	AW_DEV_DSP_LOW_POWER_PARAMS,
+} dev_params_t;
+
+typedef enum {
+	AW_DEV_NONE_STATUS = 0,
+	AW_DEV_PLL_WDT_STATUS,
+	AW_DEV_CLEAR_INT_STATUS,
+	AW_DEV_CHECK_SPIN_MODE_STATUS,
+} dev_status_t;
 
 struct aw_msg_hdr {
 	int32_t type;

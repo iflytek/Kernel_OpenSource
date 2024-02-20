@@ -1,8 +1,19 @@
-// SPDX-License-Identifier: GPL-2.0+
+// SPDX-License-Identifier: GPL-2.0
+/* aw883xx_calib.c   aw883xx codec driver
+ *
+ * Copyright (c) 2020 AWINIC Technology CO., LTD
+ *
+ *  Author: Bruce zhao <zhaolei@awinic.com>
+ *
+ * This program is free software; you can redistribute  it and/or modify it
+ * under  the terms of  the GNU General  Public License as published by the
+ * Free Software Foundation;  either version 2 of the  License, or (at your
+ * option) any later version.
+ */
 
 #include <linux/module.h>
 #include <asm/ioctls.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 #include <linux/delay.h>
 #include <linux/slab.h>
 #include <linux/fs.h>
@@ -14,12 +25,10 @@
 #include <sound/pcm.h>
 #include <sound/pcm_params.h>
 #include <sound/soc.h>
-
-#include "aw_device.h"
-#include "aw_log.h"
-#include "aw_calib.h"
+#include "aw883xx_calib.h"
+#include "aw883xx_device.h"
+#include "aw883xx_log.h"
 #include "aw883xx.h"
-
 
 static bool is_single_cali;	/*if mutli_dev cali false, single dev true*/
 static unsigned int g_cali_re_time = AW_CALI_RE_DEFAULT_TIMER;
@@ -62,12 +71,14 @@ static int aw_cali_write_cali_re_to_file(int32_t cali_re, int channel)
 	struct file *fp = NULL;
 	char buf[50] = { 0 };
 	loff_t pos = 0;
+#if !defined AW_KERNEL_VER_OVER_6_1_0
 	mm_segment_t fs;
+#endif
 
 	fp = filp_open(AWINIC_CALI_FILE, O_RDWR | O_CREAT, 0644);
 	if (IS_ERR(fp)) {
-		aw_pr_err("channel:%d open %s failed!",
-				channel, AWINIC_CALI_FILE);
+		aw_pr_err("channel:%d open %s failed, error=%ld",
+				channel, AWINIC_CALI_FILE, PTR_ERR(fp));
 		return -EINVAL;
 	}
 
@@ -75,12 +86,22 @@ static int aw_cali_write_cali_re_to_file(int32_t cali_re, int channel)
 
 	snprintf(buf, sizeof(buf), "%10d", cali_re);
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
+#ifdef AW_KERNEL_VER_OVER_6_1_0
+#elif defined AW_KERNEL_VER_OVER_5_10_0
+		fs = force_uaccess_begin();
+#else
+		fs = get_fs();
+		set_fs(KERNEL_DS);
+#endif
 
 	aw_fs_write(fp, buf, strlen(buf), &pos);
 
-	set_fs(fs);
+#ifdef AW_KERNEL_VER_OVER_6_1_0
+#elif defined AW_KERNEL_VER_OVER_5_10_0
+		force_uaccess_end(fs);
+#else
+		set_fs(fs);
+#endif
 
 	aw_pr_info("channel:%d buf:%s cali_re:%d",
 			channel, buf, cali_re);
@@ -96,12 +117,15 @@ static int aw_cali_get_cali_re_from_file(int32_t *cali_re, int channel)
 	char *buf = NULL;
 	int32_t int_cali_re = 0;
 	loff_t pos = 0;
+#if !defined AW_KERNEL_VER_OVER_6_1_0
 	mm_segment_t fs;
+#endif
+	char *re_buf = NULL;
 
 	fp = filp_open(AWINIC_CALI_FILE, O_RDONLY, 0);
 	if (IS_ERR(fp)) {
-		aw_pr_err("channel:%d open %s failed!",
-				channel, AWINIC_CALI_FILE);
+		aw_pr_err("channel:%d open %s failed, error=%ld",
+				channel, AWINIC_CALI_FILE, PTR_ERR(fp));
 		return -EINVAL;
 	}
 
@@ -111,23 +135,33 @@ static int aw_cali_get_cali_re_from_file(int32_t *cali_re, int channel)
 
 	buf = kzalloc(f_size + 1, GFP_ATOMIC);
 	if (!buf) {
-		aw_pr_err("channel:%d malloc mem %d failed!", channel, f_size);
 		filp_close(fp, NULL);
-		return -EINVAL;
+		return -ENOMEM;
 	}
-
+#ifdef AW_KERNEL_VER_OVER_6_1_0
+#elif defined AW_KERNEL_VER_OVER_5_10_0
+	fs = force_uaccess_begin();
+#else
 	fs = get_fs();
 	set_fs(KERNEL_DS);
+#endif
 
 	aw_fs_read(fp, buf, f_size, &pos);
 
+#ifdef AW_KERNEL_VER_OVER_6_1_0
+#elif defined AW_KERNEL_VER_OVER_5_10_0
+	force_uaccess_end(fs);
+#else
 	set_fs(fs);
+#endif
+	re_buf = skip_spaces(buf);
 
-	if (sscanf(buf, "%d", &int_cali_re) == 1)
+	if (kstrtoint(re_buf, 10, &int_cali_re) == 0)
 		*cali_re = int_cali_re;
 	else
 		*cali_re = AW_ERRO_CALI_RE_VALUE;
 
+	re_buf = NULL;
 	aw_pr_info("channel:%d buf:%s int_cali_re: %d",
 		channel, buf, int_cali_re);
 
@@ -160,23 +194,71 @@ static int aw_cali_read_re_from_nvram(int32_t *cali_re, int32_t channel)
 #endif
 }
 
-static void aw_run_mute_for_cali(struct aw_device *aw_dev, int8_t cali_result)
+bool aw883xx_cali_check_result(struct aw_cali_desc *cali_desc)
 {
-	struct aw_mute_desc *mute_desc = &aw_dev->mute_desc;
+	if (cali_desc->cali_check_st &&
+		(cali_desc->cali_result == CALI_RESULT_ERROR))
+		return false;
+	else
+		return true;
+}
 
-	aw_dev_dbg(aw_dev->dev, "enter");
-	if (aw_dev->cali_desc.cali_check_st) {
-		if (cali_result == CALI_RESULT_ERROR) {
-			aw_dev->ops.aw_reg_write_bits(aw_dev, mute_desc->reg,
-					mute_desc->mask, mute_desc->enable);
-		} else if (cali_result == CALI_RESULT_NORMAL) {
-			aw_dev->ops.aw_reg_write_bits(aw_dev, mute_desc->reg,
-						      mute_desc->mask,
-						      mute_desc->disable);
+static int aw_cali_svc_get_iv_st(struct aw_device *aw_dev)
+{
+	struct aw_cali_iv_desc *iv_desc = &aw_dev->cali_desc.iv_desc;
+	int ret = -1;
+	uint16_t reg_data = 0;
+	int i = 0;
+
+	aw_dev_info(aw_dev->dev, "enter");
+
+	for (i = 0; i < AW_GET_IV_CNT_MAX; i++) {
+		ret = aw_dev->ops.aw_reg_read(aw_dev, iv_desc->reg, &reg_data);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev,
+				"read 0x%x failed", iv_desc->reg);
+			return ret;
 		}
+
+		reg_data &= (~iv_desc->reabs_mask);
+		if (!reg_data)
+			return 0;
+		msleep(30);
+	}
+
+	aw_dev_err(aw_dev->dev, "IV data abnormal, please check");
+
+	return -EINVAL;
+}
+
+static int aw_cali_set_mute_status(struct aw_device *aw_dev, uint32_t mute)
+{
+	int ret = -1;
+	uint32_t msg_len = sizeof(uint32_t);
+
+	ret = aw883xx_device_params(aw_dev, AW_DEV_HMUTE_PARAMS, (void *)&mute,
+				msg_len, AW_SET_DEV_PARAMS);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "write_params failed");
+		return ret;
+	}
+
+	return 0;
+}
+
+static void aw_cali_svc_run_mute(struct aw_device *aw_dev, int8_t cali_result)
+{
+	aw_dev_dbg(aw_dev->dev, "enter");
+
+	if (aw_dev->cali_desc.cali_check_st) {
+		if (cali_result == CALI_RESULT_ERROR)
+			aw_cali_set_mute_status(aw_dev, AW_DEV_HMUTE_ENABLE);
+		else if (cali_result == CALI_RESULT_NORMAL)
+			aw_cali_set_mute_status(aw_dev, AW_DEV_HMUTE_DISABLE);
 	} else {
 		aw_dev_info(aw_dev->dev, "cali check disable");
 	}
+
 	aw_dev_info(aw_dev->dev, "done");
 }
 
@@ -195,10 +277,10 @@ static int aw_cali_svc_get_devs_re_range(struct aw_device *aw_dev,
 	struct list_head *dev_list = NULL;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret, cnt = 0;
+	int ret = -1, cnt = 0;
 
 	/*get dev list*/
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_dev_err(aw_dev->dev, "get dev list failed");
 		return ret;
@@ -225,7 +307,7 @@ static int aw_cali_svc_get_devs_re_range(struct aw_device *aw_dev,
 
 static int aw_cali_store_cali_re(struct aw_device *aw_dev, int32_t re)
 {
-	int ret;
+	int ret = -1;
 
 	if ((re > aw_dev->re_range.re_min) && (re < aw_dev->re_range.re_max)) {
 		aw_dev->cali_desc.cali_re = re;
@@ -242,16 +324,21 @@ static int aw_cali_store_cali_re(struct aw_device *aw_dev, int32_t re)
 	return 0;
 }
 
-int aw_cali_get_cali_re(struct aw_cali_desc *cali_desc)
+static int aw_cali_svc_get_cali_re_from_bin(struct aw_cali_desc *cali_desc, uint32_t *re)
 {
-	int ret;
+	int ret = -1;
 	int32_t cali_re = 0;
 	struct aw_device *aw_dev =
 		container_of(cali_desc, struct aw_device, cali_desc);
 
+	if (cali_desc->mode == AW_CALI_MODE_NONE) {
+		aw_dev_dbg(aw_dev->dev, "cali mode is NONE");
+		return 0;
+	}
+
 	ret = aw_cali_read_re_from_nvram(&cali_re, aw_dev->channel);
 	if (ret < 0) {
-		cali_desc->cali_re = AW_ERRO_CALI_RE_VALUE;
+		*re = AW_ERRO_CALI_RE_VALUE;
 		cali_desc->cali_result = CALI_RESULT_NONE;
 		aw_dev_err(aw_dev->dev, "get re failed");
 		return ret;
@@ -260,84 +347,214 @@ int aw_cali_get_cali_re(struct aw_cali_desc *cali_desc)
 	if (cali_re < aw_dev->re_range.re_min || cali_re > aw_dev->re_range.re_max) {
 		aw_dev_err(aw_dev->dev,
 				"out range re value: %d", cali_re);
-		cali_desc->cali_re = AW_ERRO_CALI_RE_VALUE;
+		*re = AW_ERRO_CALI_RE_VALUE;
 		/*cali_result is error when aw-cali-check enable*/
-		if (aw_dev->cali_desc.cali_check_st) {
+		if (aw_dev->cali_desc.cali_check_st)
 			cali_desc->cali_result = CALI_RESULT_ERROR;
-		}
+
 		return -EINVAL;
 	}
-	cali_desc->cali_re = cali_re;
+	*re = cali_re;
 
 	/*cali_result is normal when aw-cali-check enable*/
-	if (aw_dev->cali_desc.cali_check_st) {
+	if (aw_dev->cali_desc.cali_check_st)
 		cali_desc->cali_result = CALI_RESULT_NORMAL;
-	}
 
-	aw_dev_info(aw_dev->dev, "get cali re %d", cali_desc->cali_re);
+	aw_dev_info(aw_dev->dev, "get cali re %d", *re);
 
 	return 0;
 }
 
-int aw_cali_read_cali_re_from_dsp(struct aw_cali_desc *cali_desc, uint32_t *re)
+static int aw_cali_svc_get_cali_re_from_hw(struct aw_cali_desc *cali_desc, uint32_t *re)
 {
+	int ret = -1;
+	uint32_t cali_re = 0;
+	uint16_t re_hbit = 0;
+	uint16_t re_lbit = 0;
 	struct aw_device *aw_dev =
 		container_of(cali_desc, struct aw_device, cali_desc);
-	struct aw_adpz_re_desc *desc = &aw_dev->adpz_re_desc;
-	int ret;
+	struct aw_hw_cali_re_desc *hw_cali_re_desc = &cali_desc->hw_cali_re_desc;
 
-	ret = aw_dev->ops.aw_dsp_read(aw_dev, desc->dsp_reg, re, desc->data_type);
+	ret = aw_dev->ops.aw_reg_read(aw_dev, hw_cali_re_desc->hbits_reg, &re_hbit);
 	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "set cali re error");
+		aw_dev_err(aw_dev->dev, "read re_hbit failed");
 		return ret;
 	}
 
-	*re = AW_DSP_RE_TO_SHOW_RE(*re, desc->shift);
-	*re -= aw_dev->cali_desc.ra;
+	ret = aw_dev->ops.aw_reg_read(aw_dev, hw_cali_re_desc->lbits_reg, &re_lbit);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "read re_hbit failed");
+		return ret;
+	}
 
-	aw_dev_info(aw_dev->dev, "get dsp re:%d", *re);
+	cali_re = (re_hbit << hw_cali_re_desc->hbits_shift) | re_lbit;
+
+	*re = AW_DSP_RE_TO_SHOW_RE(cali_re, hw_cali_re_desc->cali_re_shift) - cali_desc->ra;
 
 	return 0;
 }
 
+static int aw_cali_svc_read_cali_re_from_pa(struct aw_cali_desc *cali_desc, uint32_t *re)
+{
+	int ret = -1;
+	struct aw_device *aw_dev =
+		container_of(cali_desc, struct aw_device, cali_desc);
 
-/*************Calibration base function************/
-int aw_cali_svc_set_cali_re_to_dsp(struct aw_cali_desc *cali_desc)
+	if (aw_dev->ops.aw_get_cali_re) {
+		ret = aw_dev->ops.aw_get_cali_re(aw_dev, re);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "read cali re error");
+			return ret;
+		}
+	} else {
+		ret = aw_cali_svc_get_cali_re_from_hw(cali_desc, re);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "read cali re error");
+			return ret;
+		}
+	}
+
+	aw_dev_info(aw_dev->dev, "get cali re:%d", *re);
+
+	return 0;
+}
+
+int aw883xx_cali_get_cali_re(struct aw_cali_desc *cali_desc, uint32_t *re, uint32_t type)
 {
 	struct aw_device *aw_dev =
 		container_of(cali_desc, struct aw_device, cali_desc);
-	struct aw_adpz_re_desc *adpz_re_desc = &aw_dev->adpz_re_desc;
+
+	if (re == NULL)
+		return -ENOMEM;
+
+	switch (type) {
+	case AW_GET_RE_FROM_BIN:
+		return aw_cali_svc_get_cali_re_from_bin(cali_desc, re);
+	case AW_GET_RE_FROM_PA:
+		return aw_cali_svc_read_cali_re_from_pa(cali_desc, re);
+	default:
+		aw_dev_err(aw_dev->dev, "unsupported type :%d", type);
+		return -EINVAL;
+	}
+}
+
+static int aw_cali_set_cali_re_to_hw(struct aw_cali_desc *cali_desc)
+{
+	int ret = -1;
 	uint32_t cali_re = 0;
-	int ret;
+	uint16_t re_hbits = 0;
+	uint16_t re_lbits = 0;
+	struct aw_device *aw_dev =
+		container_of(cali_desc, struct aw_device, cali_desc);
+	struct aw_hw_cali_re_desc *hw_cali_re_desc = &cali_desc->hw_cali_re_desc;
 
 	cali_re = AW_SHOW_RE_TO_DSP_RE((aw_dev->cali_desc.cali_re +
-		aw_dev->cali_desc.ra), adpz_re_desc->shift);
+		aw_dev->cali_desc.ra), hw_cali_re_desc->cali_re_shift);
 
-	/* set cali re to aw883xx */
-	ret = aw_dev->ops.aw_dsp_write(aw_dev,
-			adpz_re_desc->dsp_reg, cali_re, adpz_re_desc->data_type);
+	re_hbits = (cali_re & (~hw_cali_re_desc->hbits_mask)) >> hw_cali_re_desc->hbits_shift;
+
+	re_lbits = (cali_re & (~hw_cali_re_desc->lbits_mask)) >> hw_cali_re_desc->lbits_shift;
+
+	ret = aw_dev->ops.aw_reg_write(aw_dev, hw_cali_re_desc->hbits_reg, re_hbits);
 	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "set cali re error");
+		aw_dev_err(aw_dev->dev, "write cali re failed");
 		return ret;
 	}
 
-	ret = aw_dev_modify_dsp_cfg(aw_dev, adpz_re_desc->dsp_reg,
-				cali_re, adpz_re_desc->data_type);
+	ret = aw_dev->ops.aw_reg_write(aw_dev, hw_cali_re_desc->lbits_reg, re_lbits);
 	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "modify dsp cfg failed");
+		aw_dev_err(aw_dev->dev, "write cali re failed");
 		return ret;
 	}
 
 	return 0;
 }
 
-int aw_cali_svc_get_ra(struct aw_cali_desc *cali_desc)
+int aw883xx_cali_set_cali_re(struct aw_cali_desc *cali_desc)
 {
-	int ret;
-	uint32_t dsp_ra;
+	int ret = -1;
 	struct aw_device *aw_dev =
 		container_of(cali_desc, struct aw_device, cali_desc);
-	struct aw_ra_desc *desc = &aw_dev->ra_desc;
+
+	if (cali_desc->mode == AW_CALI_MODE_NONE) {
+		aw_dev_dbg(aw_dev->dev, "cali mode is NONE");
+		return 0;
+	}
+
+	if (aw_dev->ops.aw_set_cali_re) {
+		ret = aw_dev->ops.aw_set_cali_re(aw_dev);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "set cali re failed");
+			return ret;
+		}
+	} else {
+		ret = aw_cali_set_cali_re_to_hw(cali_desc);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "set cali re failed");
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+int aw_dev_init_re_update(struct aw_cali_desc *cali_desc, backup_sec_t flag)
+{
+	int ret = -1;
+	struct aw_device *aw_dev =
+		container_of(cali_desc, struct aw_device, cali_desc);
+	struct aw_hw_cali_re_desc *hw_cali_re_desc = &cali_desc->hw_cali_re_desc;
+
+	if (aw_dev->ops.aw_init_re_update) {
+		ret = aw_dev->ops.aw_init_re_update(aw_dev, flag);
+		if (ret < 0)
+			aw_dev_err(aw_dev->dev, "read or write init re failed");
+		return ret;
+	}
+
+	if (flag == AW_RECOVERY_SEC_DATA) {
+		ret = aw_dev->ops.aw_reg_write(aw_dev,
+			hw_cali_re_desc->hbits_reg, hw_cali_re_desc->re_hbits);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "write cali re failed");
+			return ret;
+		}
+
+		ret = aw_dev->ops.aw_reg_write(aw_dev,
+			hw_cali_re_desc->lbits_reg, hw_cali_re_desc->re_lbits);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "write cali re failed");
+			return ret;
+		}
+	} else if (flag == AW_RECORD_SEC_DATA) {
+		ret = aw_dev->ops.aw_reg_read(aw_dev,
+			hw_cali_re_desc->hbits_reg, &hw_cali_re_desc->re_hbits);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "read cali re failed");
+			return ret;
+		}
+
+		ret = aw_dev->ops.aw_reg_read(aw_dev,
+			hw_cali_re_desc->lbits_reg, &hw_cali_re_desc->re_lbits);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "read cali re failed");
+			return ret;
+		}
+	} else {
+		aw_dev_err(aw_dev->dev, "unsupported type:%d", flag);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+int aw883xx_cali_get_ra(struct aw_cali_desc *cali_desc)
+{
+	int ret = -1;
+	uint32_t dsp_ra = 0;
+	struct aw_device *aw_dev =
+		container_of(cali_desc, struct aw_device, cali_desc);
+	struct aw_ra_desc *desc = &cali_desc->ra_desc;
 
 	ret = aw_dev->ops.aw_dsp_read(aw_dev, desc->dsp_reg,
 				&dsp_ra, desc->data_type);
@@ -346,78 +563,59 @@ int aw_cali_svc_get_ra(struct aw_cali_desc *cali_desc)
 		return ret;
 	}
 
-	cali_desc->ra = AW_DSP_RE_TO_SHOW_RE(dsp_ra,
-					aw_dev->adpz_re_desc.shift);
+	cali_desc->ra = AW_DSP_RE_TO_SHOW_RE(dsp_ra, desc->shift);
 	aw_dev_info(aw_dev->dev, "get ra:%d", cali_desc->ra);
 	return 0;
 }
 
-static int aw_cali_svc_get_dev_realtime_re(struct aw_device *aw_dev,
+static int aw_cali_get_r0_from_dsp(struct aw_cali_desc *cali_desc,
+					uint32_t *r0)
+{
+	int ret = -1;
+	uint32_t dsp_re = 0;
+	struct aw_device *aw_dev =
+		container_of(cali_desc, struct aw_device, cali_desc);
+	struct aw_r0_desc *r0_desc = &cali_desc->r0_desc;
+
+	ret = aw_dev->ops.aw_dsp_read(aw_dev, r0_desc->dsp_reg, &dsp_re, r0_desc->data_type);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "get_dsp_realtime_re failed");
+		return ret;
+	}
+	*r0 = AW_DSP_RE_TO_SHOW_RE(dsp_re, r0_desc->shift);
+
+	return 0;
+}
+
+/*************Calibration base function************/
+
+static int aw_cali_svc_get_dev_r0(struct aw_device *aw_dev,
 					uint32_t *re)
 {
-	int ret;
-	struct aw_adpz_re_desc *re_desc = &aw_dev->adpz_re_desc;
-	struct aw_ra_desc *ra_desc = &aw_dev->ra_desc;
-	struct aw_adpz_t0_desc *t0_desc = &aw_dev->t0_desc;
-	uint32_t dsp_re = 0;
-	uint32_t show_re = 0;
-	uint32_t re_cacl = 0;
-	uint32_t ra = 0;
-	uint32_t t0 = 0;
-	int32_t te = 0;
-	int32_t te_cacl = 0;
-	uint32_t coil_alpha = 0;
-	uint16_t pst_rpt = 0;
+	int ret = -1;
+	struct aw_cali_desc *cali_desc = &aw_dev->cali_desc;
 
-	ret = aw_dev->ops.aw_dsp_read(aw_dev, re_desc->dsp_reg, &dsp_re, re_desc->data_type);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "dsp read re error");
-		return ret;
+	if (aw_dev->ops.aw_get_r0) {
+		ret = aw_dev->ops.aw_get_r0(aw_dev, re);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "get_r0 failed");
+			return ret;
+		}
+	} else {
+		ret = aw_cali_get_r0_from_dsp(cali_desc, re);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "get_r0 failed");
+			return ret;
+		}
 	}
-
-	ret = aw_dev->ops.aw_dsp_read(aw_dev, ra_desc->dsp_reg, &ra, ra_desc->data_type);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "dsp read ra error");
-		return ret;
-	}
-
-	re_cacl = dsp_re - ra;
-
-	ret = aw_dev->ops.aw_dsp_read(aw_dev, t0_desc->dsp_reg, &t0, t0_desc->data_type);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "dsp read t0 error");
-		return ret;
-	}
-
-	ret = aw_dev->ops.aw_dsp_read(aw_dev, t0_desc->coilalpha_reg, &coil_alpha, t0_desc->coil_type);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "dsp read coil_alpha error");
-		return ret;
-	}
-
-	ret = aw_dev->ops.aw_reg_read(aw_dev, aw_dev->spkr_temp_desc.reg, &pst_rpt);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "reg read pst_rpt error");
-		return ret;
-	}
-
-	te = (int32_t)((uint32_t)pst_rpt - t0);
-
-	te_cacl = AW_TE_CACL_VALUE(te, (uint16_t)coil_alpha);
-
-	show_re = AW_RE_REALTIME_VALUE((int32_t)re_cacl, te_cacl);
-
-	*re = AW_DSP_RE_TO_SHOW_RE(show_re, re_desc->shift);
-	aw_dev_dbg(aw_dev->dev, "real_r0:[%d]", *re);
-
 	return 0;
 }
 
 static int aw_cali_svc_get_dev_re(struct aw_device *aw_dev,
 					uint32_t *re)
 {
-	int ret;
-	struct aw_ste_re_desc *desc = &aw_dev->ste_re_desc;
+	int ret = -1;
+	struct aw_dsp_cali_re_desc *desc = &aw_dev->cali_desc.dsp_re_desc;
 	uint32_t dsp_re = 0;
 	uint32_t show_re = 0;
 
@@ -428,9 +626,9 @@ static int aw_cali_svc_get_dev_re(struct aw_device *aw_dev,
 	}
 
 	show_re = AW_DSP_RE_TO_SHOW_RE(dsp_re,
-				aw_dev->ste_re_desc.shift);
+				desc->shift);
 
-	*re = show_re - aw_dev->cali_desc.ra;
+	*re = (uint32_t)(show_re - aw_dev->cali_desc.ra);
 	aw_dev_dbg(aw_dev->dev, "real_r0:[%d]", *re);
 
 	return 0;
@@ -441,19 +639,19 @@ static int aw_cali_svc_get_devs_r0(struct aw_device *aw_dev, int32_t *r0_buf, in
 	struct list_head *dev_list = NULL;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret, cnt = 0;
+	int ret = -1, cnt = 0;
 
-	//get dev list
-	ret = aw_dev_get_list_head(&dev_list);
+	/*get dev list*/
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_dev_err(aw_dev->dev, "get dev list failed");
 		return ret;
 	}
 
-	list_for_each (pos, dev_list) {
+	list_for_each(pos, dev_list) {
 		local_dev = container_of(pos, struct aw_device, list_node);
 		if (local_dev->channel < num) {
-			ret = aw_cali_svc_get_dev_realtime_re(local_dev, &r0_buf[local_dev->channel]);
+			ret = aw_cali_svc_get_dev_r0(local_dev, &r0_buf[local_dev->channel]);
 			if (ret) {
 				aw_dev_err(local_dev->dev, "get r0 failed!");
 				return ret;
@@ -470,9 +668,9 @@ static int aw_cali_svc_get_devs_r0(struct aw_device *aw_dev, int32_t *r0_buf, in
 static int aw_cali_svc_get_dev_f0(struct aw_device *aw_dev,
 					uint32_t *f0)
 {
-	struct aw_f0_desc *f0_desc = &aw_dev->f0_desc;
+	struct aw_f0_desc *f0_desc = &aw_dev->cali_desc.f0_desc;
 	uint32_t dsp_val = 0;
-	int ret;
+	int ret = -1;
 
 	ret = aw_dev->ops.aw_dsp_read(aw_dev,
 				f0_desc->dsp_reg, &dsp_val, f0_desc->data_type);
@@ -492,16 +690,16 @@ static int aw_cali_svc_get_devs_f0(struct aw_device *aw_dev, int32_t *f0_buf, in
 	struct list_head *dev_list = NULL;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret, cnt = 0;
+	int ret = -1, cnt = 0;
 
-	//get dev list
-	ret = aw_dev_get_list_head(&dev_list);
+	/*get dev list*/
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_dev_err(aw_dev->dev, "get dev list failed");
 		return ret;
 	}
 
-	list_for_each (pos, dev_list) {
+	list_for_each(pos, dev_list) {
 		local_dev = container_of(pos, struct aw_device, list_node);
 		if (local_dev->channel < num) {
 			ret = aw_cali_svc_get_dev_f0(local_dev, &f0_buf[local_dev->channel]);
@@ -521,7 +719,7 @@ static int aw_cali_svc_get_devs_f0(struct aw_device *aw_dev, int32_t *f0_buf, in
 static int aw_cali_svc_get_dev_q(struct aw_device *aw_dev,
 					uint32_t *q)
 {
-	struct aw_q_desc *q_desc = &aw_dev->q_desc;
+	struct aw_q_desc *q_desc = &aw_dev->cali_desc.q_desc;
 	uint32_t dsp_val = 0;
 	int ret;
 
@@ -537,14 +735,14 @@ static int aw_cali_svc_get_dev_q(struct aw_device *aw_dev,
 	return 0;
 }
 
-int aw_cali_svc_get_dev_te(struct aw_cali_desc *cali_desc, int32_t *te)
+int aw883xx_cali_get_te(struct aw_cali_desc *cali_desc, int32_t *te)
 {
 	struct aw_device *aw_dev =
 		container_of(cali_desc, struct aw_device, cali_desc);
 	uint16_t reg_val = 0;
-	int ret;
+	int ret = -1;
 
-	ret = aw_dev->ops.aw_reg_read(aw_dev, aw_dev->spkr_temp_desc.reg, &reg_val);
+	ret = aw_dev->ops.aw_reg_read(aw_dev, cali_desc->spkr_temp_desc.reg, &reg_val);
 	if (ret < 0) {
 		aw_dev_err(aw_dev->dev, "read temperature failed");
 		return ret;
@@ -556,21 +754,27 @@ int aw_cali_svc_get_dev_te(struct aw_cali_desc *cali_desc, int32_t *te)
 	return 0;
 }
 
+static int aw_cali_svc_get_dev_te(struct aw_cali_desc *cali_desc, int32_t *te)
+{
+
+	return aw883xx_cali_get_te(cali_desc, te);
+}
+
 static int aw_cali_svc_get_devs_te(struct aw_device *aw_dev, int32_t *te_buf, int num)
 {
 	struct list_head *dev_list = NULL;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret, cnt = 0;
+	int ret = -1, cnt = 0;
 
-	//get dev list
-	ret = aw_dev_get_list_head(&dev_list);
+	/*get dev list*/
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_dev_err(aw_dev->dev, "get dev list failed");
 		return ret;
 	}
 
-	list_for_each (pos, dev_list) {
+	list_for_each(pos, dev_list) {
 		local_dev = container_of(pos, struct aw_device, list_node);
 		if (local_dev->channel < num) {
 			ret = aw_cali_svc_get_dev_te(&local_dev->cali_desc, &te_buf[local_dev->channel]);
@@ -591,8 +795,8 @@ static void aw_cali_svc_bubble_sort(uint32_t *data, int data_size)
 {
 	int loop_num = data_size - 1;
 	uint16_t temp_store = 0;
-	int i;
-	int j;
+	int i = 0;
+	int j = 0;
 
 	if (data == NULL) {
 		aw_pr_err("data is NULL");
@@ -635,40 +839,60 @@ static void aw_cali_svc_set_cali_status(struct aw_device *aw_dev, bool status)
 	aw_dev->cali_desc.status = status;
 
 	if (status)
-		aw_monitor_stop(&aw_dev->monitor_desc);
+		aw883xx_monitor_stop(&aw_dev->monitor_desc);
 	else
-		aw_monitor_start(&aw_dev->monitor_desc);
+		aw883xx_monitor_start(&aw_dev->monitor_desc);
 
 	aw_dev_info(aw_dev->dev, "cali %s",
 		(status == 0) ? ("disable") : ("enable"));
 }
 
-bool aw_cali_svc_get_cali_status(struct aw_cali_desc *cali_desc)
+static void aw_cali_disable_dsp_ng(struct aw_device *aw_dev, bool status)
+{
+	struct aw_dsp_ng_desc *dsp_ng_desc = &aw_dev->dsp_ng_desc;
+
+	if (status) {
+		aw883xx_device_params(aw_dev, AW_DEV_DSP_NOISE_GATE_PARAMS,
+			(void *)&dsp_ng_desc->disable, sizeof(unsigned int),
+			AW_SET_DEV_PARAMS);
+		aw883xx_device_params(aw_dev, AW_DEV_DSP_LOW_POWER_PARAMS,
+			(void *)&dsp_ng_desc->dsp_lp_disable, sizeof(unsigned int),
+			AW_SET_DEV_PARAMS);
+	} else {
+		aw883xx_device_params(aw_dev, AW_DEV_DSP_NOISE_GATE_PARAMS,
+			(void *)&dsp_ng_desc->enable, sizeof(unsigned int),
+			AW_SET_DEV_PARAMS);
+		aw883xx_device_params(aw_dev, AW_DEV_DSP_LOW_POWER_PARAMS,
+			(void *)&dsp_ng_desc->dsp_lp_enable, sizeof(unsigned int),
+			AW_SET_DEV_PARAMS);
+	}
+}
+
+bool aw883xx_cali_get_cali_status(struct aw_cali_desc *cali_desc)
 {
 	return cali_desc->status;
 }
 
 static int aw_cali_svc_cali_init_check(struct aw_device *aw_dev)
 {
-	int ret;
+	int ret = -1;
+	bool status = false;
+	uint32_t mute_status = AW_DEV_HMUTE_ENABLE;
 
 	aw_dev_dbg(aw_dev->dev, "enter");
 
-	ret = aw_dev_sysst_check(aw_dev);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "syst_check failed");
-		return ret;
+	/* get pa status */
+	status = aw883xx_device_status(aw_dev, AW_DEV_PLL_WDT_STATUS, AW_GET_DEV_STATUS);
+	if (!status) {
+		aw_dev_err(aw_dev->dev, "get pa status failed");
+		return -EINVAL;
 	}
 
-	ret = aw_dev_get_dsp_status(aw_dev);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "dsp status error");
-		return ret;
-	}
-
-	ret = aw_dev_get_hmute(aw_dev);
-	if (ret == 1) {
-		aw_dev_err(aw_dev->dev, "mute staus");
+	/* get hmute status */
+	ret = aw883xx_device_params(aw_dev, AW_DEV_HMUTE_PARAMS,
+			(void *)&mute_status, sizeof(mute_status), AW_GET_DEV_PARAMS);
+	if ((ret < 0) || (mute_status == AW_DEV_HMUTE_ENABLE)) {
+		aw_dev_err(aw_dev->dev, "get mute status:%d, ret=%d", mute_status, ret);
 		return -EINVAL;
 	}
 
@@ -677,8 +901,8 @@ static int aw_cali_svc_cali_init_check(struct aw_device *aw_dev)
 
 static int aw_cali_svc_get_cali_cfg(struct aw_device *aw_dev)
 {
-	int ret;
-	struct aw_cali_cfg_desc *desc = &aw_dev->cali_cfg_desc;
+	int ret = -1;
+	struct aw_cali_cfg_desc *desc = &aw_dev->cali_desc.cali_cfg_desc;
 	struct cali_cfg *cali_cfg = &aw_dev->cali_desc.cali_cfg;
 
 	aw_dev_dbg(aw_dev->dev, "enter");
@@ -714,11 +938,51 @@ static int aw_cali_svc_get_cali_cfg(struct aw_device *aw_dev)
 	return 0;
 }
 
+static void aw_cali_svc_backup_info(struct aw_device *aw_dev)
+{
+	uint16_t reg_val = 0;
+	uint32_t dsp_val = 0;
+	struct aw_cali_backup_desc *backup_desc = &aw_dev->cali_desc.backup_info;
+	struct aw_dsp_ng_desc *dsp_ng_desc = &aw_dev->dsp_ng_desc;
+
+	/* record dsp ng info */
+	if (dsp_ng_desc->reg != AW_REG_NONE) {
+		aw_dev->ops.aw_reg_read(aw_dev, dsp_ng_desc->reg, &reg_val);
+		backup_desc->dsp_ng_cfg = reg_val & (~dsp_ng_desc->mask);
+
+		aw_dev->ops.aw_dsp_read(aw_dev, dsp_ng_desc->dsp_lp_reg,
+							&dsp_val, dsp_ng_desc->dsp_lp_data_type);
+
+		backup_desc->dsp_lp_cfg =
+						dsp_val & (~dsp_ng_desc->dsp_lp_mask);
+		aw_dev_dbg(aw_dev->dev, "backup dsp ng 0x%x, dsp lp 0x%x",
+				backup_desc->dsp_ng_cfg, backup_desc->dsp_lp_cfg);
+	}
+}
+
+static void aw_cali_svc_recover_info(struct aw_device *aw_dev)
+{
+	struct aw_cali_backup_desc *backup_desc = &aw_dev->cali_desc.backup_info;
+	struct aw_dsp_ng_desc *dsp_ng_desc = &aw_dev->dsp_ng_desc;
+
+	/* recover back info */
+	if (dsp_ng_desc->reg != AW_REG_NONE) {
+		aw_dev->ops.aw_reg_write_bits(aw_dev, dsp_ng_desc->reg,
+			dsp_ng_desc->mask, backup_desc->dsp_ng_cfg);
+
+		aw_dev->ops.aw_dsp_write_bits(aw_dev, dsp_ng_desc->dsp_lp_reg,
+						dsp_ng_desc->dsp_lp_mask, backup_desc->dsp_lp_cfg,
+						dsp_ng_desc->dsp_lp_data_type);
+		aw_dev_dbg(aw_dev->dev, "recover dsp ng 0x%x, dsp lp 0x%x",
+				backup_desc->dsp_ng_cfg, backup_desc->dsp_lp_cfg);
+	}
+}
+
 static int aw_cali_svc_set_cali_cfg(struct aw_device *aw_dev,
 				struct cali_cfg cali_cfg)
 {
-	int ret;
-	struct aw_cali_cfg_desc *desc = &aw_dev->cali_cfg_desc;
+	int ret = -1;
+	struct aw_cali_cfg_desc *desc = &aw_dev->cali_desc.cali_cfg_desc;
 
 	aw_dev_dbg(aw_dev->dev, "enter");
 
@@ -753,12 +1017,26 @@ static int aw_cali_svc_set_cali_cfg(struct aw_device *aw_dev,
 	return 0;
 }
 
+static int aw_cali_svc_set_dsp_status(struct aw_device *aw_dev, uint32_t status)
+{
+	int ret = -1;
+	uint32_t msg_len = sizeof(uint32_t);
+
+	ret = aw883xx_device_params(aw_dev, AW_DEV_DSP_PARAMS, (void *)&status, msg_len, AW_SET_DEV_PARAMS);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "write_params failed");
+		return ret;
+	}
+
+	return 0;
+}
+
 static int aw_cali_svc_get_smooth_cali_re(struct aw_device *aw_dev)
 {
-	int ret = 0;
+	int ret = -1;
 	int i = 0;
 	uint32_t re_temp[AW_CALI_READ_CNT_MAX] = { 0 };
-	uint32_t dsp_re;
+	uint32_t dsp_re = 0;
 
 	aw_dev_dbg(aw_dev->dev, "enter");
 
@@ -772,14 +1050,13 @@ static int aw_cali_svc_get_smooth_cali_re(struct aw_device *aw_dev)
 	dsp_re = aw_cali_svc_del_max_min_ave_algo(re_temp,
 					AW_CALI_READ_CNT_MAX);
 
-	if (aw_dev->ops.aw_cali_svc_get_iv_st) {
-		ret = aw_dev->ops.aw_cali_svc_get_iv_st(aw_dev);
-		if (ret < 0) {
-			aw_dev_err(aw_dev->dev,
-				"get iv data failed");
-			goto cali_re_fail;
-		}
+	ret = aw_cali_svc_get_iv_st(aw_dev);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev,
+			"get iv data failed");
+		goto cali_re_fail;
 	}
+
 
 	if (dsp_re < aw_dev->re_range.re_min || dsp_re > aw_dev->re_range.re_max) {
 		aw_dev_err(aw_dev->dev,
@@ -788,11 +1065,11 @@ static int aw_cali_svc_get_smooth_cali_re(struct aw_device *aw_dev)
 		if (aw_dev->cali_desc.cali_check_st) {
 			aw_dev->cali_desc.cali_result = CALI_RESULT_ERROR;
 			ret = aw_cali_write_re_to_nvram(dsp_re, aw_dev->channel);
-			if (ret < 0) {
+			if (ret < 0)
 				aw_dev_err(aw_dev->dev, "write re failed");
-			}
+
 		}
-		aw_run_mute_for_cali(aw_dev, aw_dev->cali_desc.cali_result);
+		aw_cali_svc_run_mute(aw_dev, aw_dev->cali_desc.cali_result);
 		return 0;
 	}
 
@@ -808,16 +1085,16 @@ static int aw_cali_svc_get_smooth_cali_re(struct aw_device *aw_dev)
 	aw_dev->cali_desc.cali_re = dsp_re;
 	aw_dev_info(aw_dev->dev, "re[%d]mohm", aw_dev->cali_desc.cali_re);
 
-	aw_dev_dsp_enable(aw_dev, false);
-	aw_cali_svc_set_cali_re_to_dsp(&aw_dev->cali_desc);
-	aw_dev_dsp_enable(aw_dev, true);
+	aw_cali_svc_set_dsp_status(aw_dev, AW_DEV_DSP_BYPASS);
+	aw883xx_cali_set_cali_re(&aw_dev->cali_desc);
+	aw_cali_svc_set_dsp_status(aw_dev, AW_DEV_DSP_WORK);
 
 	return 0;
 
 cali_re_fail:
 	if (aw_dev->cali_desc.cali_check_st)
 		aw_dev->cali_desc.cali_result = CALI_RESULT_ERROR;
-	aw_run_mute_for_cali(aw_dev, aw_dev->cali_desc.cali_result);
+	aw_cali_svc_run_mute(aw_dev, aw_dev->cali_desc.cali_result);
 	return -EINVAL;
 }
 
@@ -828,12 +1105,13 @@ static int aw_cali_svc_cali_en(struct aw_device *aw_dev, bool cali_en)
 
 	aw_dev_info(aw_dev->dev, "cali_en:%d", cali_en);
 
-	aw_dev_dsp_enable(aw_dev, false);
+	aw_cali_svc_set_dsp_status(aw_dev, AW_DEV_DSP_BYPASS);
 	if (cali_en) {
+		aw_cali_disable_dsp_ng(aw_dev, true);
 		ret = aw_cali_svc_get_cali_cfg(aw_dev);
 		if (ret < 0) {
 			aw_dev_err(aw_dev->dev, "get cali cfg failed");
-			aw_dev_dsp_enable(aw_dev, true);
+			aw_cali_svc_set_dsp_status(aw_dev, AW_DEV_DSP_WORK);
 			return ret;
 		}
 		set_cfg.data[0] = 0;
@@ -845,13 +1123,13 @@ static int aw_cali_svc_cali_en(struct aw_device *aw_dev, bool cali_en)
 		if (ret < 0) {
 			aw_dev_err(aw_dev->dev, "set cali cfg failed");
 			aw_cali_svc_set_cali_cfg(aw_dev, aw_dev->cali_desc.cali_cfg);
-			aw_dev_dsp_enable(aw_dev, true);
+			aw_cali_svc_set_dsp_status(aw_dev, AW_DEV_DSP_WORK);
 			return ret;
 		}
 	} else {
 		aw_cali_svc_set_cali_cfg(aw_dev, aw_dev->cali_desc.cali_cfg);
 	}
-	aw_dev_dsp_enable(aw_dev, true);
+	aw_cali_svc_set_dsp_status(aw_dev, AW_DEV_DSP_WORK);
 
 	return 0;
 }
@@ -859,7 +1137,7 @@ static int aw_cali_svc_cali_en(struct aw_device *aw_dev, bool cali_en)
 static int aw_cali_svc_cali_run_dsp_vol(struct aw_device *aw_dev,
 						int type, bool enable)
 {
-	int ret;
+	int ret = -1;
 	uint16_t reg_val = 0;
 	uint16_t set_vol = 0;
 	struct aw_dsp_vol_desc *desc = &aw_dev->dsp_vol_desc;
@@ -920,9 +1198,9 @@ static int aw_cali_svc_cali_run_dsp_vol(struct aw_device *aw_dev,
 static int aw_cali_svc_set_white_noise(struct aw_device *aw_dev,
 					bool noise_enable)
 {
-	int ret;
-	uint32_t reg_val;
-	struct aw_noise_desc *desc = &aw_dev->noise_desc;
+	int ret = -1;
+	uint32_t reg_val = 0;
+	struct aw_noise_desc *desc = &aw_dev->cali_desc.noise_desc;
 
 	aw_dev_info(aw_dev->dev, "set noise %s",
 			(noise_enable == 0) ? ("disable") : ("enable"));
@@ -952,8 +1230,8 @@ static int aw_cali_svc_set_white_noise(struct aw_device *aw_dev,
 
 static int aw_cali_svc_cali_f0_en(struct aw_device *aw_dev, bool f0_enable)
 {
-	int ret;
-	struct aw_cali_delay_desc *desc = &aw_dev->cali_delay_desc;
+	int ret = -1;
+	struct aw_cali_delay_desc *desc = &aw_dev->cali_desc.cali_delay_desc;
 
 	aw_dev_info(aw_dev->dev, "cali f0 %s",
 			(f0_enable == 0) ? ("disable") : ("enable"));
@@ -984,7 +1262,7 @@ static int aw_cali_svc_cali_f0_en(struct aw_device *aw_dev, bool f0_enable)
 static int aw_cali_svc_get_cali_f0_q(struct aw_device *aw_dev)
 {
 	int ret = -1;
-	int cnt = 0;
+	uint32_t cnt = 0;
 	uint32_t f0 = 0;
 	uint32_t q = 0;
 	uint32_t f0_sum = 0;
@@ -1011,15 +1289,15 @@ static int aw_cali_svc_get_cali_f0_q(struct aw_device *aw_dev)
 	cali_desc->f0 = f0_sum / cnt;
 	cali_desc->q = q_sum / cnt;
 
-	if (aw_dev->ops.aw_cali_svc_get_iv_st) {
-		ret = aw_dev->ops.aw_cali_svc_get_iv_st(aw_dev);
-		if (ret < 0) {
-			aw_dev_err(aw_dev->dev,
-				"get iv data failed, set default f0: 2600 q: 2600");
-			cali_desc->f0 = 2600;
-			cali_desc->q = 2600;
-		}
+
+	ret = aw_cali_svc_get_iv_st(aw_dev);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev,
+			"get iv data failed, set default f0: 2600 q: 2600");
+		cali_desc->f0 = 2600;
+		cali_desc->q = 2600;
 	}
+
 	aw_dev_info(aw_dev->dev, "f0[%d] q[%d]", cali_desc->f0, cali_desc->q);
 	return 0;
 }
@@ -1027,18 +1305,26 @@ static int aw_cali_svc_get_cali_f0_q(struct aw_device *aw_dev)
 static int aw_cali_svc_cali_mode_enable(struct aw_device *aw_dev,
 					int type, unsigned int flag, bool is_enable)
 {
-	int ret = 0;
+	int ret = -1;
+	int32_t crc_switch_set = -1;
 
 	aw_dev_info(aw_dev->dev, "type:%d, flag:0x%x, is_enable:%d",
 				type, flag, is_enable);
 
 	if (is_enable) {
+		if (aw_dev->crc_check_realtime_desc.init_switch) {
+			crc_switch_set = aw_dev->crc_check_realtime_desc.disable;
+			ret = aw883xx_device_params(aw_dev, AW_DEV_REALTIME_CRC_SET_PARAMS,
+				(void *)&crc_switch_set, sizeof(crc_switch_set), AW_SET_DEV_PARAMS);
+		}
+
 		ret = aw_cali_svc_cali_init_check(aw_dev);
 		if (ret < 0) {
 			aw_dev_err(aw_dev->dev, "init check failed");
 			return ret;
 		}
 
+		aw_cali_svc_backup_info(aw_dev);
 		aw_cali_svc_set_cali_status(aw_dev, true);
 
 		ret = aw_cali_svc_cali_en(aw_dev, true);
@@ -1069,9 +1355,17 @@ static int aw_cali_svc_cali_mode_enable(struct aw_device *aw_dev,
 		else if ((type == CALI_TYPE_F0) && (flag & CALI_OPS_NOISE))
 			aw_cali_svc_cali_f0_en(aw_dev, false);
 
+		aw_cali_svc_recover_info(aw_dev);
 		aw_cali_svc_cali_en(aw_dev, false);
-		aw_dev_clear_int_status(aw_dev);
+		aw883xx_device_status(aw_dev, AW_DEV_CLEAR_INT_STATUS,
+					AW_SET_DEV_STATUS);
 		aw_cali_svc_set_cali_status(aw_dev, false);
+
+		if (aw_dev->crc_check_realtime_desc.init_switch) {
+			crc_switch_set = aw_dev->crc_check_realtime_desc.enable;
+			ret = aw883xx_device_params(aw_dev, AW_DEV_REALTIME_CRC_SET_PARAMS,
+				(void *)&crc_switch_set, sizeof(crc_switch_set), AW_SET_DEV_PARAMS);
+		}
 	}
 
 	return 0;
@@ -1081,19 +1375,19 @@ static int aw_cali_svc_devs_cali_mode_enable(struct list_head *dev_list,
 						int type, unsigned int flag,
 						bool is_enable)
 {
-	int ret = 0;
+	int ret = -1;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
 
 	list_for_each(pos, dev_list) {
 		local_dev = container_of(pos, struct aw_device, list_node);
 		if (is_enable)
-			aw_run_mute_for_cali(local_dev, CALI_RESULT_NORMAL);
+			aw_cali_svc_run_mute(local_dev, CALI_RESULT_NORMAL);
 		ret = aw_cali_svc_cali_mode_enable(local_dev, type, flag, is_enable);
 		if (ret < 0)
 			return ret;
 		if (!is_enable && (type == CALI_TYPE_F0))
-			aw_run_mute_for_cali(local_dev, local_dev->cali_desc.cali_result);
+			aw_cali_svc_run_mute(local_dev, local_dev->cali_desc.cali_result);
 	}
 
 	return ret;
@@ -1101,11 +1395,11 @@ static int aw_cali_svc_devs_cali_mode_enable(struct list_head *dev_list,
 
 static int aw_cali_svc_dev_cali_re(struct aw_device *aw_dev, unsigned int flag)
 {
-	int ret = 0;
+	int ret = -1;
 
 	aw_dev_info(aw_dev->dev, "enter");
 
-	aw_run_mute_for_cali(aw_dev, CALI_RESULT_NORMAL);
+	aw_cali_svc_run_mute(aw_dev, CALI_RESULT_NORMAL);
 
 	ret = aw_cali_svc_cali_mode_enable(aw_dev,
 				CALI_TYPE_RE, flag, true);
@@ -1126,7 +1420,7 @@ static int aw_cali_svc_dev_cali_re(struct aw_device *aw_dev, unsigned int flag)
 
 static int aw_cali_svc_devs_get_cali_re(struct list_head *dev_list)
 {
-	int ret = 0;
+	int ret = -1;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
 
@@ -1144,12 +1438,12 @@ static int aw_cali_svc_devs_get_cali_re(struct list_head *dev_list)
 
 static int aw_cali_svc_devs_cali_re(struct aw_device *aw_dev, unsigned int flag)
 {
-	int ret = 0;
+	int ret = -1;
 	struct list_head *dev_list = NULL;
 
 	aw_dev_info(aw_dev->dev, "enter");
 
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_dev_err(aw_dev->dev, " get dev list failed");
 		return ret;
@@ -1186,14 +1480,14 @@ static int aw_cali_svc_set_devs_re_str(struct aw_device *aw_dev, const char *re_
 {
 	struct list_head *dev_list = NULL, *pos = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret, cnt = 0;
+	int ret = -1, cnt = 0;
 	int re_data[AW_DEV_CH_MAX] = { 0 };
 	char str_data[32] = { 0 };
-	int i, len = 0;
+	int i = 0, len = 0;
 	int dev_num = 0;
 
 	/*get dev list*/
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret < 0) {
 		aw_dev_err(aw_dev->dev, "get dev list failed");
 		return ret;
@@ -1216,7 +1510,7 @@ static int aw_cali_svc_set_devs_re_str(struct aw_device *aw_dev, const char *re_
 		}
 	}
 
-	list_for_each (pos, dev_list) {
+	list_for_each(pos, dev_list) {
 		local_dev = container_of(pos, struct aw_device, list_node);
 		if (local_dev->channel < AW_DEV_CH_MAX) {
 			ret = aw_cali_store_cali_re(local_dev, re_data[local_dev->channel]);
@@ -1233,9 +1527,9 @@ static int aw_cali_svc_set_devs_re_str(struct aw_device *aw_dev, const char *re_
 
 static int aw_cali_svc_dev_cali_f0_q(struct aw_device *aw_dev, unsigned int flag)
 {
-	int ret;
+	int ret = -1;
 
-	aw_run_mute_for_cali(aw_dev, CALI_RESULT_NORMAL);
+	aw_cali_svc_run_mute(aw_dev, CALI_RESULT_NORMAL);
 
 	ret = aw_cali_svc_cali_mode_enable(aw_dev, CALI_TYPE_F0, flag, true);
 	if (ret < 0)
@@ -1249,14 +1543,14 @@ static int aw_cali_svc_dev_cali_f0_q(struct aw_device *aw_dev, unsigned int flag
 
 	aw_cali_svc_cali_mode_enable(aw_dev, CALI_TYPE_F0, flag, false);
 
-	aw_run_mute_for_cali(aw_dev, aw_dev->cali_desc.cali_result);
+	aw_cali_svc_run_mute(aw_dev, aw_dev->cali_desc.cali_result);
 
 	return ret;
 }
 
 static int aw_cali_svc_devs_get_cali_f0_q(struct list_head *dev_list)
 {
-	int ret = 0;
+	int ret = -1;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
 
@@ -1274,10 +1568,10 @@ static int aw_cali_svc_devs_get_cali_f0_q(struct list_head *dev_list)
 
 static int aw_cali_svc_devs_cali_f0_q(struct aw_device *aw_dev, unsigned int flag)
 {
-	int ret;
+	int ret = -1;
 	struct list_head *dev_list = NULL;
 
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_dev_err(aw_dev->dev, " get dev list failed");
 		return ret;
@@ -1335,10 +1629,10 @@ static int aw_cali_svc_get_devs_cali_val(struct aw_device *aw_dev, int type, uin
 	struct list_head *dev_list = NULL;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret, cnt = 0;
+	int ret = -1, cnt = 0;
 
 	/*get dev list*/
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_dev_err(aw_dev->dev, "get dev list failed");
 		return ret;
@@ -1374,7 +1668,7 @@ static int aw_cali_svc_get_devs_cali_val(struct aw_device *aw_dev, int type, uin
 
 static int aw_cali_svc_cali_re_f0_q(struct aw_device *aw_dev, bool is_single, unsigned int flag)
 {
-	int ret;
+	int ret = -1;
 
 	ret = aw_cali_svc_cali_re(aw_dev, is_single, flag);
 	if (ret < 0)
@@ -1413,12 +1707,12 @@ static int aw_cali_svc_cali_cmd(struct aw_device *aw_dev, int cali_cmd, bool is_
 
 static int aw_cali_svc_get_cmd_form_str(struct aw_device *aw_dev, const char *buf)
 {
-	int i;
+	int i = 0;
 
 	for (i = 0; i < CALI_STR_MAX; i++) {
-		if (!strncmp(cali_str[i], buf, strlen(cali_str[i]))) {
+		if (!strncmp(cali_str[i], buf, strlen(cali_str[i])))
 			break;
-		}
+
 	}
 
 	if (i == CALI_STR_MAX) {
@@ -1431,11 +1725,11 @@ static int aw_cali_svc_get_cmd_form_str(struct aw_device *aw_dev, const char *bu
 }
 
 /*****************************attr cali***************************************************/
-static ssize_t aw_cali_attr_time_store(struct device *dev,
+static ssize_t cali_time_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
-	int ret;
-	uint32_t time;
+	int ret = -1;
+	uint32_t time = 0;
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
 	struct aw_device *aw_dev = aw883xx->aw_pa;
 
@@ -1456,7 +1750,7 @@ static ssize_t aw_cali_attr_time_store(struct device *dev,
 	return count;
 }
 
-static ssize_t aw_cali_attr_time_show(struct device *dev,
+static ssize_t cali_time_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	ssize_t len = 0;
@@ -1467,13 +1761,13 @@ static ssize_t aw_cali_attr_time_show(struct device *dev,
 	return len;
 }
 
-static ssize_t aw_cali_attr_re_store(struct device *dev,
+static ssize_t cali_re_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
 	struct aw_device *aw_dev = aw883xx->aw_pa;
-	int ret;
-	int re;
+	int ret = -1;
+	int re = 0;
 
 	if (is_single_cali) {
 		ret = kstrtoint(buf, 0, &re);
@@ -1498,10 +1792,10 @@ static ssize_t aw_cali_attr_re_store(struct device *dev,
 	return count;
 }
 
-static ssize_t aw_cali_attr_re_show(struct device *dev,
+static ssize_t cali_re_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
-	int ret, i;
+	int ret = -1, i = 0;
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
 	struct aw_device *aw_dev = aw883xx->aw_pa;
 	ssize_t len = 0;
@@ -1514,7 +1808,7 @@ static ssize_t aw_cali_attr_re_show(struct device *dev,
 	}
 
 	if (is_single_cali) {
-		len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]: %umOhms \n",
+		len += snprintf(buf+len, PAGE_SIZE-len, "dev[%u]: %umOhms\n",
 				aw_dev->channel, aw_dev->cali_desc.cali_re);
 	} else {
 		ret = aw_cali_svc_get_devs_cali_val(aw_dev, GET_RE_TYPE, re, AW_DEV_CH_MAX);
@@ -1524,17 +1818,17 @@ static ssize_t aw_cali_attr_re_show(struct device *dev,
 			for (i = 0; i < ret; i++)
 				len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]: %umOhms ", i, re[i]);
 
-			len += snprintf(buf+len, PAGE_SIZE-len, " \n");
+			len += snprintf(buf+len, PAGE_SIZE-len, "\n");
 		}
 	}
 
 	return len;
 }
 
-static ssize_t aw_cali_attr_f0_show(struct device *dev,
+static ssize_t cali_f0_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
-	int ret, i;
+	int ret = -1, i = 0;
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
 	struct aw_device *aw_dev = aw883xx->aw_pa;
 	ssize_t len = 0;
@@ -1547,7 +1841,7 @@ static ssize_t aw_cali_attr_f0_show(struct device *dev,
 	}
 
 	if (is_single_cali) {
-		len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]:%u Hz\n",
+		len += snprintf(buf+len, PAGE_SIZE-len, "dev[%u]:%u Hz\n",
 				aw_dev->channel, aw_dev->cali_desc.f0);
 	} else {
 		ret = aw_cali_svc_get_devs_cali_val(aw_dev, GET_F0_TYPE, f0, AW_DEV_CH_MAX);
@@ -1555,19 +1849,19 @@ static ssize_t aw_cali_attr_f0_show(struct device *dev,
 			aw_dev_err(aw_dev->dev, "get re failed");
 		} else {
 			for (i = 0; i < ret; i++)
-				len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]:%u Hz ", i, f0[i]);
+				len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]:%u Hz", i, f0[i]);
 
-			len += snprintf(buf+len, PAGE_SIZE-len, " \n");
+			len += snprintf(buf+len, PAGE_SIZE-len, "\n");
 		}
 	}
 
 	return len;
 }
 
-static ssize_t aw_cali_attr_f0_q_show(struct device *dev,
+static ssize_t cali_f0_q_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
-	int ret, i;
+	int ret = -1, i = 0;
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
 	struct aw_device *aw_dev = aw883xx->aw_pa;
 	ssize_t len = 0;
@@ -1581,7 +1875,7 @@ static ssize_t aw_cali_attr_f0_q_show(struct device *dev,
 	}
 
 	if (is_single_cali) {
-		len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]f0:%u Hz q:%u\n",
+		len += snprintf(buf+len, PAGE_SIZE-len, "dev[%u]f0:%u Hz q:%u\n",
 				aw_dev->channel, aw_dev->cali_desc.f0, aw_dev->cali_desc.q);
 	} else {
 
@@ -1601,13 +1895,13 @@ static ssize_t aw_cali_attr_f0_q_show(struct device *dev,
 			len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]:f0:%u Hz q:%u ",
 				i, f0[i], q[i]);
 
-		len += snprintf(buf+len, PAGE_SIZE-len, " \n");
+		len += snprintf(buf+len, PAGE_SIZE-len, "\n");
 	}
 
 	return len;
 }
 
-static ssize_t aw_re_range_show(struct device *dev,
+static ssize_t re_range_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	ssize_t len = 0;
@@ -1625,16 +1919,11 @@ static ssize_t aw_re_range_show(struct device *dev,
 	return len;
 }
 
-static DEVICE_ATTR(cali_time, S_IWUSR | S_IRUGO,
-			aw_cali_attr_time_show, aw_cali_attr_time_store);
-static DEVICE_ATTR(cali_re, S_IRUGO | S_IWUSR,
-			aw_cali_attr_re_show, aw_cali_attr_re_store);
-static DEVICE_ATTR(cali_f0, S_IRUGO,
-			aw_cali_attr_f0_show, NULL);
-static DEVICE_ATTR(cali_f0_q, S_IRUGO,
-			aw_cali_attr_f0_q_show, NULL);
-static DEVICE_ATTR(re_range, S_IRUGO,
-			aw_re_range_show, NULL);
+static DEVICE_ATTR_RW(cali_time);
+static DEVICE_ATTR_RW(cali_re);
+static DEVICE_ATTR_RO(cali_f0);
+static DEVICE_ATTR_RO(cali_f0_q);
+static DEVICE_ATTR_RO(re_range);
 
 static struct attribute *aw_cali_attr[] = {
 	&dev_attr_cali_time.attr,
@@ -1655,9 +1944,9 @@ static void aw_cali_attr_init(struct aw_device *aw_dev)
 	int ret;
 
 	ret = sysfs_create_group(&aw_dev->dev->kobj, &aw_cali_attr_group);
-	if (ret < 0) {
-		aw_dev_info(aw_dev->dev, "error creating sysfs cali attr files");
-	}
+	if (ret < 0)
+		aw_dev_err(aw_dev->dev, "error creating sysfs cali attr files");
+
 }
 
 static void aw_cali_attr_deinit(struct aw_device *aw_dev)
@@ -1675,7 +1964,7 @@ static ssize_t aw_cali_class_time_show(struct class *class, struct class_attribu
 	ssize_t len = 0;
 
 	len += snprintf(buf+len, PAGE_SIZE-len,
-		"time: %d\n", g_cali_re_time);
+		"time: %u\n", g_cali_re_time);
 
 	return len;
 }
@@ -1707,13 +1996,13 @@ static ssize_t aw_cali_class_cali_re_show(struct  class *class, struct class_att
 {
 	struct list_head *dev_list;
 	struct aw_device *local_dev;
-	int ret, i;
+	int ret = -1, i = 0;
 	ssize_t len = 0;
 	uint32_t cali_re[AW_DEV_CH_MAX] = { 0 };
 
 	aw_pr_info("enter");
 
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_pr_err("get dev list failed");
 		return ret;
@@ -1743,9 +2032,9 @@ static ssize_t aw_cali_class_cali_re_store(struct class *class,
 {
 	struct list_head *dev_list = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret;
+	int ret = -1;
 
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_pr_err("get dev list failed");
 		return ret;
@@ -1774,7 +2063,7 @@ static ssize_t aw_cali_class_cali_f0_show(struct  class *class,
 
 	aw_pr_info("enter");
 
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret < 0) {
 		aw_pr_err("get dev list failed");
 		return ret;
@@ -1793,10 +2082,10 @@ static ssize_t aw_cali_class_cali_f0_show(struct  class *class,
 		aw_pr_err("get f0 failed");
 	} else {
 		for (i = 0; i < ret; i++)
-			len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]:%u Hz ",
+			len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]:%u Hz",
 					i, f0[i]);
 
-		len += snprintf(buf+len, PAGE_SIZE-len, " \n");
+		len += snprintf(buf+len, PAGE_SIZE-len, "\n");
 	}
 
 	return len;
@@ -1806,14 +2095,14 @@ static ssize_t aw_cali_class_cali_f0_q_show(struct  class *class, struct class_a
 {
 	struct list_head *dev_list = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret, i;
+	int ret = -1, i = 0;
 	ssize_t len = 0;
 	uint32_t f0[AW_DEV_CH_MAX] = { 0 };
 	uint32_t q[AW_DEV_CH_MAX] = { 0 };
 
 	aw_pr_info("enter");
 
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret < 0) {
 		aw_pr_err("get dev list failed");
 		return ret;
@@ -1843,14 +2132,14 @@ static ssize_t aw_cali_class_cali_f0_q_show(struct  class *class, struct class_a
 		len += snprintf(buf+len, PAGE_SIZE-len, "dev[%d]:f0:%u Hz q:%u ",
 			i, f0[i], q[i]);
 
-	len += snprintf(buf+len, PAGE_SIZE-len, " \n");
+	len += snprintf(buf+len, PAGE_SIZE-len, "\n");
 
 	return len;
 }
 
 static ssize_t aw_class_re_range_show(struct  class *class, struct class_attribute *attr, char *buf)
 {
-	int ret, i;
+	int ret = -1, i = 0;
 	ssize_t len = 0;
 	struct list_head *dev_list = NULL;
 	struct aw_device *local_dev = NULL;
@@ -1858,7 +2147,7 @@ static ssize_t aw_class_re_range_show(struct  class *class, struct class_attribu
 
 	aw_pr_info("enter");
 
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret < 0) {
 		aw_pr_err("get dev list failed");
 		return ret;
@@ -1876,29 +2165,29 @@ static ssize_t aw_class_re_range_show(struct  class *class, struct class_attribu
 			i, re_value[RE_MIN_FLAG + i * RE_RANGE_NUM],
 			re_value[RE_MAX_FLAG + i * RE_RANGE_NUM]);
 	}
-	len += snprintf(buf+len, PAGE_SIZE-len, " \n");
+	len += snprintf(buf+len, PAGE_SIZE-len, "\n");
 
 	return len;
 }
 
-static struct class_attribute class_attr_cali_time = \
-		__ATTR(cali_time, S_IWUSR | S_IRUGO, \
+static struct class_attribute class_attr_cali_time =
+		__ATTR(cali_time, 0644,
 		aw_cali_class_time_show, aw_cali_class_time_store);
 
-static struct class_attribute class_attr_re25_calib = \
-		__ATTR(re25_calib, S_IWUSR | S_IRUGO, \
+static struct class_attribute class_attr_re25_calib =
+		__ATTR(re25_calib, 0644,
 		aw_cali_class_cali_re_show, aw_cali_class_cali_re_store);
 
-static struct class_attribute class_attr_f0_calib = \
-		__ATTR(f0_calib, S_IRUGO, \
+static struct class_attribute class_attr_f0_calib =
+		__ATTR(f0_calib, 0444,
 		aw_cali_class_cali_f0_show, NULL);
 
-static struct class_attribute class_attr_f0_q_calib = \
-		__ATTR(f0_q_calib, S_IRUGO, \
+static struct class_attribute class_attr_f0_q_calib =
+		__ATTR(f0_q_calib, 0444,
 		aw_cali_class_cali_f0_q_show, NULL);
 
-static struct class_attribute class_att_re_range = \
-		__ATTR(re_range, S_IRUGO, \
+static struct class_attribute class_att_re_range =
+		__ATTR(re_range, 0444,
 		aw_class_re_range_show, NULL);
 
 static struct class aw_cali_class = {
@@ -1908,7 +2197,7 @@ static struct class aw_cali_class = {
 
 static void aw_cali_class_attr_init(struct aw_device *aw_dev)
 {
-	int ret;
+	int ret = -1;
 
 	if (aw_dev->channel != 0) {
 		aw_dev_err(aw_dev->dev, "class node already register");
@@ -1963,19 +2252,19 @@ static int aw_cali_misc_open(struct inode *inode, struct file *file)
 	struct list_head *dev_list = NULL;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret;
+	int ret = -1;
 
 	aw_pr_dbg("misc open success");
 
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_pr_err("get dev list failed");
 		file->private_data = NULL;
 		return -EINVAL;
 	}
 
-	//find select dev
-	list_for_each (pos, dev_list) {
+	/*find select dev*/
+	list_for_each(pos, dev_list) {
 		local_dev = container_of(pos, struct aw_device, list_node);
 		if (local_dev->channel == g_dev_select)
 			break;
@@ -1986,7 +2275,7 @@ static int aw_cali_misc_open(struct inode *inode, struct file *file)
 		return -EINVAL;
 	}
 
-	//cannot find sel dev, use list first dev
+	/*cannot find sel dev, use list first dev*/
 	if (local_dev->channel != g_dev_select) {
 		local_dev = list_first_entry(dev_list, struct aw_device, list_node);
 		aw_dev_dbg(local_dev->dev, "can not find dev[%d], use default", g_dev_select);
@@ -2017,10 +2306,8 @@ static int aw_cali_misc_ops_write(struct aw_device *aw_dev,
 	int ret = 0;
 
 	data_ptr = devm_kzalloc(aw_dev->dev, data_len, GFP_KERNEL);
-	if (!data_ptr) {
-		aw_dev_err(aw_dev->dev, "malloc failed !");
+	if (!data_ptr)
 		return -ENOMEM;
-	}
 
 	if (copy_from_user(data_ptr, (void __user *)arg, data_len)) {
 		ret = -EFAULT;
@@ -2053,10 +2340,8 @@ static int aw_cali_misc_ops_read(struct aw_device *aw_dev,
 	int ret = 0;
 
 	data_ptr = devm_kzalloc(aw_dev->dev, data_len, GFP_KERNEL);
-	if (!data_ptr) {
-		aw_dev_err(aw_dev->dev, "malloc failed !");
+	if (!data_ptr)
 		return -ENOMEM;
-	}
 
 	data_32_ptr = (int32_t *)data_ptr;
 	switch (cmd) {
@@ -2081,7 +2366,7 @@ static int aw_cali_misc_ops_read(struct aw_device *aw_dev,
 			ret = aw_cali_svc_get_dev_te(&aw_dev->cali_desc, data_32_ptr);
 		} break;
 		case AW_IOCTL_GET_REAL_R0: {
-			ret = aw_cali_svc_get_dev_realtime_re(aw_dev, data_32_ptr);
+			ret = aw_cali_svc_get_dev_r0(aw_dev, data_32_ptr);
 		} break;
 		case AW_IOCTL_GET_RE_RANGE: {
 			ret = aw_cali_svc_get_dev_re_range(aw_dev, data_32_ptr);
@@ -2168,7 +2453,7 @@ static long aw_cali_misc_compat_ioctl(struct file *file,
 static ssize_t aw_cali_misc_read(struct file *filp, char __user *buf, size_t size, loff_t *pos)
 {
 	int len = 0;
-	int i, ret;
+	int i = 0, ret = -1;
 	struct aw_device *aw_dev = (struct aw_device *)filp->private_data;
 	char local_buf[512] = { 0 };
 	uint32_t temp_data[AW_DEV_CH_MAX] = { 0 };
@@ -2187,62 +2472,57 @@ static ssize_t aw_cali_misc_read(struct file *filp, char __user *buf, size_t siz
 		if (ret <= 0) {
 			aw_dev_err(aw_dev->dev, "get re failed");
 			return -EINVAL;
-		} else {
-			for (i = 0; i < ret; i++)
-				len += snprintf(local_buf+len, sizeof(local_buf) - len, "dev[%d]:%u ", i, temp_data[i]);
-
-			len += snprintf(local_buf+len, sizeof(local_buf) - len, "\n");
 		}
+		for (i = 0; i < ret; i++)
+			len += snprintf(local_buf+len, sizeof(local_buf)-len, "dev[%d]:%u ", i, temp_data[i]);
+
+		len += snprintf(local_buf+len, sizeof(local_buf)-len, "\n");
 	} break;
 	case CALI_STR_SHOW_R0: {
 		ret = aw_cali_svc_get_devs_r0(aw_dev, temp_data, AW_DEV_CH_MAX);
 		if (ret <= 0) {
 			aw_dev_err(aw_dev->dev, "get r0 failed");
 			return -EINVAL;
-		} else {
-			for (i = 0; i < ret; i++)
-				len += snprintf(local_buf+len, sizeof(local_buf)-len,
-							"dev[%d]:%d ", i, temp_data[i]);
-			len += snprintf(local_buf+len, sizeof(local_buf)-len, "\n");
 		}
+		for (i = 0; i < ret; i++)
+			len += snprintf(local_buf+len, sizeof(local_buf)-len,
+						"dev[%d]:%d ", i, temp_data[i]);
+		len += snprintf(local_buf+len, sizeof(local_buf)-len, "\n");
 	} break;
 	case CALI_STR_SHOW_CALI_F0: {
 		ret = aw_cali_svc_get_devs_cali_val(aw_dev, GET_F0_TYPE, temp_data, AW_DEV_CH_MAX);
 		if (ret <= 0) {
 			aw_dev_err(aw_dev->dev, "get cali f0 failed");
 			return -EINVAL;
-		} else {
-			for (i = 0; i < ret; i++)
-				len += snprintf(local_buf+len, sizeof(local_buf)-len,
-							"dev[%d]:%d ", i, temp_data[i]);
-
-			len += snprintf(local_buf+len, sizeof(local_buf)-len, "\n");
 		}
+		for (i = 0; i < ret; i++)
+			len += snprintf(local_buf+len, sizeof(local_buf)-len,
+						"dev[%d]:%d ", i, temp_data[i]);
+
+		len += snprintf(local_buf+len, sizeof(local_buf)-len, "\n");
 	} break;
 	case CALI_STR_SHOW_F0: {
 		ret = aw_cali_svc_get_devs_f0(aw_dev, temp_data, AW_DEV_CH_MAX);
 		if (ret <= 0) {
 			aw_dev_err(aw_dev->dev, "get f0 failed");
 			return -EINVAL;
-		} else {
-			for (i = 0; i < ret; i++)
-				len += snprintf(local_buf+len, sizeof(local_buf)-len,
-							"dev[%d]:%d ", i, temp_data[i]);
-
-			len += snprintf(local_buf+len, sizeof(local_buf) - len, "\n");
 		}
+		for (i = 0; i < ret; i++)
+			len += snprintf(local_buf+len, sizeof(local_buf)-len,
+						"dev[%d]:%d ", i, temp_data[i]);
+
+		len += snprintf(local_buf+len, sizeof(local_buf) - len, "\n");
 	} break;
 	case CALI_STR_SHOW_TE: {
 		ret = aw_cali_svc_get_devs_te(aw_dev, temp_data, AW_DEV_CH_MAX);
 		if (ret <= 0) {
 			aw_dev_err(aw_dev->dev, "get te failed");
 			return -EINVAL;
-		} else {
-			for (i = 0; i < ret; i++)
-				len += snprintf(local_buf+len, sizeof(local_buf)-len,
-							"dev[%d]:%d ", i, temp_data[i]);
-			len += snprintf(local_buf+len, sizeof(local_buf)-len, "\n");
 		}
+		for (i = 0; i < ret; i++)
+			len += snprintf(local_buf+len, sizeof(local_buf)-len,
+						"dev[%d]:%d ", i, temp_data[i]);
+		len += snprintf(local_buf+len, sizeof(local_buf)-len, "\n");
 	} break;
 	case CALI_STR_VER: {
 		if (aw_dev->ops.aw_get_version) {
@@ -2262,24 +2542,24 @@ static ssize_t aw_cali_misc_read(struct file *filp, char __user *buf, size_t siz
 		if (ret <= 0) {
 			aw_dev_err(aw_dev->dev, "get re range failed");
 			return -EINVAL;
-		} else {
-			for (i = 0; i < ret; i++) {
-				len += snprintf(local_buf+len, sizeof(local_buf)-len,
-					"dev[%d]:re_min:%d re_max:%d\n",
-					i, re_value[RE_MIN_FLAG + i * RE_RANGE_NUM],
-					re_value[RE_MAX_FLAG + i * RE_RANGE_NUM]);
-			}
 		}
+		for (i = 0; i < ret; i++) {
+			len += snprintf(local_buf+len, sizeof(local_buf)-len,
+				"dev[%d]:re_min:%d re_max:%d\n",
+				i, re_value[RE_MIN_FLAG + i * RE_RANGE_NUM],
+				re_value[RE_MAX_FLAG + i * RE_RANGE_NUM]);
+		}
+
 	} break;
 	default: {
 		if (g_msic_wr_flag == CALI_STR_NONE) {
 			aw_dev_info(aw_dev->dev, "please write cmd first");
 			return -EINVAL;
-		} else {
-			aw_dev_err(aw_dev->dev, "unsupported flag [%d]", g_msic_wr_flag);
-			g_msic_wr_flag = CALI_STR_NONE;
-			return -EINVAL;
 		}
+		aw_dev_err(aw_dev->dev, "unsupported flag [%d]", g_msic_wr_flag);
+		g_msic_wr_flag = CALI_STR_NONE;
+		return -EINVAL;
+
 	} break;
 	}
 
@@ -2297,14 +2577,19 @@ static ssize_t aw_cali_misc_read(struct file *filp, char __user *buf, size_t siz
 
 static int aw_cali_misc_switch_dev(struct file *filp, struct aw_device *aw_dev, char *cmd_buf)
 {
-	int dev_select_num;
+	uint32_t dev_select_num = 0;
 	struct list_head *dev_list = NULL;
 	struct list_head *pos = NULL;
 	struct aw_device *local_dev = NULL;
-	int ret;
+	int ret = -1;
+
+	if (cmd_buf == NULL) {
+		aw_dev_err(aw_dev->dev, "cmd_buf is NULL");
+		return -EINVAL;
+	}
 
 	/*get sel dev str*/
-	sscanf(cmd_buf, "dev_sel:dev[%d]", &dev_select_num);
+	sscanf(cmd_buf, "dev_sel:dev[%u]", &dev_select_num);
 
 	if (dev_select_num >= AW_DEV_CH_MAX) {
 		aw_dev_err(aw_dev->dev, "unsupport str [%s]", cmd_buf);
@@ -2312,19 +2597,19 @@ static int aw_cali_misc_switch_dev(struct file *filp, struct aw_device *aw_dev, 
 	}
 
 	/*get dev list*/
-	ret = aw_dev_get_list_head(&dev_list);
+	ret = aw883xx_dev_get_list_head(&dev_list);
 	if (ret) {
 		aw_dev_err(aw_dev->dev, "get dev list failed");
 		return ret;
 	}
 
 	/*find sel dev*/
-	list_for_each (pos, dev_list) {
+	list_for_each(pos, dev_list) {
 		local_dev = container_of(pos, struct aw_device, list_node);
 		if (local_dev->channel == dev_select_num) {
 			filp->private_data = (void *)local_dev;
 			g_dev_select = dev_select_num;
-			aw_dev_info(local_dev->dev, "switch to dev[%d]", dev_select_num);
+			aw_dev_info(local_dev->dev, "switch to dev[%u]", dev_select_num);
 			return 0;
 		}
 	}
@@ -2339,11 +2624,11 @@ static ssize_t aw_cali_misc_write(struct file *filp, const char __user *buf, siz
 	int ret = 0;
 
 	aw_dev_info(aw_dev->dev, "enter, write size:%d", (int)size);
+
 	kernel_buf = kzalloc(size + 1, GFP_KERNEL);
-	if (kernel_buf == NULL) {
-		aw_dev_err(aw_dev->dev, "kzalloc failed !");
+	if (kernel_buf == NULL)
 		return -ENOMEM;
-	}
+
 
 	if (copy_from_user(kernel_buf,
 			(void __user *)buf,
@@ -2374,6 +2659,7 @@ static ssize_t aw_cali_misc_write(struct file *filp, const char __user *buf, siz
 	} break;
 	case CALI_STR_SET_RE: {
 		/*skip store_re*/
+		kernel_buf[size] = '\0';
 		ret = aw_cali_svc_set_devs_re_str(aw_dev,
 				kernel_buf + strlen(cali_str[CALI_STR_SET_RE]) + 1);
 	} break;
@@ -2398,10 +2684,10 @@ static ssize_t aw_cali_misc_write(struct file *filp, const char __user *buf, siz
 
 exit:
 	aw_dev_dbg(aw_dev->dev, "cmd [%s]!", kernel_buf);
-	if (kernel_buf) {
-		kfree(kernel_buf);
-		kernel_buf = NULL;
-	}
+
+	kfree(kernel_buf);
+	kernel_buf = NULL;
+
 	if (ret < 0)
 		return -EINVAL;
 	else
@@ -2420,7 +2706,7 @@ static const struct file_operations aw_cali_misc_fops = {
 #endif
 };
 
-struct miscdevice misc_cali = {
+static struct miscdevice misc_cali = {
 	.name = "aw_smartpa",
 	.minor = MISC_DYNAMIC_MINOR,
 	.fops  = &aw_cali_misc_fops,
@@ -2428,7 +2714,7 @@ struct miscdevice misc_cali = {
 
 static int aw_cali_misc_init(struct aw_device *aw_dev)
 {
-	int ret;
+	int ret = -1;
 
 	mutex_lock(&g_cali_lock);
 	if (g_misc_dev == NULL) {
@@ -2465,6 +2751,7 @@ static void aw_cali_parse_dt(struct aw_device *aw_dev)
 	struct device_node *np = aw_dev->dev->of_node;
 	int ret = -1;
 	uint32_t cali_check = CALI_CHECK_DISABLE;
+	const char *cali_mode_str = NULL;
 	struct aw_cali_desc *desc = &aw_dev->cali_desc;
 
 	ret = of_property_read_u32(np, "aw-cali-check", &cali_check);
@@ -2476,16 +2763,31 @@ static void aw_cali_parse_dt(struct aw_device *aw_dev)
 	desc->cali_check_st = cali_check;
 	aw_dev_info(aw_dev->dev, "cali check :%s",
 			(desc->cali_check_st) ? "enable" : "disable");
+
+	ret = of_property_read_string(np, "aw-cali-mode", &cali_mode_str);
+	if (ret < 0) {
+		desc->mode = AW_CALI_MODE_ALL;
+		aw_dev_info(aw_dev->dev, "cali function in use");
+		return;
+	}
+
+	if (!strcmp(cali_mode_str, "none"))
+		desc->mode = AW_CALI_MODE_NONE;
+	else
+		desc->mode = AW_CALI_MODE_ALL;
 }
 
-void aw_cali_init(struct aw_cali_desc *cali_desc)
+void aw883xx_cali_init(struct aw_cali_desc *cali_desc)
 {
 	struct aw_device *aw_dev =
 		container_of(cali_desc, struct aw_device, cali_desc);
 
-	memset(cali_desc, 0, sizeof(struct aw_cali_desc));
-
 	aw_cali_parse_dt(aw_dev);
+
+	if (cali_desc->mode == AW_CALI_MODE_NONE) {
+		aw_dev_info(aw_dev->dev, "cali function disable");
+		return;
+	}
 
 	aw_cali_attr_init(aw_dev);
 
@@ -2496,7 +2798,7 @@ void aw_cali_init(struct aw_cali_desc *cali_desc)
 	cali_desc->cali_result = CALI_RESULT_NONE;
 }
 
-void aw_cali_deinit(struct aw_cali_desc *cali_desc)
+void aw883xx_cali_deinit(struct aw_cali_desc *cali_desc)
 {
 	struct aw_device *aw_dev =
 		container_of(cali_desc, struct aw_device, cali_desc);

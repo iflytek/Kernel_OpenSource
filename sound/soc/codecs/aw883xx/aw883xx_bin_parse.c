@@ -1,6 +1,5 @@
-// SPDX-License-Identifier: GPL-2.0+
-/*
- * aw_bin_parse.c
+// SPDX-License-Identifier: GPL-2.0
+/* aw883xx_bin_parse.c aw883xx codec driver
  *
  * Copyright (c) 2020 AWINIC Technology CO., LTD
  *
@@ -32,57 +31,30 @@
 #include <linux/cdev.h>
 #include <linux/list.h>
 #include <linux/string.h>
-#include "aw_bin_parse.h"
-#include "aw_log.h"
+#include "aw883xx_bin_parse.h"
+#include "aw883xx_log.h"
 
 /* "code version"-"excel version" */
 #define AWINIC_CODE_VERSION "V0.0.8-V1.0.4"
 
 #define DEBUG_LOG_LEVEL
 #ifdef DEBUG_LOG_LEVEL
-#define DBG(fmt, arg...)   do {\
-pr_debug("AWINIC_BIN %s,line= %d,"fmt, __func__, __LINE__, ##arg);\
-} while (0)
-#define DBG_ERR(fmt, arg...)   do {\
-pr_err("AWINIC_BIN_ERR %s,line= %d,"fmt, __func__, __LINE__, ##arg);\
-} while (0)
+#define DBG(fmt, arg...) \
+	pr_debug("AWINIC_BIN %s,line= %d,"fmt, __func__, __LINE__, ##arg)
+
+#define DBG_ERR(fmt, arg...) \
+	pr_err("AWINIC_BIN_ERR %s,line= %d,"fmt, __func__, __LINE__, ##arg)
+
 #else
 #define DBG(fmt, arg...) do {} while (0)
 #define DBG_ERR(fmt, arg...) do {} while (0)
 #endif
 
-#define printing_data_code
+static char *profile_name[AW_PROFILE_MAX] = {"Music", "Voice", "Voip",
+					"Ringtone", "Ringtone_hs", "Lowpower",
+					"Bypass", "Mmi", "Fm", "Notification", "Receiver"};
 
-typedef unsigned short int aw_uint16;
-typedef unsigned long int aw_uint32;
-
-#define BigLittleSwap16(A)	((((aw_uint16)(A) & 0xff00) >> 8) | \
-				 (((aw_uint16)(A) & 0x00ff) << 8))
-
-#define BigLittleSwap32(A)	((((aw_uint32)(A) & 0xff000000) >> 24) | \
-				(((aw_uint32)(A) & 0x00ff0000) >> 8) | \
-				(((aw_uint32)(A) & 0x0000ff00) << 8) | \
-				(((aw_uint32)(A) & 0x000000ff) << 24))
-
-static char *profile_name[AW_PROFILE_MAX] = {"Music", "Voice", "Voip", "Ringtone", "Ringtone_hs", "Lowpower",
-						"Bypass", "Mmi", "Fm", "Notification", "Receiver"};
-
-/**
- *
- * Interface function
- *
- * return value:
- *       value = 0 :success;
- *       value = -1 :check bin header version
- *       value = -2 :check bin data type
- *       value = -3 :check sum or check bin data len error
- *       value = -4 :check data version
- *       value = -5 :check register num
- *       value = -6 :check dsp reg num
- *       value = -7 :check soc app num
- *       value = -8 :bin is NULL point
- *
- */
+static int aw_parse_bin_header_1_0_0(struct aw_bin *bin);
 
 /********************************************************
  *
@@ -97,14 +69,14 @@ static int aw_check_sum(struct aw_bin *bin, int bin_num)
 	char *p_check_sum = NULL;
 
 	DBG("enter\n");
-	p_check_sum = &(bin->info.data[(bin->header_info[bin_num].
-		valid_data_addr - bin->header_info[bin_num].header_len)]);
+	p_check_sum = &(bin->info.data[(bin->header_info[bin_num].valid_data_addr -
+		bin->header_info[bin_num].header_len)]);
 	DBG("aw_bin_parse p_check_sum = %p\n", p_check_sum);
 	check_sum = GET_32_DATA(*(p_check_sum + 3), *(p_check_sum + 2),
 				*(p_check_sum + 1), *(p_check_sum));
 
-	for (i = 4; i < bin->header_info[bin_num].bin_data_len + bin->
-					header_info[bin_num].header_len; i++) {
+	for (i = 4; i < (bin->header_info[bin_num].bin_data_len +
+		bin->header_info[bin_num].header_len); i++) {
 		sum_data += *(p_check_sum + i);
 	}
 	DBG("aw_bin_parse bin_num = %d, check_sum = 0x%x, sum_data = 0x%x\n",
@@ -142,8 +114,7 @@ static int aw_check_register_num_v1(struct aw_bin *bin, int bin_num)
 	char *p_check_sum = NULL;
 
 	DBG("enter\n");
-	p_check_sum = &(bin->info.data[(bin->header_info[bin_num].
-							valid_data_addr)]);
+	p_check_sum = &(bin->info.data[(bin->header_info[bin_num].valid_data_addr)]);
 	DBG("aw_bin_parse p_check_sum = %p\n", p_check_sum);
 	parse_register_num = GET_32_DATA(*(p_check_sum + 3), *(p_check_sum + 2),
 					*(p_check_sum + 1), *(p_check_sum));
@@ -164,11 +135,10 @@ static int aw_check_register_num_v1(struct aw_bin *bin, int bin_num)
 		return -REG_NUM_ERR;
 	}
 	bin->header_info[bin_num].reg_num = parse_register_num;
-	bin->header_info[bin_num].valid_data_len = bin->header_info[bin_num].
-							bin_data_len - 4;
+	bin->header_info[bin_num].valid_data_len = bin->header_info[bin_num].bin_data_len - 4;
 	p_check_sum = NULL;
-	bin->header_info[bin_num].valid_data_addr = bin->header_info[bin_num].
-							valid_data_addr + 4;
+	bin->header_info[bin_num].valid_data_addr = bin->header_info[bin_num].valid_data_addr + 4;
+
 	return 0;
 }
 
@@ -179,8 +149,7 @@ static int aw_check_dsp_reg_num_v1(struct aw_bin *bin, int bin_num)
 	char *p_check_sum = NULL;
 
 	DBG("enter\n");
-	p_check_sum = &(bin->info.data[(bin->header_info[bin_num].
-							valid_data_addr)]);
+	p_check_sum = &(bin->info.data[(bin->header_info[bin_num].valid_data_addr)]);
 	DBG("aw_bin_parse p_check_sum = %p\n", p_check_sum);
 	parse_dsp_reg_num = GET_32_DATA(*(p_check_sum + 7), *(p_check_sum + 6),
 					*(p_check_sum + 5), *(p_check_sum + 4));
@@ -206,11 +175,10 @@ static int aw_check_dsp_reg_num_v1(struct aw_bin *bin, int bin_num)
 			GET_32_DATA(*(p_check_sum + 3), *(p_check_sum + 2),
 					*(p_check_sum + 1), *(p_check_sum));
 	bin->header_info[bin_num].reg_num = parse_dsp_reg_num;
-	bin->header_info[bin_num].valid_data_len = bin->header_info[bin_num].
-							bin_data_len - 12;
+	bin->header_info[bin_num].valid_data_len = bin->header_info[bin_num].bin_data_len - 12;
 	p_check_sum = NULL;
-	bin->header_info[bin_num].valid_data_addr = bin->header_info[bin_num].
-							valid_data_addr + 12;
+	bin->header_info[bin_num].valid_data_addr = bin->header_info[bin_num].valid_data_addr + 12;
+
 	return 0;
 }
 
@@ -221,8 +189,7 @@ static int aw_check_soc_app_num_v1(struct aw_bin *bin, int bin_num)
 	char *p_check_sum = NULL;
 
 	DBG("enter\n");
-	p_check_sum = &(bin->info.data[(bin->header_info[bin_num].
-							valid_data_addr)]);
+	p_check_sum = &(bin->info.data[(bin->header_info[bin_num].valid_data_addr)]);
 	DBG("aw_bin_parse p_check_sum = %p\n", p_check_sum);
 	bin->header_info[bin_num].app_version = GET_32_DATA(*(p_check_sum + 3),
 			*(p_check_sum + 2), *(p_check_sum + 1), *(p_check_sum));
@@ -246,11 +213,10 @@ static int aw_check_soc_app_num_v1(struct aw_bin *bin, int bin_num)
 	bin->header_info[bin_num].download_addr =
 			GET_32_DATA(*(p_check_sum + 7), *(p_check_sum + 6),
 					*(p_check_sum + 5), *(p_check_sum + 4));
-	bin->header_info[bin_num].valid_data_len = bin->header_info[bin_num].
-							bin_data_len - 12;
+	bin->header_info[bin_num].valid_data_len = bin->header_info[bin_num].bin_data_len - 12;
 	p_check_sum = NULL;
-	bin->header_info[bin_num].valid_data_addr = bin->header_info[bin_num].
-							valid_data_addr + 12;
+	bin->header_info[bin_num].valid_data_addr = bin->header_info[bin_num].valid_data_addr + 12;
+
 	return 0;
 }
 /********************************************************
@@ -262,7 +228,7 @@ static void aw_get_single_bin_header_1_0_0(struct aw_bin *bin)
 {
 	int i;
 
-	DBG("enter %s\n", __func__);
+	DBG("enter\n");
 	bin->header_info[bin->all_bin_parse_num].header_len = 60;
 	bin->header_info[bin->all_bin_parse_num].check_sum =
 		GET_32_DATA(*(bin->p_addr + 3), *(bin->p_addr + 2),
@@ -303,8 +269,8 @@ static void aw_get_single_bin_header_1_0_0(struct aw_bin *bin)
 	bin->all_bin_parse_num += 1;
 }
 
-static int aw_parse_each_of_multi_bins_1_0_0(unsigned int bin_num, int bin_serial_num,
-				      struct aw_bin *bin)
+static int aw_parse_each_of_multi_bins_1_0_0(unsigned int bin_num,
+		int bin_serial_num, struct aw_bin *bin)
 {
 	int ret = 0;
 	unsigned int bin_start_addr = 0;
@@ -316,11 +282,10 @@ static int aw_parse_each_of_multi_bins_1_0_0(unsigned int bin_num, int bin_seria
 			+ 66), *(bin->p_addr + 65), *(bin->p_addr + 64));
 		bin->p_addr += (60 + bin_start_addr);
 		bin->header_info[bin->all_bin_parse_num].valid_data_addr =
-				bin->header_info[bin->all_bin_parse_num - 1].
-				valid_data_addr + 4 + 8 * bin_num + 60;
+				bin->header_info[bin->all_bin_parse_num - 1].valid_data_addr + 4 +
+				8 * bin_num + 60;
 	} else {
-		valid_data_len = bin->header_info[bin->all_bin_parse_num - 1].
-								bin_data_len;
+		valid_data_len = bin->header_info[bin->all_bin_parse_num - 1].bin_data_len;
 		bin->p_addr += (60 + valid_data_len);
 		bin->header_info[bin->all_bin_parse_num].valid_data_addr =
 		    bin->header_info[bin->all_bin_parse_num - 1].valid_data_addr
@@ -370,12 +335,12 @@ static int aw_get_multi_bin_header_1_0_0(struct aw_bin *bin)
  * of each bin separately
  *
  ********************************************************/
-int aw_parse_bin_header_1_0_0(struct aw_bin *bin)
+static int aw_parse_bin_header_1_0_0(struct aw_bin *bin)
 {
 	int ret = 0;
 	unsigned int bin_data_type;
 
-	DBG("enter %s\n", __func__);
+	DBG("enter\n");
 	bin_data_type = GET_32_DATA(*(bin->p_addr + 11), *(bin->p_addr + 10),
 					*(bin->p_addr + 9), *(bin->p_addr + 8));
 	DBG("aw_bin_parse bin_data_type 0x%x\n", bin_data_type);
@@ -391,10 +356,9 @@ int aw_parse_bin_header_1_0_0(struct aw_bin *bin)
 		bin->single_bin_parse_num += 1;
 		DBG("%s bin->single_bin_parse_num is %d\n", __func__,
 						bin->single_bin_parse_num);
-		if (!bin->multi_bin_parse_num) {
-			bin->header_info[bin->all_bin_parse_num].
-							valid_data_addr = 60;
-		}
+		if (!bin->multi_bin_parse_num)
+			bin->header_info[bin->all_bin_parse_num].valid_data_addr = 60;
+
 		aw_get_single_bin_header_1_0_0(bin);
 		break;
 	case DATA_TYPE_MULTI_BINS:
@@ -433,7 +397,7 @@ static int aw_check_bin_header_version(struct aw_bin *bin)
 	}
 }
 
-int aw_parsing_bin_file(struct aw_bin *bin)
+static int aw_parsing_bin_file(struct aw_bin *bin)
 {
 	int i = 0;
 	int ret = 0;
@@ -491,8 +455,7 @@ int aw_parsing_bin_file(struct aw_bin *bin)
 				if (ret < 0)
 					return ret;
 			} else {
-				bin->header_info[i].valid_data_len = bin->
-						header_info[i].bin_data_len;
+				bin->header_info[i].valid_data_len = bin->header_info[i].bin_data_len;
 			}
 		}
 	}
@@ -501,7 +464,7 @@ int aw_parsing_bin_file(struct aw_bin *bin)
 	return 0;
 }
 
-int aw_dev_dsp_data_order(struct aw_device *aw_dev,
+int aw883xx_dev_dsp_data_order(struct aw_device *aw_dev,
 				uint8_t *data, uint32_t data_len)
 {
 	int i = 0;
@@ -543,7 +506,7 @@ static int aw_dev_parse_raw_dsp_cfg(struct aw_device *aw_dev,
 
 	aw_dev_info(aw_dev->dev, "data_size:%d enter", data_len);
 
-	ret = aw_dev_dsp_data_order(aw_dev, data, data_len);
+	ret = aw883xx_dev_dsp_data_order(aw_dev, data, data_len);
 	if (ret < 0)
 		return ret;
 
@@ -562,7 +525,7 @@ static int aw_dev_parse_raw_dsp_fw(struct aw_device *aw_dev,
 
 	aw_dev_info(aw_dev->dev, "data_size:%d enter", data_len);
 
-	ret = aw_dev_dsp_data_order(aw_dev, data, data_len);
+	ret = aw883xx_dev_dsp_data_order(aw_dev, data, data_len);
 	if (ret < 0)
 		return ret;
 
@@ -581,11 +544,11 @@ static int aw_dev_prof_parse_multi_bin(struct aw_device *aw_dev,
 	int i;
 	int ret;
 
-	aw_bin = devm_kzalloc(aw_dev->dev, data_len + sizeof(struct aw_bin), GFP_KERNEL);
-	if (aw_bin == NULL) {
-		aw_dev_err(aw_dev->dev, "kzalloc aw_bin failed");
+	aw_bin = devm_kzalloc(aw_dev->dev,
+		data_len + sizeof(struct aw_bin), GFP_KERNEL);
+	if (aw_bin == NULL)
 		return -ENOMEM;
-	}
+
 
 	aw_bin->info.len = data_len;
 	memcpy(aw_bin->info.data, data, data_len);
@@ -601,16 +564,16 @@ static int aw_dev_prof_parse_multi_bin(struct aw_device *aw_dev,
 			prof_desc->sec_desc[AW_DATA_TYPE_REG].len = aw_bin->header_info[i].valid_data_len;
 			prof_desc->sec_desc[AW_DATA_TYPE_REG].data = data + aw_bin->header_info[i].valid_data_addr;
 		} else if (aw_bin->header_info[i].bin_data_type == DATA_TYPE_DSP_REG) {
-			ret = aw_dev_dsp_data_order(aw_dev, data + aw_bin->header_info[i].valid_data_addr,
-						    aw_bin->header_info[i].valid_data_len);
+			ret = aw883xx_dev_dsp_data_order(aw_dev, data + aw_bin->header_info[i].valid_data_addr,
+					aw_bin->header_info[i].valid_data_len);
 			if (ret < 0)
 				return ret;
 
 			prof_desc->sec_desc[AW_DATA_TYPE_DSP_CFG].len = aw_bin->header_info[i].valid_data_len;
 			prof_desc->sec_desc[AW_DATA_TYPE_DSP_CFG].data = data + aw_bin->header_info[i].valid_data_addr;
 		} else if (aw_bin->header_info[i].bin_data_type == DATA_TYPE_DSP_FW) {
-			ret = aw_dev_dsp_data_order(aw_dev, data + aw_bin->header_info[i].valid_data_addr,
-						    aw_bin->header_info[i].valid_data_len);
+			ret = aw883xx_dev_dsp_data_order(aw_dev, data + aw_bin->header_info[i].valid_data_addr,
+					aw_bin->header_info[i].valid_data_len);
 			if (ret < 0)
 				return ret;
 
@@ -630,8 +593,9 @@ parse_bin_failed:
 	return ret;
 }
 
-static int aw_dev_parse_data_by_sec_type(struct aw_device *aw_dev, struct aw_cfg_hdr *cfg_hdr,
-			struct aw_cfg_dde *cfg_dde, struct aw_prof_desc *scene_prof_desc)
+static int aw_dev_parse_data_by_sec_type(struct aw_device *aw_dev,
+		struct aw_cfg_hdr *cfg_hdr, struct aw_cfg_dde *cfg_dde,
+		struct aw_prof_desc *scene_prof_desc)
 {
 
 	switch (cfg_dde->data_type) {
@@ -651,6 +615,9 @@ static int aw_dev_parse_data_by_sec_type(struct aw_device *aw_dev, struct aw_cfg
 		return aw_dev_prof_parse_multi_bin(aw_dev,
 				(uint8_t *)cfg_hdr + cfg_dde->data_offset,
 				cfg_dde->data_size, scene_prof_desc);
+	default:
+		aw_dev_err(aw_dev->dev, "unsupported type:%u", cfg_dde->data_type);
+		return -EINVAL;
 	}
 	return 0;
 }
@@ -671,7 +638,7 @@ static int aw_dev_parse_dev_type(struct aw_device *aw_dev,
 			(aw_dev->i2c->addr == cfg_dde[i].dev_addr) &&
 			(cfg_dde[i].type == AW_DEV_TYPE_ID)) {
 			if (cfg_dde[i].data_type == ACF_SEC_TYPE_MONITOR) {
-				ret = aw_monitor_parse_fw(&aw_dev->monitor_desc,
+				ret = aw883xx_monitor_parse_fw(&aw_dev->monitor_desc,
 						(uint8_t *)prof_hdr + cfg_dde[i].data_offset,
 						cfg_dde[i].data_size);
 				if (ret < 0) {
@@ -719,13 +686,13 @@ static int aw_dev_parse_dev_default_type(struct aw_device *aw_dev,
 		if ((aw_dev->channel == cfg_dde[i].dev_index) &&
 			(cfg_dde[i].type == AW_DEV_DEFAULT_TYPE_ID)) {
 			if (cfg_dde[i].data_type == ACF_SEC_TYPE_MONITOR) {
-				ret = aw_monitor_parse_fw(&aw_dev->monitor_desc,
+				ret = aw883xx_monitor_parse_fw(&aw_dev->monitor_desc,
 						(uint8_t *)prof_hdr + cfg_dde[i].data_offset,
 						cfg_dde[i].data_size);
 				if (ret < 0) {
-						aw_dev_err(aw_dev->dev, "parse monitor failed");
-						return ret;
-					}
+					aw_dev_err(aw_dev->dev, "parse monitor failed");
+					return ret;
+				}
 			} else {
 				if (cfg_dde[i].dev_profile >= AW_PROFILE_MAX) {
 					aw_dev_err(aw_dev->dev, "dev_profile [%d] overflow",
@@ -733,7 +700,7 @@ static int aw_dev_parse_dev_default_type(struct aw_device *aw_dev,
 					return -EINVAL;
 				}
 				ret = aw_dev_parse_data_by_sec_type(aw_dev, prof_hdr, &cfg_dde[i],
-					&all_prof_info->prof_desc[cfg_dde[i].dev_profile]);
+				&all_prof_info->prof_desc[cfg_dde[i].dev_profile]);
 				if (ret < 0) {
 					aw_dev_err(aw_dev->dev, "parse failed");
 					return ret;
@@ -833,7 +800,7 @@ static int aw_dev_load_cfg_by_hdr(struct aw_device *aw_dev,
 
 	ret = aw_dev_cfg_get_vaild_prof(aw_dev, all_prof_info);
 	if (ret < 0)
-			return ret;
+		return ret;
 
 	aw_dev->prof_info.prof_name_list = profile_name;
 
@@ -870,7 +837,7 @@ static int aw_dev_create_prof_name_list_v_1_0_0_0(struct aw_device *aw_dev)
 
 static int aw_get_dde_type_info(struct aw_device *aw_dev, struct aw_container *aw_cfg)
 {
-	int i;
+	int i = 0;
 	int dev_num = 0;
 	int default_num = 0;
 	struct aw_cfg_hdr *cfg_hdr = (struct aw_cfg_hdr *)aw_cfg->data;
@@ -892,18 +859,20 @@ static int aw_get_dde_type_info(struct aw_device *aw_dev, struct aw_container *a
 
 	if (dev_num != 0) {
 		aw_dev->prof_info.prof_type = AW_DEV_TYPE_ID;
-	} else {
+	} else if (default_num != 0) {
 		aw_dev->prof_info.prof_type = AW_DEV_DEFAULT_TYPE_ID;
+	} else {
+		aw_dev_err(aw_dev->dev, "can't find scene");
+		return -EINVAL;
 	}
 
 	return 0;
 }
 
-static int aw_get_dev_scene_count_v_1_0_0_0(struct aw_device *aw_dev,
-					    struct aw_container *aw_cfg,
-					    uint32_t *scene_num)
+static int aw_get_dev_scene_count_v_1_0_0_0(struct aw_device *aw_dev, struct aw_container *aw_cfg,
+						uint32_t *scene_num)
 {
-	int i;
+	int i = 0;
 	struct aw_cfg_hdr *cfg_hdr = (struct aw_cfg_hdr *)aw_cfg->data;
 	struct aw_cfg_dde_v_1_0_0_0 *cfg_dde =
 		(struct aw_cfg_dde_v_1_0_0_0 *)(aw_cfg->data + cfg_hdr->a_hdr_offset);
@@ -913,17 +882,16 @@ static int aw_get_dev_scene_count_v_1_0_0_0(struct aw_device *aw_dev,
 			(aw_dev->chip_id == cfg_dde[i].chip_id) &&
 			((aw_dev->i2c->adapter->nr == cfg_dde[i].dev_bus) &&
 			(aw_dev->i2c->addr == cfg_dde[i].dev_addr)))
-				(*scene_num)++;
+			(*scene_num)++;
 	}
 
 	return 0;
 }
 
-static int aw_get_default_scene_count_v_1_0_0_0(struct aw_device *aw_dev,
-						struct aw_container *aw_cfg,
+static int aw_get_default_scene_count_v_1_0_0_0(struct aw_device *aw_dev, struct aw_container *aw_cfg,
 						uint32_t *scene_num)
 {
-	int i;
+	int i = 0;
 	struct aw_cfg_hdr *cfg_hdr = (struct aw_cfg_hdr *)aw_cfg->data;
 	struct aw_cfg_dde_v_1_0_0_0 *cfg_dde =
 		(struct aw_cfg_dde_v_1_0_0_0 *)(aw_cfg->data + cfg_hdr->a_hdr_offset);
@@ -932,17 +900,16 @@ static int aw_get_default_scene_count_v_1_0_0_0(struct aw_device *aw_dev,
 		if ((cfg_dde[i].data_type == ACF_SEC_TYPE_MUTLBIN) &&
 			(aw_dev->chip_id == cfg_dde[i].chip_id) &&
 			(aw_dev->channel == cfg_dde[i].dev_index))
-				(*scene_num)++;
+			(*scene_num)++;
 	}
 
 	return 0;
 }
 
 static int aw_dev_parse_scene_count_v_1_0_0_0(struct aw_device *aw_dev,
-					      struct aw_container *aw_cfg,
-					      uint32_t *count)
+							struct aw_container *aw_cfg, uint32_t *count)
 {
-	int ret;
+	int ret = 0;
 
 	ret = aw_get_dde_type_info(aw_dev, aw_cfg);
 	if (ret < 0)
@@ -962,10 +929,8 @@ static int aw_dev_parse_scene_count_v_1_0_0_0(struct aw_device *aw_dev,
 	return 0;
 }
 
-static int aw_dev_parse_data_by_sec_type_v_1_0_0_0(struct aw_device *aw_dev,
-						   struct aw_cfg_hdr *prof_hdr,
-						   struct aw_cfg_dde_v_1_0_0_0 *cfg_dde,
-						   int *cur_scene_id)
+static int aw_dev_parse_data_by_sec_type_v_1_0_0_0(struct aw_device *aw_dev, struct aw_cfg_hdr *prof_hdr,
+							struct aw_cfg_dde_v_1_0_0_0 *cfg_dde, int *cur_scene_id)
 {
 	int ret;
 	struct aw_prof_info *prof_info = &aw_dev->prof_info;
@@ -984,7 +949,7 @@ static int aw_dev_parse_data_by_sec_type_v_1_0_0_0(struct aw_device *aw_dev,
 		(*cur_scene_id)++;
 		break;
 	case ACF_SEC_TYPE_MONITOR:
-		return aw_monitor_parse_fw(&aw_dev->monitor_desc,
+		return aw883xx_monitor_parse_fw(&aw_dev->monitor_desc,
 						(uint8_t *)prof_hdr + cfg_dde->data_offset,
 						cfg_dde->data_size);
 	default:
@@ -1115,7 +1080,7 @@ static int aw_dev_load_cfg_by_hdr_v_1_0_0_0(struct aw_device *aw_dev, struct aw_
 	return 0;
 }
 
-int aw_dev_cfg_load(struct aw_device *aw_dev, struct aw_container *aw_cfg)
+int aw883xx_dev_cfg_load(struct aw_device *aw_dev, struct aw_container *aw_cfg)
 {
 	struct aw_cfg_hdr *cfg_hdr = NULL;
 	int ret;
@@ -1303,7 +1268,7 @@ static int aw_dev_check_acf_by_hdr_v_1_0_0_0(struct aw_container *aw_cfg)
 
 }
 
-int aw_dev_load_acf_check(struct aw_container *aw_cfg)
+int aw883xx_dev_load_acf_check(struct aw_container *aw_cfg)
 {
 	struct aw_cfg_hdr *cfg_hdr = NULL;
 
@@ -1332,7 +1297,7 @@ int aw_dev_load_acf_check(struct aw_container *aw_cfg)
 	return 0;
 }
 
-int aw_dev_get_profile_count(struct aw_device *aw_dev)
+int aw883xx_dev_get_profile_count(struct aw_device *aw_dev)
 {
 	if (aw_dev == NULL) {
 		aw_pr_err("aw_dev is NULL");
@@ -1342,7 +1307,7 @@ int aw_dev_get_profile_count(struct aw_device *aw_dev)
 	return aw_dev->prof_info.count;
 }
 
-int aw_dev_check_profile_index(struct aw_device *aw_dev, int index)
+int aw883xx_dev_check_profile_index(struct aw_device *aw_dev, int index)
 {
 	if ((index >= aw_dev->prof_info.count) || (index < 0))
 		return -EINVAL;
@@ -1350,17 +1315,18 @@ int aw_dev_check_profile_index(struct aw_device *aw_dev, int index)
 		return 0;
 }
 
-int aw_dev_get_profile_index(struct aw_device *aw_dev)
+int aw883xx_dev_get_profile_index(struct aw_device *aw_dev)
 {
 	return aw_dev->set_prof;
 }
 
-int aw_dev_set_profile_index(struct aw_device *aw_dev, int index)
+int aw883xx_dev_set_profile_index(struct aw_device *aw_dev, int index)
 {
+	int ret = 0;
 	struct aw_prof_desc *prof_desc = NULL;
 
 	if ((index >= aw_dev->prof_info.count) || (index < 0)) {
-		return -EINVAL;
+		ret = -EINVAL;
 	} else {
 		aw_dev->set_prof = index;
 		prof_desc = &aw_dev->prof_info.prof_desc[index];
@@ -1369,7 +1335,7 @@ int aw_dev_set_profile_index(struct aw_device *aw_dev, int index)
 			aw_dev->prof_info.prof_name_list[prof_desc->id]);
 	}
 
-	return 0;
+	return ret;
 }
 
 char *aw_dev_get_prof_name(struct aw_device *aw_dev, int index)
@@ -1388,7 +1354,7 @@ char *aw_dev_get_prof_name(struct aw_device *aw_dev, int index)
 	return prof_info->prof_name_list[prof_desc->id];
 }
 
-int aw_dev_get_prof_data(struct aw_device *aw_dev, int index,
+int aw883xx_dev_get_prof_data(struct aw_device *aw_dev, int index,
 			struct aw_prof_desc **prof_desc)
 {
 	if ((index >= aw_dev->prof_info.count) || (index < 0)) {

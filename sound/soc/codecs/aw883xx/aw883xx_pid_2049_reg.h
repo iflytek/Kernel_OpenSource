@@ -1,7 +1,18 @@
-/* SPDX-License-Identifier: GPL-2.0+ */
+/* SPDX-License-Identifier: GPL-2.0
+ * aw883xx_pid_2049_reg.h aw883xx codec driver
+ *
+ * Copyright (c) 2021 AWINIC Technology CO., LTD
+ *
+ * Author: <zhaolei@awinic.com>
+ *
+ * This program is free software; you can redistribute  it and/or modify it
+ * under  the terms of  the GNU General	Public License as published by the
+ * Free Software Foundation;  either version 2 of the  License, or (at your
+ * option) any later version.
+ */
 
-#ifndef __AW_PID_2049_REG_H__
-#define __AW_PID_2049_REG_H__
+#ifndef __AW883XX_PID_2049_REG_H__
+#define __AW883XX_PID_2049_REG_H__
 
 /* registers list */
 #define AW_PID_2049_ID_REG				(0x00)
@@ -91,9 +102,6 @@
 /********************************************
  * Register Access
  *******************************************/
-enum aw883xx_id {
-	AW883XX_PID_2049 = 0x2049,
-};
 
 #define AW_PID_2049_REG_MAX				(0x7D)
 
@@ -188,7 +196,7 @@ static const unsigned char aw_pid_2049_reg_access[AW_PID_2049_REG_MAX] = {
 };
 
 #define AW_PID_2049_VOLUME_STEP_DB	(6 * 8)
-
+#define AW_PID_2049_FIRMWARE_VERSION	(0x0002)
 
 /* detail information of registers begin */
 /* ID (0x00) detail */
@@ -1944,6 +1952,25 @@ static const unsigned char aw_pid_2049_reg_access[AW_PID_2049_REG_MAX] = {
 #define AW_PID_2049_MEM_CLKSEL_DAP_HCLK_VALUE	\
 	(AW_PID_2049_MEM_CLKSEL_DAP_HCLK << AW_PID_2049_MEM_CLKSEL_START_BIT)
 
+/* DBGCTRL (0x13) detail */
+/* DITHER_EN bit 15 (DBGCTRL 0x13) */
+#define AW_PID_2049_DITHER_EN_START_BIT  (15)
+#define AW_PID_2049_DITHER_EN_BITS_LEN  (1)
+#define AW_PID_2049_DITHER_EN_MASK    \
+(~(((1<<AW_PID_2049_DITHER_EN_BITS_LEN)-1) << AW_PID_2049_DITHER_EN_START_BIT))
+
+#define AW_PID_2049_DITHER_EN_DISABLE  (0)
+#define AW_PID_2049_DITHER_EN_DISABLE_VALUE  \
+(AW_PID_2049_DITHER_EN_DISABLE << AW_PID_2049_DITHER_EN_START_BIT)
+
+#define AW_PID_2049_DITHER_EN_ENABLE  (1)
+#define AW_PID_2049_DITHER_EN_ENABLE_VALUE  \
+(AW_PID_2049_DITHER_EN_ENABLE << AW_PID_2049_DITHER_EN_START_BIT)
+
+#define AW_PID_2049_DITHER_EN_DEFAULT_VALUE  (0)
+#define AW_PID_2049_DITHER_EN_DEFAULT  \
+(AW_PID_2049_DITHER_EN_DEFAULT_VALUE << AW_PID_2049_DITHER_EN_START_BIT)
+
 /* HAGCST (0x20) detail */
 /* SPK_GAIN_ST bit 10:8 (HAGCST 0x20) */
 #define AW_PID_2049_SPK_GAIN_ST_START_BIT	(8)
@@ -2066,8 +2093,8 @@ static const unsigned char aw_pid_2049_reg_access[AW_PID_2049_REG_MAX] = {
 #define AW_PID_2049_TEMP_DET_DEFAULT_VALUE	(0x019)
 #define AW_PID_2049_TEMP_DET_DEFAULT	\
 	(AW_PID_2049_TEMP_DET_DEFAULT_VALUE << AW_PID_2049_TEMP_DET_START_BIT)
-#define AW_PID_2049_TEMP_SIGN_MASK 	(~(1 << 9))
-#define AW_PID_2049_TEMP_NEG_MASK 	(0XFC00)
+#define AW_PID_2049_TEMP_SIGN_MASK		(~(1 << 9))
+#define AW_PID_2049_TEMP_NEG_MASK		(0XFC00)
 
 /* default value of TEMP (0x22) */
 /* #define AW_PID_2049_TEMP_DEFAULT		(0x0019) */
@@ -2330,6 +2357,8 @@ static const unsigned char aw_pid_2049_reg_access[AW_PID_2049_REG_MAX] = {
  *******************************************/
 #define AW_PID_2049_DSP_CFG_ADDR			(0x9C80)
 #define AW_PID_2049_DSP_FW_ADDR				(0x8C00)
+#define AW_PID_2049_DSP_ROM_CHECK_ADDR		(0x12C8)
+#define AW_PID_2049_DSP_ROM_CHECK_DATA		(0xF7FE)
 
 #define AW_PID_2049_DSP_REG_RESULT_F0			(0x9C58)
 #define AW_PID_2049_DSP_F0_SHIFT			(1)
@@ -2344,14 +2373,14 @@ static const unsigned char aw_pid_2049_reg_access[AW_PID_2049_REG_MAX] = {
 
 #define AW_PID_2049_DSP_REG_CFG_MBMEC_GLBCFG		(0x9CE2)
 /* bit 0 */
-#define AW_PID_2049_DSP_MONITOR_MASK			(~(1 << 0))
+#define AW_PID_2049_DSP_MONITOR_VOLT_EN_MASK		(~(1 << 0))
 #define AW_PID_2049_DSP_MONITOR_ENABLE			(1 << 0)
 #define AW_PID_2049_DSP_MONITOR_DISABLE			(0 << 0)
 /*bit 4*/
 #define AW_PID_2049_DSP_REG_NOISE_MASK			(~(1 << 4))
 
-#define AW_PID_2049_DSP_TEMP_PEAK_MASK			(~(1 << 4))
-#define AW_PID_2049_DSP_TEMP_SEL_FLAG			(~(1 << 14))
+#define AW_PID_2049_DSP_MONITOR_TEMP_EN_MASK		(~(1 << 4))
+#define AW_PID_2049_DSP_EXTN_TEMP_EN_MASK		(~(1 << 14))
 
 #define AW_PID_2049_DSP_REG_CFG_MBMEC_ACTAMPTH		(0x9CE4)/*32bit*/
 #define AW_PID_2049_DSP_REG_CFG_MBMEC_NOISEAMPTH	(0x9CE6)/*32bit*/
@@ -2361,21 +2390,23 @@ static const unsigned char aw_pid_2049_reg_access[AW_PID_2049_REG_MAX] = {
 #define AW_PID_2049_DSP_RE_SHIFT			(12)
 
 #define AW_PID_2049_DSP_REG_CFG_ADPZ_RA			(0x9D02)/*32bit*/
+#define AW_PID_2049_DSP_CFG_ADPZ_RA_SHIFT		(12)
 
 #define AW_PID_2049_DSP_REG_CFG_ADPZ_USTEPN		(0x9D08)
-
 
 #define AW_PID_2049_DSP_REG_CRC_ADDR			(0x9F42)/*32bit*/
 #define AW_PID_2049_DSP_REG_CFGF0_FS			(0x9F44)/*32bit*/
 #define AW_PID_2049_DSP_REG_CFG_RE_ALPHA		(0x9F47)
 #define AW_PID_2049_DSP_REG_TEMP_ADDR			(0x9C5D)
-#define AW_PID_2049_DSP_REG_TEMP_SWITCH			(0x9D71)/*16bit*/
+#define AW_PID_2049_DSP_REG_TEMP_SWITCH_ADDR		(0x9D71)/*16bit*/
 #define AW_PID_2049_DSP_CALI_F0_DELAY			(0x9CFD)
 #define AW_PID_2049_DSP_CFG_ADPZ_T0			(0x9D11)/*16bit*/
 #define AW_PID_2049_DSP_CFG_ADPZ_COILALPHA		(0x9D0F)/*16bit*/
-#define AW_PID_2049_DSP_ST_S1				(0x8180)
-#define AW_PID_2049_DSP_ST_E1				(0x83FD)
+#define AW_PID_2049_DSP_ST_S1				(0x805C)
+#define AW_PID_2049_DSP_ST_E1				(0x8498)
 #define AW_PID_2049_DSP_ST_S2				(0x9C00)
 #define AW_PID_2049_DSP_ST_E2				(0x9C5D)
+#define AW_PID_2049_CRC_VALUE_CHECK_REG		(0x83E8)/*16bit*/
+#define AW_PID_2049_FIRMWARE_VERSION_REG	(0x8CD0)/*16bit*/
 
 #endif  /* #ifndef  __AW_PID_2049_REG_H__ */

@@ -1,18 +1,16 @@
-// SPDX-License-Identifier: GPL-2.0+
-/*
- * awinic_monitor.c monitor_module
+// SPDX-License-Identifier: GPL-2.0
+/* aw883xx_monitor.c   aw883xx codec driver
  *
- * Version: v0.1.17
+ * Copyright (c) 2020 AWINIC Technology CO., LTD
  *
- * Copyright (c) 2019 AWINIC Technology CO., LTD
- *
- *  Author: Nick Li <liweilei@awinic.com.cn>
+ *  Author: Bruce zhao <zhaolei@awinic.com>
  *
  * This program is free software; you can redistribute  it and/or modify it
  * under  the terms of  the GNU General  Public License as published by the
  * Free Software Foundation;  either version 2 of the  License, or (at your
  * option) any later version.
  */
+
 #include <linux/module.h>
 #include <linux/i2c.h>
 #include <sound/core.h>
@@ -30,11 +28,11 @@
 #include <linux/workqueue.h>
 #include <linux/hrtimer.h>
 #include <linux/power_supply.h>
-#include "aw_monitor.h"
-#include "aw_log.h"
-#include "aw_device.h"
+#include "aw883xx_monitor.h"
+#include "aw883xx_log.h"
+#include "aw883xx_device.h"
 #include "aw883xx.h"
-#include "aw_calib.h"
+#include "aw883xx_calib.h"
 
 
 #define AW883XX_MONITOR_NAME "aw883xx_monitor.bin"
@@ -48,7 +46,7 @@ static int aw_monitor_get_chip_voltage(struct aw_device *aw_dev,
 {
 	int ret = -1;
 	uint16_t local_vol = 0;
-	struct aw_voltage_desc *desc = &aw_dev->voltage_desc;
+	struct aw_voltage_desc *desc = &aw_dev->monitor_desc.voltage_desc;
 
 	ret = aw_dev->ops.aw_reg_read(aw_dev, desc->reg, (uint16_t *)vol);
 	if (ret < 0) {
@@ -74,8 +72,8 @@ static int aw_monitor_get_chip_temperature(struct aw_device *aw_dev, int *temp)
 {
 	int ret = -1;
 	uint16_t reg_val = 0;
-	uint16_t local_temp;
-	struct aw_temperature_desc *desc = &aw_dev->temp_desc;
+	uint16_t local_temp = 0;
+	struct aw_temperature_desc *desc = &aw_dev->monitor_desc.temp_desc;
 
 	ret = aw_dev->ops.aw_reg_read(aw_dev, desc->reg, &reg_val);
 	if (ret < 0) {
@@ -123,7 +121,7 @@ static int aw_monitor_get_battery_state(struct aw_device *aw_dev,
 static int aw_monitor_get_system_temperature(struct aw_device *aw_dev, int *temp)
 {
 	int ret = -1;
-	int sys_temp;
+	int sys_temp = 0;
 
 	ret = aw_monitor_get_battery_state(aw_dev, &sys_temp, POWER_SUPPLY_PROP_TEMP);
 	if (ret < 0) {
@@ -140,10 +138,10 @@ static int aw_monitor_get_system_temperature(struct aw_device *aw_dev, int *temp
 static int aw_monitor_set_system_temperature(struct aw_device *aw_dev, int sys_temp)
 {
 	int ret = -1;
-	struct aw_hw_temp_desc *hw_temp_desc = &aw_dev->hw_temp_desc;
+	struct aw_dsp_monitor_desc *dsp_monitor_desc = &aw_dev->monitor_desc.dsp_monitor_desc;
 
-	ret = aw_dev->ops.aw_dsp_write(aw_dev, hw_temp_desc->dsp_reg,
-				sys_temp, hw_temp_desc->data_type);
+	ret = aw_dev->ops.aw_dsp_write(aw_dev, dsp_monitor_desc->extn_temp_reg,
+				sys_temp, dsp_monitor_desc->extn_temp_reg_type);
 	if (ret < 0) {
 		aw_dev_err(aw_dev->dev, "set system temperature failed!");
 		return ret;
@@ -156,7 +154,7 @@ static int aw_monitor_set_system_temperature(struct aw_device *aw_dev, int sys_t
 static int aw_monitor_get_system_voltage(struct aw_device *aw_dev, unsigned int *vol)
 {
 	int ret = -1;
-	unsigned int sys_vol;
+	unsigned int sys_vol = 0;
 
 	ret = aw_monitor_get_battery_state(aw_dev, &sys_vol, POWER_SUPPLY_PROP_VOLTAGE_NOW);
 	if (ret < 0) {
@@ -233,7 +231,7 @@ static int aw_monitor_first_get_data_form_table(struct aw_device *aw_dev,
 				struct aw_table_info table_info,
 			struct aw_monitor_trace *data_trace)
 {
-	int i;
+	int i = 0;
 
 	if (table_info.aw_table == NULL) {
 		aw_dev_err(aw_dev->dev, "table_info.aw_table is null");
@@ -254,7 +252,7 @@ static int aw_monitor_trace_data_from_table(struct aw_device *aw_dev,
 			struct aw_table_info table_info,
 			struct aw_monitor_trace *data_trace)
 {
-	int i;
+	int i = 0;
 
 	if (table_info.aw_table == NULL) {
 		aw_dev_err(aw_dev->dev, "table_info.aw_table is null");
@@ -305,7 +303,7 @@ static int aw_monitor_get_data(struct aw_device *aw_dev)
 	struct aw_monitor_cfg *monitor_cfg = &monitor->monitor_cfg;
 	struct aw_monitor_trace *vol_trace = &monitor->vol_trace;
 	struct aw_monitor_trace *temp_trace = &monitor->temp_trace;
-	int ret;
+	int ret = -1;
 
 	if (monitor_cfg->vol_switch) {
 		ret = aw_monitor_get_data_from_table(aw_dev,
@@ -380,9 +378,9 @@ static void aw_monitor_set_ipeak(struct aw_device *aw_dev,
 {
 	struct aw_monitor_cfg *monitor_cfg = &aw_dev->monitor_desc.monitor_cfg;
 	uint16_t reg_val = 0;
-	uint16_t read_reg_val;
-	int ret;
-	struct aw_ipeak_desc *desc = &aw_dev->ipeak_desc;
+	uint16_t read_reg_val = 0;
+	int ret = -1;
+	struct aw_ipeak_desc *desc = &aw_dev->monitor_desc.ipeak_desc;
 
 	if (ipeak == IPEAK_NONE || (!monitor_cfg->ipeak_switch))
 		return;
@@ -417,73 +415,46 @@ static void aw_monitor_set_ipeak(struct aw_device *aw_dev,
 
 static void aw_monitor_set_gain(struct aw_device *aw_dev, uint16_t gain)
 {
+	uint32_t monitor_vol = 0;
+	uint32_t compared_vol = 0;
+	int ret = -1;
 	struct aw_monitor_cfg *monitor_cfg = &aw_dev->monitor_desc.monitor_cfg;
-	uint16_t read_volume;
-	uint16_t set_volume;
-	int ret;
+	struct aw_volume_desc *vol_desc = &aw_dev->volume_desc;
 
 	if (gain == GAIN_NONE || (!monitor_cfg->gain_switch))
 		return;
 
-	ret = aw_dev->ops.aw_get_volume(aw_dev, &read_volume);
+	monitor_vol = aw_dev->ops.aw_reg_val_to_db(gain);
+	vol_desc->monitor_volume = monitor_vol;
+
+	/*get smaller dB*/
+	compared_vol = AW_GET_MAX_VALUE(vol_desc->ctl_volume,
+		vol_desc->monitor_volume);
+
+	ret = aw883xx_device_params(aw_dev, AW_DEV_VOLUME_PARAMS,
+				(void *)&compared_vol, sizeof(compared_vol), AW_SET_DEV_PARAMS);
 	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "read volume failed");
+		aw_dev_err(aw_dev->dev, "write_params failed");
 		return;
 	}
-
-	gain = aw_dev->ops.aw_reg_val_to_db(gain);
-
-	/*add offset*/
-	set_volume = gain + aw_dev->volume_desc.init_volume;
-
-	if (read_volume == set_volume) {
-		aw_dev_dbg(aw_dev->dev, "gain = 0x%x, no change", read_volume);
-		return;
-	}
-
-	ret = aw_dev->ops.aw_set_volume(aw_dev, set_volume);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "set gain failed");
-		return;
-	}
-	aw_dev_info(aw_dev->dev, "set reg val = 0x%x, gain = 0x%x",
-				set_volume, gain);
-
-}
-
-static int aw_monitor_vmax_check(struct aw_device *aw_dev)
-{
-	int ret = -1;
-
-	ret = aw_dev_syspll_check(aw_dev);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "no iis signal");
-		return ret;
-	}
-
-	ret = aw_dev_get_dsp_status(aw_dev);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "dsp not work");
-		return ret;
-	}
-
-	return 0;
+	aw_dev_info(aw_dev->dev, "set gain: 0x%x", compared_vol);
 }
 
 static void aw_monitor_set_vmax(struct aw_device *aw_dev,
 						uint32_t vmax)
 {
 	struct aw_monitor_cfg *monitor_cfg = &aw_dev->monitor_desc.monitor_cfg;
-	struct aw_vmax_desc *desc = &aw_dev->vmax_desc;
-	uint16_t vmax_set;
+	struct aw_vmax_desc *desc = &aw_dev->monitor_desc.vmax_desc;
+	bool status = 0;
+	uint16_t vmax_set = 0;
 	int ret = -1;
 
 	if (vmax == VMAX_NONE || (!monitor_cfg->vmax_switch))
 		return;
 
-	ret = aw_monitor_vmax_check(aw_dev);
-	if (ret < 0) {
-		aw_dev_err(aw_dev->dev, "vmax_check fail, ret=%d", ret);
+	status = aw883xx_device_status(aw_dev, AW_DEV_PLL_WDT_STATUS, AW_GET_DEV_STATUS);
+	if (!status) {
+		aw_dev_err(aw_dev->dev, "pa status error");
 		return;
 	}
 
@@ -494,7 +465,7 @@ static void aw_monitor_set_vmax(struct aw_device *aw_dev,
 	}
 
 	vmax_set = (uint16_t)((int16_t)vmax +
-		(int16_t)aw_dev->vmax_desc.init_vmax);
+		(int16_t)desc->init_vmax);
 
 
 	ret = aw_dev->ops.aw_dsp_write(aw_dev,
@@ -508,13 +479,16 @@ static void aw_monitor_set_vmax(struct aw_device *aw_dev,
 
 static void aw_monitor_check_sysint(struct aw_device *aw_dev)
 {
+	uint32_t sysint = 0;
 	int ret = -1;
-	uint16_t sysint;
 	struct aw_int_desc *desc = &aw_dev->int_desc;
 
-	ret = aw_dev_get_int_status(aw_dev, &sysint);
-	if (ret < 0)
-		aw_dev_err(aw_dev->dev, "get_sysint fail, ret=%d", ret);
+	ret = aw883xx_device_params(aw_dev, AW_DEV_INT_PARAMS,
+			(void *)&sysint, sizeof(sysint), AW_GET_DEV_PARAMS);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "read_params failed");
+		return;
+	}
 
 	if (sysint & (desc->intst_mask)) {
 		desc->sysint_st = sysint;
@@ -529,7 +503,7 @@ static int aw_monitor_work(struct aw_device *aw_dev)
 	struct aw_table set_table;
 	int ret = -1;
 
-	if (aw_cali_svc_get_cali_status(&aw_dev->cali_desc)) {
+	if (aw883xx_cali_get_cali_status(&aw_dev->cali_desc)) {
 		aw_dev_info(aw_dev->dev, "done nothing during calibration");
 		return 0;
 	}
@@ -573,8 +547,10 @@ static int aw_monitor_work(struct aw_device *aw_dev)
 	return 0;
 }
 
-static void aw_monitor_work_func(struct work_struct *work)
+static void aw_sw_monitor_work_func(struct work_struct *work)
 {
+	uint32_t hmute_st = 0;
+	int ret = -1;
 	struct aw_device *aw_dev  = container_of(work,
 		struct aw_device, monitor_desc.delay_work.work);
 	struct aw883xx *aw883xx = (struct aw883xx *)aw_dev->private_data;
@@ -585,10 +561,21 @@ static void aw_monitor_work_func(struct work_struct *work)
 		aw_dev->cur_prof, monitor_cfg->monitor_status,
 		monitor_cfg->monitor_switch);
 
+	if (aw_dev->profctrl_desc.cur_mode == AW_RCV_MODE) {
+		aw_dev_dbg(aw_dev->dev, "receiver mode no need to start monitor");
+		return;
+	}
+
 	if ((monitor_cfg->monitor_status == AW_MON_CFG_OK) &&
 		monitor_cfg->monitor_switch) {
 
-		if (!aw_dev_get_hmute(aw_dev)) {
+		ret = aw883xx_device_params(aw_dev, AW_DEV_HMUTE_PARAMS,
+			(void *)&hmute_st, sizeof(hmute_st), AW_GET_DEV_PARAMS);
+		if (ret < 0) {
+			aw_dev_err(aw_dev->dev, "get_hmute_status failed");
+			return;
+		}
+		if (hmute_st == AW_DEV_HMUTE_DISABLE) {
 			aw_monitor_work(aw_dev);
 			queue_delayed_work(aw883xx->work_queue,
 				&monitor->delay_work,
@@ -598,7 +585,7 @@ static void aw_monitor_work_func(struct work_struct *work)
 	}
 }
 
-static int aw_hw_monitor_work(struct aw_device *aw_dev)
+static int aw_dsp_monitor_work(struct aw_device *aw_dev)
 {
 	int32_t sys_temp = 0;
 
@@ -609,45 +596,49 @@ static int aw_hw_monitor_work(struct aw_device *aw_dev)
 	return 0;
 }
 
-static void aw_hw_monitor_work_func(struct work_struct *work)
+static void aw_dsp_monitor_work_func(struct work_struct *work)
 {
+	uint32_t hmute_st = 0;
+	int ret = -1;
 	struct aw_device *aw_dev  = container_of(work,
-		struct aw_device, monitor_desc.hw_monitor_work.work);
+		struct aw_device, monitor_desc.dsp_monitor_work.work);
 	struct aw883xx *aw883xx = (struct aw883xx *)aw_dev->private_data;
 	struct aw_monitor_desc *monitor = &aw_dev->monitor_desc;
 
-	if (!aw_dev_get_hmute(aw_dev)) {
-		aw_hw_monitor_work(aw_dev);
+	ret = aw883xx_device_params(aw_dev, AW_DEV_HMUTE_PARAMS,
+			(void *)&hmute_st, sizeof(hmute_st), AW_GET_DEV_PARAMS);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "get_hmute_status failed");
+		return;
+	}
+
+	if (hmute_st == AW_DEV_HMUTE_DISABLE) {
+		aw_dsp_monitor_work(aw_dev);
 		queue_delayed_work(aw883xx->work_queue,
-					&monitor->hw_monitor_work,
-					msecs_to_jiffies(monitor->hw_monitor_delay));
+					&monitor->dsp_monitor_work,
+					msecs_to_jiffies(monitor->dsp_monitor_delay));
 	}
 }
 
-void aw_monitor_start(struct aw_monitor_desc *monitor_desc)
+static void aw_dsp_monitor_start(struct aw_monitor_desc *monitor_desc)
 {
-	uint8_t temp_flag = monitor_desc->hw_temp_flag;
 	struct aw_device *aw_dev = container_of(monitor_desc,
 			struct aw_device, monitor_desc);
 	struct aw883xx *aw883xx = (struct aw883xx *)aw_dev->private_data;
 
-	aw_dev_info(aw_dev->dev, "enter");
-
-	if (aw_dev->profctrl_desc.cur_mode == AW_RCV_MODE) {
-		aw_dev_dbg(aw_dev->dev, "receiver mode no need to start monitor");
-		return;
+	if (monitor_desc->dsp_temp_flag == AW_EXTERNAL_TEMP) {
+		queue_delayed_work(aw883xx->work_queue,
+				&monitor_desc->dsp_monitor_work, 0);
+	} else {
+		aw_dev_dbg(aw_dev->dev, "Internal chip temperature used");
 	}
+}
 
-	if (monitor_desc->hw_mon_en) {
-		aw_dev_info(aw_dev->dev, "hardware monitor is enable");
-		if (temp_flag == AW_EXTERNAL_TEMP) {
-			queue_delayed_work(aw883xx->work_queue,
-					&monitor_desc->hw_monitor_work, 0);
-		} else {
-			aw_dev_dbg(aw_dev->dev, "Internal chip temperature used");
-		}
-		return;
-	}
+static void aw_sw_monitor_start(struct aw_monitor_desc *monitor_desc)
+{
+	struct aw_device *aw_dev = container_of(monitor_desc,
+			struct aw_device, monitor_desc);
+	struct aw883xx *aw883xx = (struct aw883xx *)aw_dev->private_data;
 
 	monitor_desc->first_entry = AW_FIRST_ENTRY;
 	monitor_desc->samp_count = 0;
@@ -658,27 +649,176 @@ void aw_monitor_start(struct aw_monitor_desc *monitor_desc)
 				&monitor_desc->delay_work, 0);
 }
 
-int aw_monitor_stop(struct aw_monitor_desc *monitor_desc)
+void aw883xx_monitor_start(struct aw_monitor_desc *monitor_desc)
 {
 	struct aw_device *aw_dev = container_of(monitor_desc,
 			struct aw_device, monitor_desc);
 
 	aw_dev_info(aw_dev->dev, "enter");
 
+	if (monitor_desc->dsp_monitor_en == AW_MONITOR_ENABLE) {
+		aw_dev_info(aw_dev->dev, "dsp monitor is enable");
+		return aw_dsp_monitor_start(monitor_desc);
+	}
+
+	if (monitor_desc->hw_monitor_en == AW_MONITOR_ENABLE) {
+		aw_dev_info(aw_dev->dev, "hardware monitor is enable");
+		return;
+	}
+
+	aw_dev_info(aw_dev->dev, "sortware monitor is enable");
+	return aw_sw_monitor_start(monitor_desc);
+}
+
+int aw883xx_monitor_stop(struct aw_monitor_desc *monitor_desc)
+{
+	struct aw_device *aw_dev = container_of(monitor_desc,
+			struct aw_device, monitor_desc);
+
+	aw_dev_info(aw_dev->dev, "enter");
+
+	aw_dev->volume_desc.monitor_volume = 0;
 	cancel_delayed_work_sync(&monitor_desc->delay_work);
-	cancel_delayed_work_sync(&monitor_desc->hw_monitor_work);
+	cancel_delayed_work_sync(&monitor_desc->dsp_monitor_work);
 
 	return 0;
+}
+
+static void aw_monitor_get_hw_monitor_st(struct aw_monitor_desc *monitor_desc)
+{
+	int ret = -1;
+	uint16_t reg_data = 0;
+	struct aw_device *aw_dev = container_of(monitor_desc,
+			struct aw_device, monitor_desc);
+	struct aw_hw_monitor_desc *hw_monitor_desc = &monitor_desc->hw_monitor_desc;
+
+	if (hw_monitor_desc->reg == AW_REG_NONE)
+		return;
+
+	ret = aw_dev->ops.aw_reg_read(aw_dev, hw_monitor_desc->reg, &reg_data);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "read 0x%02x failed", hw_monitor_desc->reg);
+		return;
+	}
+
+	if ((reg_data & (~hw_monitor_desc->bop_mask)) &&
+			((reg_data & (~hw_monitor_desc->vol_mask)) ||
+			(reg_data & (~hw_monitor_desc->ipeak_mask))))
+		monitor_desc->hw_monitor_en = AW_MONITOR_ENABLE;
+	else
+		monitor_desc->hw_monitor_en = AW_MONITOR_DISABLE;
+}
+
+static void aw_monitor_get_dsp_monitor_st(struct aw_monitor_desc *monitor_desc)
+{
+	int ret = -1;
+	uint32_t temp_reg_value = 0;
+	uint32_t volt_reg_value = 0;
+	uint32_t dsp_volt_en = 0;
+	uint32_t dsp_temp_en = 0;
+	uint32_t extern_temp_en = 0;
+	struct aw_device *aw_dev = container_of(monitor_desc,
+			struct aw_device, monitor_desc);
+	struct aw_dsp_monitor_desc *dsp_monitor_desc = &monitor_desc->dsp_monitor_desc;
+
+	if ((dsp_monitor_desc->dsp_temp_reg == AW_REG_NONE) ||
+		(dsp_monitor_desc->dsp_volt_reg == AW_REG_NONE))
+		return;
+
+	ret = aw_dev->ops.aw_dsp_read(aw_dev, dsp_monitor_desc->dsp_temp_reg,
+			&temp_reg_value, dsp_monitor_desc->dsp_temp_reg_type);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "read 0x%04x failed", dsp_monitor_desc->dsp_temp_reg);
+		return;
+	}
+
+	ret = aw_dev->ops.aw_dsp_read(aw_dev, dsp_monitor_desc->dsp_volt_reg,
+			&volt_reg_value, dsp_monitor_desc->dsp_volt_reg_type);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "read 0x%04x failed", dsp_monitor_desc->dsp_temp_reg);
+		return;
+	}
+
+	dsp_temp_en = temp_reg_value & (~dsp_monitor_desc->dsp_temp_en_mask);
+	extern_temp_en = temp_reg_value & (~dsp_monitor_desc->extn_temp_en_mask);
+	dsp_volt_en = volt_reg_value & (~dsp_monitor_desc->dsp_volt_en_mask);
+
+	if (extern_temp_en)
+		monitor_desc->dsp_temp_flag = AW_EXTERNAL_TEMP;
+	else
+		monitor_desc->dsp_temp_flag = AW_INTERNAL_TEMP;
+
+	if (dsp_temp_en || dsp_volt_en)
+		monitor_desc->dsp_monitor_en = AW_MONITOR_ENABLE;
+	else
+		monitor_desc->dsp_monitor_en = AW_MONITOR_DISABLE;
 
 }
 
+static void aw_monitor_set_init_vmax(struct aw_monitor_desc *monitor_desc)
+{
+	int ret = -1;
+	struct aw_vmax_desc *desc = &monitor_desc->vmax_desc;
+	struct aw_device *aw_dev = container_of(monitor_desc,
+			struct aw_device, monitor_desc);
+
+	ret = aw_dev->ops.aw_dsp_write(aw_dev, desc->dsp_reg, desc->init_vmax, desc->data_type);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "set vmax failed");
+		return;
+	}
+}
+
+static void aw_monitor_get_init_vmax(struct aw_monitor_desc *monitor_desc)
+{
+	int ret = -1;
+	unsigned int vmax = 0;
+	struct aw_vmax_desc *desc = &monitor_desc->vmax_desc;
+	struct aw_device *aw_dev = container_of(monitor_desc,
+			struct aw_device, monitor_desc);
+
+	ret = aw_dev->ops.aw_dsp_read(aw_dev, desc->dsp_reg, &vmax, desc->data_type);
+	if (ret < 0) {
+		aw_dev_err(aw_dev->dev, "get vmax failed");
+		return;
+	}
+
+	desc->init_vmax = vmax;
+	aw_dev_info(aw_dev->dev, "get init vmax:0x%x",
+			desc->init_vmax);
+}
+
+void aw883xx_monitor_update_st(struct aw_monitor_desc *monitor_desc, monitor_update_t type)
+{
+	struct aw_device *aw_dev = container_of(monitor_desc,
+			struct aw_device, monitor_desc);
+
+	switch (type) {
+	case AW_GET_INIT_VMAX:
+		aw_monitor_get_init_vmax(monitor_desc);
+		break;
+	case AW_SET_INIT_VMAX:
+		aw_monitor_set_init_vmax(monitor_desc);
+		break;
+	case AW_DSP_MONITOR_ST:
+		aw_monitor_get_dsp_monitor_st(monitor_desc);
+		break;
+	case AW_HW_MONITOR_ST:
+		aw_monitor_get_hw_monitor_st(monitor_desc);
+		break;
+	default:
+		aw_dev_err(aw_dev->dev, "unsupported type:%d", type);
+		return;
+	}
+}
+
 /*****************************************************
-* load monitor config
-*****************************************************/
+ * load monitor config
+ *****************************************************/
 static int aw_monitor_param_check_sum(struct aw_device *aw_dev,
 					uint8_t *data, uint32_t data_len)
 {
-	int i, check_sum = 0;
+	int i = 0, check_sum = 0;
 	struct aw_monitor_hdr_v_0_1_1 *monitor_hdr =
 		(struct aw_monitor_hdr_v_0_1_1 *)data;
 
@@ -704,9 +844,10 @@ static int aw_monitor_param_check_sum(struct aw_device *aw_dev,
 static void aw_monitor_write_data_to_table(struct aw_device *aw_dev,
 		struct aw_table_info *table_info, const char *offset_ptr)
 {
-	int i;
+	int i = 0;
+	int table_size = AW_TABLE_SIZE;
 
-	for (i = 0; i < table_info->table_num * AW_TABLE_SIZE; i += AW_TABLE_SIZE) {
+	for (i = 0; i < (int)(table_info->table_num * table_size); i += table_size) {
 		table_info->aw_table[i / AW_TABLE_SIZE].min_val =
 			AW_GET_16_DATA(offset_ptr[1 + i], offset_ptr[i]);
 		table_info->aw_table[i / AW_TABLE_SIZE].max_val =
@@ -835,7 +976,8 @@ static int aw_monitor_check_fw_v_0_1_1(struct aw_device *aw_dev,
 {
 	struct aw_monitor_hdr_v_0_1_1 *monitor_hdr =
 				(struct aw_monitor_hdr_v_0_1_1 *)data;
-	int temp_size, vol_size;
+	uint32_t temp_size = 0;
+	uint32_t vol_size = 0;
 
 	if (data_len < sizeof(struct aw_monitor_hdr_v_0_1_1)) {
 		aw_dev_err(aw_dev->dev,
@@ -856,14 +998,14 @@ static int aw_monitor_check_fw_v_0_1_1(struct aw_device *aw_dev,
 		return -ENOMEM;
 	}
 
-	temp_size = monitor_hdr->temp_num * monitor_hdr->single_temp_size;
+	temp_size = (uint32_t)(monitor_hdr->temp_num * monitor_hdr->single_temp_size);
 	if (temp_size > data_len) {
 		aw_dev_err(aw_dev->dev, "temp_size:[%d] overflow file size[%d]!",
 			temp_size, data_len);
 		return -ENOMEM;
 	}
 
-	vol_size = monitor_hdr->vol_num * monitor_hdr->single_vol_size;
+	vol_size = (uint32_t)(monitor_hdr->vol_num * monitor_hdr->single_vol_size);
 	if (vol_size > data_len) {
 		aw_dev_err(aw_dev->dev, "vol_size:[%d] overflow file size[%d]!",
 			vol_size, data_len);
@@ -876,7 +1018,7 @@ static int aw_monitor_check_fw_v_0_1_1(struct aw_device *aw_dev,
 static int aw_monitor_parse_data_v_0_1_1(struct aw_device *aw_dev,
 				uint8_t *data, uint32_t data_len)
 {
-	int ret;
+	int ret = -1;
 	struct aw_monitor_cfg *monitor_cfg = &aw_dev->monitor_desc.monitor_cfg;
 
 	ret = aw_monitor_check_fw_v_0_1_1(aw_dev, data, data_len);
@@ -905,12 +1047,12 @@ static int aw_monitor_parse_data_v_0_1_1(struct aw_device *aw_dev,
 	return 0;
 }
 
-int aw_monitor_parse_fw(struct aw_monitor_desc *monitor_desc,
+int aw883xx_monitor_parse_fw(struct aw_monitor_desc *monitor_desc,
 				uint8_t *data, uint32_t data_len)
 {
 	struct aw_monitor_hdr_v_0_1_1 *monitor_hdr = NULL;
 	struct aw_device *aw_dev = NULL;
-	int ret;
+	int ret = -1;
 
 	if (monitor_desc == NULL || data == NULL) {
 		pr_err("monitor_desc or data is NULL");
@@ -959,7 +1101,7 @@ static int aw_monitor_real_time_update_monitor(struct aw_device *aw_dev)
 {
 	const struct firmware *cont = NULL;
 	struct aw_container *aw_monitor_cnt = NULL;
-	int ret;
+	int ret = 0;
 
 	ret = request_firmware(&cont, AW883XX_MONITOR_NAME, aw_dev->dev);
 	if (ret < 0) {
@@ -971,16 +1113,15 @@ static int aw_monitor_real_time_update_monitor(struct aw_device *aw_dev)
 	aw_monitor_cnt = devm_kzalloc(aw_dev->dev,
 			cont->size + sizeof(uint32_t), GFP_KERNEL);
 	if (aw_monitor_cnt == NULL) {
-		aw_dev_err(aw_dev->dev, "alloc failed!");
 		release_firmware(cont);
-		return ret;
+		return -ENOMEM;
 	}
 
-	aw_monitor_cnt->len = cont->size;
+	aw_monitor_cnt->len = (int)cont->size;
 	memcpy(aw_monitor_cnt->data, cont->data, cont->size);
 	release_firmware(cont);
 
-	ret = aw_monitor_parse_fw(&aw_dev->monitor_desc,
+	ret = aw883xx_monitor_parse_fw(&aw_dev->monitor_desc,
 			aw_monitor_cnt->data, aw_monitor_cnt->len);
 	if (ret < 0)
 		aw_dev_err(aw_dev->dev, "parse monitor firmware failed!");
@@ -995,7 +1136,7 @@ static int aw_monitor_real_time_update_monitor(struct aw_device *aw_dev)
  * monitor init
  *****************************************************/
 #ifdef AW_DEBUG
-static ssize_t aw_vol_store(struct device *dev,
+static ssize_t vol_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
@@ -1016,7 +1157,7 @@ static ssize_t aw_vol_store(struct device *dev,
 	return count;
 }
 
-static ssize_t aw_vol_show(struct device *dev,
+static ssize_t vol_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
@@ -1029,7 +1170,7 @@ static ssize_t aw_vol_show(struct device *dev,
 	return len;
 }
 
-static ssize_t aw_temp_store(struct device *dev,
+static ssize_t temp_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
@@ -1051,7 +1192,7 @@ static ssize_t aw_temp_store(struct device *dev,
 	return count;
 }
 
-static ssize_t aw_temp_show(struct device *dev,
+static ssize_t temp_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
@@ -1065,13 +1206,11 @@ static ssize_t aw_temp_show(struct device *dev,
 	return len;
 }
 
-static DEVICE_ATTR(vol, S_IWUSR | S_IRUGO,
-	aw_vol_show, aw_vol_store);
-static DEVICE_ATTR(temp, S_IWUSR | S_IRUGO,
-	aw_temp_show, aw_temp_store);
+static DEVICE_ATTR_RW(vol);
+static DEVICE_ATTR_RW(temp);
 #endif
 
-static ssize_t aw_monitor_store(struct device *dev,
+static ssize_t monitor_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
@@ -1088,24 +1227,21 @@ static ssize_t aw_monitor_store(struct device *dev,
 
 	aw_dev_info(aw_dev->dev, "monitor enable set =%d", enable);
 
-	if (aw_dev->monitor_desc.monitor_cfg.monitor_switch == enable) {
-		return count;
-	} else {
+	if (aw_dev->monitor_desc.monitor_cfg.monitor_switch != enable) {
 		aw_dev->monitor_desc.monitor_cfg.monitor_switch = enable;
 		if (enable)
-			aw_monitor_start(&aw_dev->monitor_desc);
+			aw883xx_monitor_start(&aw_dev->monitor_desc);
 	}
 
 	return count;
 }
 
-static ssize_t aw_monitor_show(struct device *dev,
+static ssize_t monitor_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
 	struct aw_device *aw_dev = aw883xx->aw_pa;
 	ssize_t len = 0;
-
 
 	len += snprintf(buf+len, PAGE_SIZE-len,
 		"aw883xx monitor_flag=%u\n",
@@ -1113,12 +1249,11 @@ static ssize_t aw_monitor_show(struct device *dev,
 	return len;
 }
 
-static ssize_t aw_monitor_update_store(struct device *dev,
+static ssize_t monitor_update_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct aw883xx *aw883xx = dev_get_drvdata(dev);
 	struct aw_device *aw_dev = aw883xx->aw_pa;
-
 	uint32_t update = 0;
 	int ret = -1;
 
@@ -1132,21 +1267,19 @@ static ssize_t aw_monitor_update_store(struct device *dev,
 	aw_dev_info(aw_dev->dev, "monitor update = %d", update);
 
 	if (update) {
-		aw_monitor_stop(&aw_dev->monitor_desc);
+		aw883xx_monitor_stop(&aw_dev->monitor_desc);
 		aw_monitor_free_firmware(aw_dev);
 		ret = aw_monitor_real_time_update_monitor(aw_dev);
 		if (ret < 0)
 			return ret;
-		aw_monitor_start(&aw_dev->monitor_desc);
+		aw883xx_monitor_start(&aw_dev->monitor_desc);
 	}
 
 	return count;
 }
 
-static DEVICE_ATTR(monitor, S_IWUSR | S_IRUGO,
-	aw_monitor_show, aw_monitor_store);
-static DEVICE_ATTR(monitor_update, S_IWUSR,
-	NULL, aw_monitor_update_store);
+static DEVICE_ATTR_RW(monitor);
+static DEVICE_ATTR_WO(monitor_update);
 
 
 static struct attribute *aw_monitor_attr[] = {
@@ -1166,24 +1299,24 @@ static struct attribute_group aw_monitor_attr_group = {
 static void aw_monitor_parse_dt(struct aw_device *aw_dev)
 {
 	int ret = -1;
-	uint32_t monitor_delay;
+	uint32_t monitor_delay = 0;
 	struct device_node *np = aw_dev->dev->of_node;
 
-	ret = of_property_read_u32(np, "hw-monitor-delay", &monitor_delay);
+	ret = of_property_read_u32(np, "dsp_monitor_delay", &monitor_delay);
 	if (ret < 0) {
 		aw_dev_info(aw_dev->dev,
 			"read hw-monitor-delay failed, set deafult value:[%d]ms",
-			aw_dev->monitor_desc.hw_monitor_delay);
+			aw_dev->monitor_desc.dsp_monitor_delay);
 	} else {
 		aw_dev_info(aw_dev->dev,
 			"parse hw-monitor-delay:[%d]", monitor_delay);
-		aw_dev->monitor_desc.hw_monitor_delay = monitor_delay;
+		aw_dev->monitor_desc.dsp_monitor_delay = monitor_delay;
 	}
 }
 
-void aw_monitor_init(struct aw_monitor_desc *monitor_desc)
+void aw883xx_monitor_init(struct aw_monitor_desc *monitor_desc)
 {
-	int ret;
+	int ret = -1;
 	struct aw_device *aw_dev = container_of(monitor_desc,
 				struct aw_device, monitor_desc);
 
@@ -1196,8 +1329,8 @@ void aw_monitor_init(struct aw_monitor_desc *monitor_desc)
 	monitor_desc->test_temp = 0;
 #endif
 
-	INIT_DELAYED_WORK(&monitor_desc->delay_work, aw_monitor_work_func);
-	INIT_DELAYED_WORK(&monitor_desc->hw_monitor_work, aw_hw_monitor_work_func);
+	INIT_DELAYED_WORK(&monitor_desc->delay_work, aw_sw_monitor_work_func);
+	INIT_DELAYED_WORK(&monitor_desc->dsp_monitor_work, aw_dsp_monitor_work_func);
 
 	ret = sysfs_create_group(&aw_dev->dev->kobj,
 				&aw_monitor_attr_group);
@@ -1205,12 +1338,12 @@ void aw_monitor_init(struct aw_monitor_desc *monitor_desc)
 		aw_dev_err(aw_dev->dev, "error creating sysfs attr files");
 }
 
-void aw_monitor_deinit(struct aw_monitor_desc *monitor_desc)
+void aw883xx_monitor_deinit(struct aw_monitor_desc *monitor_desc)
 {
 	struct aw_device *aw_dev =
 		container_of(monitor_desc, struct aw_device, monitor_desc);
 
-	aw_monitor_stop(monitor_desc);
+	aw883xx_monitor_stop(monitor_desc);
 
 	sysfs_remove_group(&aw_dev->dev->kobj, &aw_monitor_attr_group);
 }
