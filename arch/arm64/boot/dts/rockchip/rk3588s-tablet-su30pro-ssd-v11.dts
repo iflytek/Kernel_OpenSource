@@ -97,8 +97,8 @@
 		reg = <0x63>;
 		rockchip,camera-module-index = <0>;
 		rockchip,camera-module-facing = "back";
-		torch-gpio = <&gpio1 RK_PB3 GPIO_ACTIVE_HIGH>;
-		tx-gpio = <&gpio1 RK_PB2 GPIO_ACTIVE_HIGH>;
+		torch-gpio = <&aw95016 15 GPIO_ACTIVE_HIGH>;
+		tx-gpio = <&aw95016 14 GPIO_ACTIVE_HIGH>;
 		aw36518_led0: led@0 {
 			reg = <0x0>;
 			led-max-microamp = <386000>;

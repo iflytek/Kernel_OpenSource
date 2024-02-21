@@ -1387,6 +1387,21 @@
 		shdn_en = <&gpio4 RK_PB4 IRQ_TYPE_LEVEL_LOW>;
 	};
 
+	aw95016: aw95016@20 {
+		compatible = "awinic,aw95016";
+		reg = <0x20>;
+		//interrupt-parent = <&gpio1>;
+		//interrupts = <RK_PC6 IRQ_TYPE_LEVEL_LOW>;
+		//pinctrl-names = "default";
+		//pinctrl-0 = <&aw95016_int>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		//interrupt-controller;
+		//#interrupt-cells = <2>;
+		reset-gpio = <&gpio1 RK_PD5 GPIO_ACTIVE_HIGH>; //rst gpio
+		status = "okay";
+	};
+
 	ktz8868@11 {
 		compatible = "ktz8868";
 		reg = <0x11>;
