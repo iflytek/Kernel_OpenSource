@@ -163,5 +163,6 @@ config VL53L0X_I2C
 	  module will be called vl53l0x-i2c.
 
 source "drivers/iio/proximity/st_vl53l0x/Kconfig"
+source "drivers/iio/proximity/vi5300/Kconfig"
 
 endmenu
