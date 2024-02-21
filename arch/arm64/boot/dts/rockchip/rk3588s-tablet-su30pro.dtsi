@@ -1604,6 +1604,14 @@
 		ucs12cm0_irq: ucs12cm0-irq {
 			rockchip,pins = <3 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
+
+		vi5300_irq: vi5300-irq {
+			rockchip,pins = <3 RK_PC0 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		vi5300_xshut: vi5300-xshut {
+			rockchip,pins = <4 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
 	};
 
 	usb-typec {

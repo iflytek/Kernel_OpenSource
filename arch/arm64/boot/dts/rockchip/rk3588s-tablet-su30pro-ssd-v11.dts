@@ -113,6 +113,19 @@
 			flash-max-timeout-us = <1600000>;
 		};
 	};
+
+	vi5300@6c {
+		compatible = "evisionics,vi5300";
+		reg = <0x6c>;
+		interrupt-parent = <&gpio3>;
+		vi5300,irq-gpio = <&gpio3 RK_PC0 GPIO_ACTIVE_HIGH>;
+		vi5300,xshut-gpio = <&gpio4 RK_PA6 GPIO_ACTIVE_HIGH>;
+		vi5300,program-version = "Program_Version_3.2";
+		vi5300,integral-counts = <131072>;
+		vi5300,frame-counts = /bits/ 8 <30>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vi5300_irq>, <&vi5300_xshut>;
+	};
 };
 
 &pcie2x1l1 {
