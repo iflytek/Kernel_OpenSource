@@ -147,12 +147,12 @@ static int aw95xxx_get_direction(struct gpio_chip *chip, unsigned int offset)
 
 	reg_val = gpio->stat.direct;
 
-	dev_dbg(gpio->dev, "direct get: %04X, pin:%d\n", reg_val, offset);
+	dev_info(gpio->dev, "direct get: %04X, pin:%d\n", reg_val, offset);
 
 	if (reg_val & (1 << offset))
-		return GPIO_LINE_DIRECTION_IN;
+		return GPIO_LINE_DIRECTION_OUT;
 
-	return GPIO_LINE_DIRECTION_OUT;
+	return GPIO_LINE_DIRECTION_IN;
 }
 
 
@@ -173,7 +173,7 @@ static int aw95xxx_direction_input(struct gpio_chip *chip, unsigned int offset)
 	if (ret < 0)
 		dev_err(gpio->dev, "aw95xxx_direction_input failed!\n");
 	else
-		dev_dbg(gpio->dev, "aw95xxx_direction_input success, direct now: 0x%x, pin:%d\n", gpio->stat.direct, offset);
+		dev_info(gpio->dev, "aw95xxx_direction_input success, direct now: 0x%x, pin:%d\n", gpio->stat.direct, offset);
 
 	return ret;
 }
@@ -197,7 +197,7 @@ static int aw95xxx_direction_output(struct gpio_chip *chip, unsigned int offset,
 	if (ret < 0)
 		dev_err(gpio->dev, "aw95xxx_direction_output failed!\n");
 	else
-		dev_dbg(gpio->dev, "aw95xxx_direction_output success, direct now: 0x%x, pin:%d, val 0x%x\n",
+		dev_info(gpio->dev, "aw95xxx_direction_output success, direct now: 0x%x, pin:%d, val 0x%x\n",
 				gpio->stat.direct, offset, gpio->stat.out_value);
 
 	return 0;
