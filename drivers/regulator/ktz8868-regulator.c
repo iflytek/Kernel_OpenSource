@@ -60,7 +60,7 @@ static const struct reg_sequence ktz8868_en_default_reg[] = {
 	{ LCD_BOOST_CFG,		0x32 },
 	{ OUT_CFG_VPOS,			0x28 },
 	{ OUT_CFG_VNEG,			0x28 },
-	{ LCD_BIAS_CFG1,		0x9e },
+	{ LCD_BIAS_CFG1,		0x99 },
 	{ BL_CFG1,			0xbb },
 	{ BL_CFG2,			0x8d },
 	{ BL_EN,			0x3f },
@@ -75,8 +75,10 @@ static int ktz8868_regulator_enable(struct regulator_dev *rdev)
 	int id = rdev_get_id(rdev);
 	struct ktz8868_reg_pdata *rpdata = &ktz8868->reg_pdata[id];
 	int ret;
+	u32 is_enabled;
 
-	if (!strcmp(rdev->desc->name, "KTZ8868-outp")) {
+	regmap_read(rdev->regmap, BACKLIGHT_ENABLE, &is_enabled);
+	if (!(is_enabled & BACKLIGHT_ENABLE)) {
 		ret = regmap_multi_reg_write(rdev->regmap, ktz8868_en_default_reg,
 				       ARRAY_SIZE(ktz8868_en_default_reg));
 		if (ret)
@@ -98,8 +100,10 @@ static int ktz8868_regulator_disable(struct regulator_dev *rdev)
 	struct ktz8868_regulator *ktz8868 = rdev_get_drvdata(rdev);
 	int id = rdev_get_id(rdev);
 	struct ktz8868_reg_pdata *rpdata = &ktz8868->reg_pdata[id];
+	u32 is_enabled;
 
-	if (!strcmp(rdev->desc->name, "KTZ8868-outn"))
+	regmap_read(rdev->regmap, BACKLIGHT_ENABLE, &is_enabled);
+	if (is_enabled & BACKLIGHT_ENABLE)
 	       regmap_write(rdev->regmap, BACKLIGHT_ENABLE, 0);	
 
 	if (!IS_ERR(rpdata->en_gpiod)) {
@@ -119,7 +123,7 @@ static int ktz8868_regulator_is_enabled(struct regulator_dev *rdev)
 	if (!IS_ERR(rpdata->en_gpiod))
 		return rpdata->ena_gpio_state;
 
-	return 1;
+	return 0;
 }
 
 static const struct regulator_ops ktz8868_regulator_ops = {
@@ -234,9 +238,6 @@ static int ktz8868_probe(struct i2c_client *client,
 			return ret;
 		}
 	}
-
-	regmap_multi_reg_write(rdev->regmap, ktz8868_en_default_reg,
-				ARRAY_SIZE(ktz8868_en_default_reg));
 
 	return 0;
 }
