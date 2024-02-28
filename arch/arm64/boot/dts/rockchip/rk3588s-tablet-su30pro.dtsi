@@ -358,8 +358,11 @@
 		backlight = <&backlight>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&lcd_rst_gpio>;
-		vsp-supply = <&outp>;
-		vsn-supply = <&outn>;
+		vsp0-supply = <&outp0>;
+		vsn0-supply = <&outn0>;
+		vsp1-supply = <&outp1>;
+		vsn1-supply = <&outn1>;
+
 		enable-gpios = <&gpio3 RK_PC2 GPIO_ACTIVE_HIGH>;
 		reset-gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>;
 		reset-delay-ms = <200>;
@@ -1366,6 +1369,16 @@
 		reg = <0x11>;
 		pinctrl-names = "default";
 		status = "okay";
+
+		outp1: outp@11 {
+			regulator-name = "LCD_VSP-DUMMY";
+			vin-supply = <&vcc5v0_sys>;
+		};
+
+		outn1: outn@11 {
+			regulator-name = "LCD_VSN-DUMMY";
+			vin-supply = <&vcc5v0_sys>;
+		};
 	};
 };
 
@@ -1412,13 +1425,13 @@
 		pinctrl-0 = <&i2c8_ktz8868_gpios>;
 		status = "okay";
 
-		outp: outp@11 {
+		outp0: outp@11 {
 			regulator-name = "LCD_VSP";
 			vin-supply = <&vcc5v0_sys>;
 			enable-gpios = <&gpio0 RK_PC3 GPIO_ACTIVE_HIGH>;
 		};
 
-		outn: outn@11 {
+		outn0: outn@11 {
 			regulator-name = "LCD_VSN";
 			vin-supply = <&vcc5v0_sys>;
 			enable-gpios = <&gpio1 RK_PC2 GPIO_ACTIVE_HIGH>;
