@@ -137,7 +137,7 @@ struct panel_simple {
 	const struct panel_desc *desc;
 
 	struct regulator *supply;
-	struct regulator_bulk_data supplies[2];
+	struct regulator_bulk_data supplies[4];
 	struct i2c_adapter *ddc;
 
 	struct gpio_desc *enable_gpio;
@@ -809,8 +809,10 @@ static int panel_simple_probe(struct device *dev, const struct panel_desc *desc)
 		return err;
 	}
 
-	panel->supplies[0].supply = "vsp";
-	panel->supplies[1].supply = "vsn";
+	panel->supplies[0].supply = "vsp0";
+	panel->supplies[1].supply = "vsn0";
+	panel->supplies[2].supply = "vsp1";
+	panel->supplies[3].supply = "vsn1";
 
 	err = devm_regulator_bulk_get(dev, ARRAY_SIZE(panel->supplies),
 				      panel->supplies);
