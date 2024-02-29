@@ -43,6 +43,12 @@ config REGULATOR_AS3722
 	  but does not yet support change voltages. Currently this must be
 	  done using direct register writes to the PMIC.
 
+config REGULATOR_KTZ8868
+	bool "Enable driver for KTZ8868 regulator"
+	depends on DM_REGULATOR
+	help
+	Enable support for the regulator functions of the KTZ8868.
+
 config DM_REGULATOR_PFUZE100
 	bool "Enable Driver Model for REGULATOR PFUZE100"
 	depends on DM_REGULATOR && DM_PMIC_PFUZE100

@@ -60,6 +60,18 @@ config PMIC_AS3722
 	  interface and is designs to cover most of the power managementment
 	  required for a tablets or laptop.
 
+config PMIC_KTZ8868
+	bool "Enable support for the led backlighting and lcd bias power KTZ8868 PMIC"
+	depends on DM_PMIC
+	help
+	KTZ8868 is the ideal power solution for LED
+	backlighting and LCD bias power of medium size
+	panels. It integrates two step-up converters for LED
+	backlighting, a step-up converter with LDO and
+	inverting charge pump for LCD bias power, resulting in
+	a simpler and smaller solution with fewer external
+	components.
+
 config DM_PMIC_PFUZE100
 	bool "Enable Driver Model for PMIC PFUZE100"
 	depends on DM_PMIC
