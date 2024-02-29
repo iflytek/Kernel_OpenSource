@@ -63,6 +63,7 @@ struct rockchip_panel_priv {
 	bool prepared;
 	bool enabled;
 	struct udevice *power_supply;
+	struct udevice *bias_supply[4];
 	struct udevice *backlight;
 	struct gpio_desc enable_gpio;
 	struct gpio_desc reset_gpio;
@@ -279,6 +280,18 @@ static void panel_simple_prepare(struct rockchip_panel *panel)
 	if (priv->power_supply)
 		regulator_set_enable(priv->power_supply, !plat->power_invert);
 
+	if (priv->bias_supply[0])
+		regulator_set_enable(priv->bias_supply[0], 1);
+
+	if (priv->bias_supply[1])
+		regulator_set_enable(priv->bias_supply[1], 1);
+
+	if (priv->bias_supply[2])
+		regulator_set_enable(priv->bias_supply[2], 1);
+
+	if (priv->bias_supply[3])
+		regulator_set_enable(priv->bias_supply[3], 1);
+
 	if (dm_gpio_is_valid(&priv->enable_gpio))
 		dm_gpio_set_value(&priv->enable_gpio, 1);
 
@@ -482,6 +495,34 @@ static int rockchip_panel_probe(struct udevice *dev)
 					   "power-supply", &priv->power_supply);
 	if (ret && ret != -ENOENT) {
 		printf("%s: Cannot get power supply: %d\n", __func__, ret);
+		return ret;
+	}
+
+	ret = uclass_get_device_by_phandle(UCLASS_REGULATOR, dev,
+					   "vsp0-supply", &priv->bias_supply[0]);
+	if (ret && ret != -ENOENT) {
+		printf("%s: Cannot get vsp0 supply: %d\n", __func__, ret);
+		return ret;
+	}
+
+	ret = uclass_get_device_by_phandle(UCLASS_REGULATOR, dev,
+					   "vsn0-supply", &priv->bias_supply[1]);
+	if (ret && ret != -ENOENT) {
+		printf("%s: Cannot get vsn0 supply: %d\n", __func__, ret);
+		return ret;
+	}
+
+	ret = uclass_get_device_by_phandle(UCLASS_REGULATOR, dev,
+					   "vsp1-supply", &priv->bias_supply[2]);
+	if (ret && ret != -ENOENT) {
+		printf("%s: Cannot get vsp1 supply: %d\n", __func__, ret);
+		return ret;
+	}
+
+	ret = uclass_get_device_by_phandle(UCLASS_REGULATOR, dev,
+					   "vsn1-supply", &priv->bias_supply[3]);
+	if (ret && ret != -ENOENT) {
+		printf("%s: Cannot get vsn1 supply: %d\n", __func__, ret);
 		return ret;
 	}
 
