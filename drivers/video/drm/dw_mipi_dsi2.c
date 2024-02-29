@@ -22,6 +22,7 @@
 #include <syscon.h>
 #include <asm/arch-rockchip/clock.h>
 #include <linux/iopoll.h>
+#include <linux/media-bus-format.h>
 
 #include "rockchip_display.h"
 #include "rockchip_crtc.h"
@@ -510,26 +511,32 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 
 static void dw_mipi_dsi2_ipi_color_coding_cfg(struct dw_mipi_dsi2 *dsi2)
 {
-	u32 val, color_depth;
+	u32 val, ipi_depth;
 
 	switch (dsi2->format) {
 	case MIPI_DSI_FMT_RGB666:
 	case MIPI_DSI_FMT_RGB666_PACKED:
-		color_depth = IPI_DEPTH_6_BITS;
+		ipi_depth = IPI_DEPTH_6_BITS;
 		break;
 	case MIPI_DSI_FMT_RGB565:
-		color_depth = IPI_DEPTH_5_6_5_BITS;
+		ipi_depth = IPI_DEPTH_5_6_5_BITS;
+		break;
+	case MIPI_DSI_FMT_RGB101010:
+		ipi_depth = IPI_DEPTH_10_BITS;
 		break;
 	case MIPI_DSI_FMT_RGB888:
 	default:
-		color_depth = IPI_DEPTH_8_BITS;
+		ipi_depth = IPI_DEPTH_8_BITS;
 		break;
 	}
 
-	val = IPI_DEPTH(color_depth) |
+	if (dsi2->dsc_enable)
+		ipi_depth = IPI_DEPTH_8_BITS;
+
+	val = IPI_DEPTH(ipi_depth) |
 	      IPI_FORMAT(dsi2->dsc_enable ? IPI_FORMAT_DSC : IPI_FORMAT_RGB);
 	dsi_write(dsi2, DSI2_IPI_COLOR_MAN_CFG, val);
-	grf_field_write(dsi2, IPI_COLOR_DEPTH, color_depth);
+	grf_field_write(dsi2, IPI_COLOR_DEPTH, ipi_depth);
 
 	if (dsi2->dsc_enable)
 		grf_field_write(dsi2, IPI_FORMAT, IPI_FORMAT_DSC);
@@ -811,12 +818,33 @@ static int dw_mipi_dsi2_connector_init(struct rockchip_connector *conn, struct d
 	struct rockchip_phy *phy = NULL;
 	struct udevice *phy_dev;
 	struct udevice *dev;
+	u16 dsc_bpp_x16;
 	int ret;
 
 	conn_state->disp_info  = rockchip_get_disp_info(conn_state->type, dsi2->id);
 	dsi2->dcphy.phy = conn->phy;
 
-	conn_state->output_mode = ROCKCHIP_OUT_MODE_P888;
+	switch (dsi2->format) {
+	case MIPI_DSI_FMT_RGB101010:
+		conn_state->output_mode = ROCKCHIP_OUT_MODE_AAAA;
+		conn_state->bus_format = MEDIA_BUS_FMT_RGB101010_1X30;
+		break;
+	case MIPI_DSI_FMT_RGB888:
+		conn_state->output_mode = ROCKCHIP_OUT_MODE_P888;
+		conn_state->bus_format = MEDIA_BUS_FMT_RGB888_1X24;
+		break;
+	case MIPI_DSI_FMT_RGB666:
+		conn_state->output_mode = ROCKCHIP_OUT_MODE_P666;
+		conn_state->bus_format = MEDIA_BUS_FMT_RGB666_1X18;
+		break;
+	case MIPI_DSI_FMT_RGB565:
+		conn_state->output_mode = ROCKCHIP_OUT_MODE_P565;
+		conn_state->bus_format = MEDIA_BUS_FMT_RGB565_1X16;
+		break;
+	default:
+		return -EINVAL;
+	}
+
 	conn_state->color_space = V4L2_COLORSPACE_DEFAULT;
 	conn_state->output_if |=
 		dsi2->id ? VOP_OUTPUT_IF_MIPI1 : VOP_OUTPUT_IF_MIPI0;
@@ -874,13 +902,19 @@ static int dw_mipi_dsi2_connector_init(struct rockchip_connector *conn, struct d
 	}
 
 	if (dsi2->dsc_enable) {
+		if (!dsi2->pps)
+			return -EINVAL;
+
+		dsc_bpp_x16 = ((dsi2->pps->pps_4 & 0x3) << 8) |
+				dsi2->pps->bits_per_pixel_low;
+
 		cstate->dsc_enable = 1;
 		cstate->dsc_sink_cap.version_major = dsi2->version_major;
 		cstate->dsc_sink_cap.version_minor = dsi2->version_minor;
 		cstate->dsc_sink_cap.slice_width = dsi2->slice_width;
 		cstate->dsc_sink_cap.slice_height = dsi2->slice_height;
 		/* only can support rgb888 panel now */
-		cstate->dsc_sink_cap.target_bits_per_pixel_x16 = 8 << 4;
+		cstate->dsc_sink_cap.target_bits_per_pixel_x16 = dsc_bpp_x16;
 		cstate->dsc_sink_cap.native_420 = 0;
 		memcpy(&cstate->pps, dsi2->pps, sizeof(struct drm_dsc_picture_parameter_set));
 	}
