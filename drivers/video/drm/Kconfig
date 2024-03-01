@@ -216,3 +216,12 @@ config ROCKCHIP_CUBIC_LUT_SIZE
 	default 0
 	help
 	  Used to calc cubic lut size.
+
+config ROCKCHIP_DISPLAY_IN_VIDCONSOLE
+	bool "Rockchip display in video console mode"
+	depends on DRM_ROCKCHIP
+	default n
+	help
+	  Used to enable display in video console mode.
+	  This mode can be used to print text info on screen.
+

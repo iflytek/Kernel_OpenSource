@@ -36,6 +36,7 @@
 #include <dm/of_access.h>
 #include <dm/ofnode.h>
 #include <asm/io.h>
+#include <video_font.h>
 
 #define DRIVER_VERSION	"v1.0.1"
 
@@ -1168,6 +1169,9 @@ static int display_logo(struct display_state *state)
 	struct logo_info *logo = &state->logo;
 	int hdisplay, vdisplay, ret;
 
+	if (state->is_init)
+		return 0;
+
 	ret = display_init(state);
 	if (!state->is_init || ret)
 		return -ENODEV;
@@ -1595,15 +1599,60 @@ free_bmp_data:
 #endif
 }
 
-void rockchip_show_fbbase(ulong fbbase)
+#ifdef CONFIG_ROCKCHIP_DISPLAY_IN_VIDCONSOLE
+#define VIDEO_FONT_MAX_COLUMN_SIZE (DRM_ROCKCHIP_FB_WIDTH / VIDEO_FONT_WIDTH)
+#define VIDEO_FONT_MAX_ROW_SIZE (DRM_ROCKCHIP_FB_HEIGHT / VIDEO_FONT_HEIGHT)
+static bool video_console_enable(void)
 {
+	return false;
+}
+
+void lcd_print_line(char *line, bool is_mid_align)
+{
+	int line_start = 0;
+	char cmd[VIDEO_FONT_MAX_COLUMN_SIZE] = {0};
+	static int row = 0;
+
+	if (row >= VIDEO_FONT_MAX_ROW_SIZE) {
+		printf("the display exceed max rows %d\n", VIDEO_FONT_MAX_ROW_SIZE);
+		return;
+	}
+	if (line) {
+		int len = strlen(line);
+
+		if (is_mid_align)
+			line_start = (len < VIDEO_FONT_MAX_COLUMN_SIZE) ? ((VIDEO_FONT_MAX_COLUMN_SIZE - len) / 2) : 0;
+
+		sprintf(cmd, "setcurs %d %d", line_start * VIDEO_FONT_WIDTH,
+			row * VIDEO_FONT_HEIGHT);
+		run_command(cmd, 0);
+		if (len > VIDEO_FONT_MAX_COLUMN_SIZE) {
+			char tmp[VIDEO_FONT_MAX_COLUMN_SIZE + 16] = {0};
+
+			printf("exceed max column, only print %d columns\n",
+			      VIDEO_FONT_MAX_COLUMN_SIZE);
+			memcpy(tmp, line, VIDEO_FONT_MAX_COLUMN_SIZE);
+			sprintf(cmd, "lcdputs \'%s\'", tmp);
+		} else {
+			sprintf(cmd, "lcdputs \'%s\'", line);
+		}
+		run_command(cmd, 0);
+		row++;
+	}
+}
+#endif
+
+void rockchip_show_fbbase(struct udevice *dev)
+{
+	struct video_priv *uc_priv = dev_get_uclass_priv(dev);
+	struct video_uc_platdata *plat = dev_get_uclass_platdata(dev);
 	struct display_state *s;
 
 	list_for_each_entry(s, &rockchip_display_list, head) {
 		s->logo.mode = ROCKCHIP_DISPLAY_FULLSCREEN;
-		s->logo.mem = (char *)fbbase;
-		s->logo.width = DRM_ROCKCHIP_FB_WIDTH;
-		s->logo.height = DRM_ROCKCHIP_FB_HEIGHT;
+		s->logo.mem = (char *)plat->base;
+		s->logo.width = uc_priv->xsize;
+		s->logo.height = uc_priv->ysize;
 		s->logo.bpp = 32;
 		s->logo.ymirror = 0;
 
@@ -2106,7 +2155,6 @@ static int rockchip_display_probe(struct udevice *dev)
 	data->phy_init = false;
 
 	init_display_buffer(plat->base);
-
 	route_node = dev_read_subnode(dev, "route");
 	if (!ofnode_valid(route_node))
 		return -ENODEV;
@@ -2287,11 +2335,16 @@ static int rockchip_display_probe(struct udevice *dev)
 	uc_priv->ysize = DRM_ROCKCHIP_FB_HEIGHT;
 	uc_priv->bpix = VIDEO_BPP32;
 
-	#ifdef CONFIG_DRM_ROCKCHIP_VIDEO_FRAMEBUFFER
-	rockchip_show_fbbase(plat->base);
-	video_set_flush_dcache(dev, true);
-	#endif
-
+#ifdef CONFIG_ROCKCHIP_DISPLAY_IN_VIDCONSOLE
+	/*
+	 * These mode is used to display text info on screen.
+	 */
+	if ((uc_priv->xsize > 0) && (uc_priv->ysize > 0) &&
+		video_console_enable()) {
+		rockchip_show_fbbase(dev);
+		video_set_flush_dcache(dev, true);
+	}
+#endif
 	return 0;
 }
 
