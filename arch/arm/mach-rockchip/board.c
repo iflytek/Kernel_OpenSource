@@ -374,6 +374,10 @@ static void cmdline_handle(void)
 
 int board_late_init(void)
 {
+#ifdef CONFIG_DRM_ROCKCHIP
+	int boot_mode = rockchip_get_boot_mode();
+#endif
+
 #ifdef CONFIG_ROCKCHIP_SET_ETHADDR
 	rockchip_set_ethaddr();
 #endif
@@ -396,7 +400,12 @@ int board_late_init(void)
 #endif
 
 #ifdef CONFIG_DRM_ROCKCHIP
-	rockchip_show_logo();
+#ifdef CONFIG_CMD_STRESSAPPTEST
+	if (boot_mode == BOOT_MODE_DDRTEST)
+		run_command("stressapptest", 0);
+	else
+#endif
+		rockchip_show_logo();
 #endif
 #ifdef CONFIG_ROCKCHIP_EINK_DISPLAY
 	rockchip_eink_show_uboot_logo();
