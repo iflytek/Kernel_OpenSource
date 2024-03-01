@@ -166,6 +166,10 @@ int rockchip_get_boot_mode(void)
 		printf("boot mode: bootloader\n");
 		boot_mode[PH] = BOOT_MODE_BOOTLOADER;
 		clear_boot_reg = 1;
+	} else if (reg_boot_mode == BOOT_DDRTEST) {
+		printf("boot mode: ddrtest\n");
+		boot_mode[PH] = BOOT_MODE_DDRTEST;
+		clear_boot_reg = 1;
 	} else if (misc_require_recovery(bcb_offset, &recovery_msg)) {
 		printf("boot mode: recovery (misc)\n");
 		boot_mode[PM] = BOOT_MODE_RECOVERY;
