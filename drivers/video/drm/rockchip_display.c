@@ -1604,6 +1604,12 @@ free_bmp_data:
 #define VIDEO_FONT_MAX_ROW_SIZE (DRM_ROCKCHIP_FB_HEIGHT / VIDEO_FONT_HEIGHT)
 static bool video_console_enable(void)
 {
+	int boot_mode = rockchip_get_boot_mode();
+
+	if (boot_mode == BOOT_MODE_DDRTEST) {
+		return true;
+	}
+
 	return false;
 }
 
