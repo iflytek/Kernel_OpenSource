@@ -17,10 +17,13 @@
  */
 
 #include <common.h>
+#include <asm/unaligned.h>
+#include <boot_rkimg.h>
 #include <amp.h>
 #include <div64.h>
 #include <malloc.h>
 #include <asm/arch/rockchip_smccc.h>
+#include <video_rockchip.h>
 #include "stressapptest.h"
 #include "../ddr_tool_common.h"
 
@@ -422,6 +425,9 @@ static bool cpu_init_finish[CPU_NUM_MAX];
 static bool cpu_test_finish[CPU_NUM_MAX];
 static bool pattern_page_init_finish;
 
+static bool print_info_on_screen;
+static char print_buf[128];
+
 #if (CPU_NUM_MAX > 1)
 static ulong test_count = 0;
 static ulong __gd;	/* set r9/x18 of secondary cpu to gd addr */
@@ -677,9 +683,9 @@ static u32 block_mis_search(void *dst_addr, struct pattern *src_pattern, char *i
 		if (read != expected) {
 			flush_dcache_range((ulong)&dst_mem[i], (ulong)&dst_mem[i + 1]);
 			reread = dst_mem[i];
-
+#ifndef CONFIG_SYS_DCACHE_OFF
 			lock_byte_mutex(&print_mutex);
-
+#endif
 			print_time_stamp();
 			printf("%s Hardware Error: miscompare on CPU %d at 0x%lx:\n",
 			       item, cpu_id, (ulong)&dst_mem[i]);
@@ -694,19 +700,60 @@ static u32 block_mis_search(void *dst_addr, struct pattern *src_pattern, char *i
 			if (reread == expected)
 				printf(" read error");
 			printf("\n");
+			if (print_info_on_screen) {
+				memset(print_buf, 0, 128);
+				snprintf(print_buf, 128, "%s Hardware Error: miscompare on CPU %d at 0x%lx:\n",
+						 item, cpu_id, (ulong)&dst_mem[i]);
+				lcd_print_line(print_buf, true);
 
+				memset(print_buf, 0, 128);
+				snprintf(print_buf, 128, "	read:    0x%08x\n", read);
+				lcd_print_line(print_buf, true);
+
+				memset(print_buf, 0, 128);
+				snprintf(print_buf, 128, "	reread:  0x%08x(reread^read:0x%08x)\n",
+						 reread, reread ^ read);
+				lcd_print_line(print_buf, true);
+
+				memset(print_buf, 0, 128);
+				snprintf(print_buf, 128, "	expected:0x%08x(expected^read:0x%08x)\n",
+						 expected, expected ^ read);
+				lcd_print_line(print_buf, true);
+
+				memset(print_buf, 0, 128);
+				snprintf(print_buf, 128, "	\'%s%s%d\'", src_pattern->pat->name,
+						 src_pattern->inv ? "~" : "",
+						 32 << src_pattern->repeat);
+				lcd_print_line(print_buf, true);
+
+				memset(print_buf, 0, 128);
+				snprintf(print_buf, 128, " read error");
+				lcd_print_line(print_buf, true);
+			}
 			/* Dump data around the error address */
 			print_addr = &dst_mem[i] - 64;
-			for (j = 0; j < 128; j += 8)
+			for (j = 0; j < 128; j += 8) {
 				printf("  [0x%010lx] 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x\n",
 				       (ulong)(print_addr + j),
 				       *(print_addr + j), *(print_addr + j + 1),
 				       *(print_addr + j + 2), *(print_addr + j + 3),
 				       *(print_addr + j + 4), *(print_addr + j + 5),
 				       *(print_addr + j + 6), *(print_addr + j + 7));
+				if (print_info_on_screen) {
+					memset(print_buf, 0, 128);
+					snprintf(print_buf, 128, "  [0x%010lx] 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x\n",
+							 (ulong)(print_addr + j),
+							 *(print_addr + j), *(print_addr + j + 1),
+							 *(print_addr + j + 2), *(print_addr + j + 3),
+							 *(print_addr + j + 4), *(print_addr + j + 5),
+							 *(print_addr + j + 6), *(print_addr + j + 7));
+					lcd_print_line(print_buf, true);
+				}
+			}
 
+#ifndef CONFIG_SYS_DCACHE_OFF
 			unlock_byte_mutex(&print_mutex);
-
+#endif
 			/* fix the error */
 			dst_mem[i] = expected;
 			err++;
@@ -715,9 +762,13 @@ static u32 block_mis_search(void *dst_addr, struct pattern *src_pattern, char *i
 	}
 
 	if (err == 0) {
+#ifndef CONFIG_SYS_DCACHE_OFF
 		lock_byte_mutex(&print_mutex);
+#endif
 		printf("%s ERROR detected but cannot find mismatch data (maybe read error).\n", item);
+#ifndef CONFIG_SYS_DCACHE_OFF
 		unlock_byte_mutex(&print_mutex);
+#endif
 	}
 
 	return err;
@@ -1093,11 +1144,14 @@ static int doing_stressapptest(void)
 #endif
 
 	pre_10s = (u32)(run_time_us() / 1000000 / 10);
+#ifndef CONFIG_SYS_DCACHE_OFF
 	lock_byte_mutex(&print_mutex);
+#endif
 	print_time_stamp();
 	printf("Start StressAppTest in U-Boot:\n");
+#ifndef CONFIG_SYS_DCACHE_OFF
 	unlock_byte_mutex(&print_mutex);
-
+#endif
 	while (run_time_us() < test_time_us) {
 		if (rand() % 2 == 0)
 			cpu_copy_err[0] += page_copy(&sat, 0);
@@ -1108,10 +1162,15 @@ static int doing_stressapptest(void)
 		now_10s = (u32)(run_time_us() / 1000000 / 10);
 		if (now_10s > pre_10s) {
 			pre_10s = now_10s;
+#ifndef CONFIG_SYS_DCACHE_OFF
 			lock_byte_mutex(&print_mutex);
+#endif
 			print_time_stamp();
 			printf("Seconds remaining: %d\n", (u32)(test_time_us / 1000000 - now_10s * 10));
+
+#ifndef CONFIG_SYS_DCACHE_OFF
 			unlock_byte_mutex(&print_mutex);
+#endif
 		}
 	}
 
@@ -1120,10 +1179,14 @@ static int doing_stressapptest(void)
 		while (cpu_test_finish[i] == 0) {
 			if ((u32)(run_time_us() / 1000000 / 10) > pre_10s + 6) {
 				/* wait for secondary CPU in 60s */
+#ifndef CONFIG_SYS_DCACHE_OFF
 				lock_byte_mutex(&print_mutex);
+#endif
 				print_time_stamp();
 				printf("ERROR: Cannot wait for CPU%d to finish!\n", i);
+#ifndef CONFIG_SYS_DCACHE_OFF
 				unlock_byte_mutex(&print_mutex);
+#endif
 				cpu_no_response_err++;
 				break;
 			}
@@ -1141,11 +1204,25 @@ static int doing_stressapptest(void)
 	}
 	print_time_stamp();
 	printf("StressAppTest Result: ");
-	if (all_copy_err == 0 && all_inv_err == 0 && cpu_no_response_err == 0)
+	if (print_info_on_screen)
+		lcd_print_line("StressAppTest Result: ", true);
+	if (all_copy_err == 0 && all_inv_err == 0 && cpu_no_response_err == 0) {
 		printf("Pass.\n");
-	else
+		if (print_info_on_screen) {
+			lcd_print_line("Pass.", true);
+			mdelay(3000);
+			do_reset(NULL, 0, 0, NULL);
+		}
+	} else {
 		printf("FAIL!\nStressAppTest detects %d copy errors, %d inv errors.\n",
 		       all_copy_err, all_inv_err);
+		if (print_info_on_screen) {
+			memset(print_buf, 0, 128);
+			snprintf(print_buf, 128, "FAIL! StressAppTest detects %d copy errors, %d inv errors.", all_copy_err, all_inv_err);
+			lcd_print_line(print_buf, true);
+			while(1);
+		}
+	}
 
 out:
 	free(page_info);
@@ -1187,6 +1264,24 @@ static int do_stressapptest(cmd_tbl_t *cmdtp, int flag, int argc, char *const ar
 			return CMD_RET_USAGE;
 		if (page_size_kb < 1)
 			page_size_kb = 1024;
+	}
+
+	if (BOOT_MODE_DDRTEST == rockchip_get_boot_mode()) {
+		static char *stressapptest_str[] = {
+			"=====================================================",
+			"                    DDR TEST MODE                    ",
+			"=====================================================",
+			"Device is doing stressapptest, will hang if test error",
+			"and reboot if test successful",
+		};
+		int len = ARRAY_SIZE(stressapptest_str);
+		int row;
+
+		for (row = 0; row < len; row++)
+			lcd_print_line(stressapptest_str[row], true);
+
+		print_info_on_screen = true;
+		test_time_sec = 120;
 	}
 
 	sat.page_size_byte = page_size_kb << 10;
