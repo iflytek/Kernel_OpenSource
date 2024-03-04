@@ -902,7 +902,7 @@ unlock:
 	 * the aux may be not ready which will cause aux error. Adding
 	 * delay to avoid this issue.
 	 */
-	usleep_range(10000, 11000);
+	usleep_range(20000, 21000);
 	return ret;
 }
 
