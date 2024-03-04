@@ -900,6 +900,7 @@
 			native-mode = <&dsi0_timing0>;
 			dsi0_timing0: timing0 {
 #if 0
+				/* 3024x2016@60 */
 				clock-frequency = <503000000>;
 				hactive = <3024>;
 				vactive = <2016>;
@@ -915,6 +916,7 @@
 				pixelclk-active = <0>;
 
 #else
+				/* 3024x2016@120  */
 				clock-frequency = <849000000>;
 				hactive = <3024>;
 				vactive = <2016>;
@@ -981,7 +983,7 @@
 
 &route_dsi0 {
 	connect = <&vp2_out_dsi0>;
-	status = "disabled";
+	status = "okay";
 };
 
 &gpu {
@@ -1882,6 +1884,8 @@
 };
 
 &vp2 {
+	/delete-property/ assigned-clocks;
+	/delete-property/ assigned-clock-parents;
 	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER2 | 1 << ROCKCHIP_VOP2_ESMART2)>;
 	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART2>;
 };
