@@ -2117,6 +2117,8 @@
 			mode-ums = <BOOT_UMS>;
 			mode-panic = <BOOT_PANIC>;
 			mode-watchdog = <BOOT_WATCHDOG>;
+			/* add a mode to do stressapptest in uboot */
+			mode-ddrtest = <BOOT_DDRTEST>;
 		};
 	};
 
