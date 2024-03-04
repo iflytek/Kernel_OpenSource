@@ -20,5 +20,11 @@
 #define BOOT_CHARGING		(REBOOT_FLAG + 11)
 /* enter usb mass storage mode */
 #define BOOT_UMS		(REBOOT_FLAG + 12)
+/*
+ * Reboot to u-boot and start stressapptest in u-boot.
+ * The stressapptest in u-boot can test almast entire
+ * memory space.
+ */
+#define BOOT_DDRTEST		(REBOOT_FLAG + 16)
 
 #endif
