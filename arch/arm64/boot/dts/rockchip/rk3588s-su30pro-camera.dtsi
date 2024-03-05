@@ -261,7 +261,7 @@
 		pwdn-gpios = <&aw95016 4 GPIO_ACTIVE_LOW>;
 		avdd-supply = <&avdd2v8_2m>;
 		dovdd-supply = <&camio1v8>;
-		rockchip,camera-module-index = <2>;
+		rockchip,camera-module-index = <1>;
 		rockchip,camera-module-facing = "back";
 		rockchip,camera-module-name = "default";
 		rockchip,camera-module-lens-name = "default";
