@@ -34,6 +34,22 @@
 	status = "okay";
 };
 
+&spi0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi0m2_cs0 &spi0m2_pins>;
+	//num-cs = <1>;
+	novatek@0 {
+		compatible = "novatek,NVT-ts-spi";
+		reg = <0>;
+		status = "ok";
+		spi-max-frequency = <9600000>;
+		//novatek,reset-gpio = <&gpio3 RK_PC1 GPIO_ACTIVE_LOW>;
+		novatek,irq-gpio = <&gpio0 RK_PD3 GPIO_ACTIVE_LOW>;
+		novatek,pen-support;
+	};
+};
+
 &i2c4 {
 	status = "okay";
 	pinctrl-names = "default";
