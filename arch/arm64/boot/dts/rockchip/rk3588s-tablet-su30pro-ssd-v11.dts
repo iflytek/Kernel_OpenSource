@@ -34,6 +34,10 @@
 	status = "okay";
 };
 
+&dmc {
+	/delete-property/ wait-mode;
+};
+
 &spi0 {
 	status = "okay";
 	pinctrl-names = "default";
