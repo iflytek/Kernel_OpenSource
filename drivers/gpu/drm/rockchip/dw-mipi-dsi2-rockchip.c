@@ -246,8 +246,6 @@ struct dw_mipi_dsi2 {
 	struct phy *dcphy;
 	union phy_configure_opts phy_opts;
 
-	bool disable_hold_mode;
-	bool auto_calc_mode;
 	bool c_option;
 	bool scrambling_en;
 	unsigned int slice_width;
@@ -272,16 +270,13 @@ struct dw_mipi_dsi2 {
 	u32 lanes;
 	u32 format;
 	unsigned long mode_flags;
-	u64 mipi_pixel_rate;
+
 	const struct dw_mipi_dsi2_plat_data *pdata;
 	struct rockchip_drm_sub_dev sub_dev;
 
 	struct gpio_desc *te_gpio;
-
-	/* split with other display interface */
-	bool dual_connector_split;
-	bool left_display;
-	u32 split_area;
+	bool user_split_mode;
+	struct drm_property *user_split_mode_prop;
 };
 
 static inline struct dw_mipi_dsi2 *host_to_dsi2(struct mipi_dsi_host *host)
@@ -455,8 +450,7 @@ static void dw_mipi_dsi2_post_disable(struct dw_mipi_dsi2 *dsi2)
 		dw_mipi_dsi2_post_disable(dsi2->slave);
 }
 
-static void dw_mipi_dsi2_encoder_atomic_disable(struct drm_encoder *encoder,
-						struct drm_atomic_state *state)
+static void dw_mipi_dsi2_encoder_disable(struct drm_encoder *encoder)
 {
 	struct dw_mipi_dsi2 *dsi2 = encoder_to_dsi2(encoder);
 	struct drm_crtc *crtc = encoder->crtc;
@@ -611,8 +605,9 @@ static void dw_mipi_dsi2_phy_clk_mode_cfg(struct dw_mipi_dsi2 *dsi2)
 
 static void dw_mipi_dsi2_phy_ratio_cfg(struct dw_mipi_dsi2 *dsi2)
 {
+	struct drm_display_mode *mode = &dsi2->mode;
 	u64 sys_clk = clk_get_rate(dsi2->sys_clk);
-	u64 ipi_clk, phy_hsclk;
+	u64 pixel_clk, ipi_clk, phy_hsclk;
 	u64 tmp;
 
 	/*
@@ -626,9 +621,8 @@ static void dw_mipi_dsi2_phy_ratio_cfg(struct dw_mipi_dsi2 *dsi2)
 		phy_hsclk = DIV_ROUND_CLOSEST_ULL(dsi2->lane_hs_rate * MSEC_PER_SEC, 16);
 
 	/* IPI_RATIO_MAN_CFG = PHY_HSTX_CLK / IPI_CLK */
-	ipi_clk = dsi2->mipi_pixel_rate;
-	if (!sys_clk || !ipi_clk)
-		return;
+	pixel_clk = mode->crtc_clock * MSEC_PER_SEC;
+	ipi_clk = pixel_clk / 4;
 
 	tmp = DIV_ROUND_CLOSEST_ULL(phy_hsclk << 16, ipi_clk);
 	regmap_write(dsi2->regmap, DSI2_PHY_IPI_RATIO_MAN_CFG,
@@ -668,10 +662,6 @@ static void dw_mipi_dsi2_phy_init(struct dw_mipi_dsi2 *dsi2)
 {
 	dw_mipi_dsi2_phy_mode_cfg(dsi2);
 	dw_mipi_dsi2_phy_clk_mode_cfg(dsi2);
-
-	if (dsi2->auto_calc_mode)
-		return;
-
 	dw_mipi_dsi2_phy_ratio_cfg(dsi2);
 	dw_mipi_dsi2_lp2hs_or_hs2lp_cfg(dsi2);
 
@@ -697,32 +687,26 @@ static void dw_mipi_dsi2_tx_option_set(struct dw_mipi_dsi2 *dsi2)
 
 static void dw_mipi_dsi2_ipi_color_coding_cfg(struct dw_mipi_dsi2 *dsi2)
 {
-	u32 val, ipi_depth;
+	u32 val, color_depth;
 
 	switch (dsi2->format) {
 	case MIPI_DSI_FMT_RGB666:
 	case MIPI_DSI_FMT_RGB666_PACKED:
-		ipi_depth = IPI_DEPTH_6_BITS;
+		color_depth = IPI_DEPTH_6_BITS;
 		break;
 	case MIPI_DSI_FMT_RGB565:
-		ipi_depth = IPI_DEPTH_5_6_5_BITS;
-		break;
-	case MIPI_DSI_FMT_RGB101010:
-		ipi_depth = IPI_DEPTH_10_BITS;
+		color_depth = IPI_DEPTH_5_6_5_BITS;
 		break;
 	case MIPI_DSI_FMT_RGB888:
 	default:
-		ipi_depth = IPI_DEPTH_8_BITS;
+		color_depth = IPI_DEPTH_8_BITS;
 		break;
 	}
 
-	if (dsi2->dsc_enable)
-		ipi_depth = IPI_DEPTH_8_BITS;
-
-	val = IPI_DEPTH(ipi_depth) |
+	val = IPI_DEPTH(color_depth) |
 	      IPI_FORMAT(dsi2->dsc_enable ? IPI_FORMAT_DSC : IPI_FORMAT_RGB);
 	regmap_write(dsi2->regmap, DSI2_IPI_COLOR_MAN_CFG, val);
-	grf_field_write(dsi2, IPI_COLOR_DEPTH, ipi_depth);
+	grf_field_write(dsi2, IPI_COLOR_DEPTH, color_depth);
 
 	if (dsi2->dsc_enable)
 		grf_field_write(dsi2, IPI_FORMAT, IPI_FORMAT_DSC);
@@ -745,9 +729,6 @@ static void dw_mipi_dsi2_ipi_set(struct dw_mipi_dsi2 *dsi2)
 	regmap_write(dsi2->regmap, DSI2_IPI_PIX_PKT_CFG, MAX_PIX_PKT(val));
 
 	dw_mipi_dsi2_ipi_color_coding_cfg(dsi2);
-
-	if (dsi2->auto_calc_mode)
-		return;
 
 	/*
 	 * if the controller is intended to operate in data stream mode,
@@ -822,7 +803,7 @@ static void dw_mipi_dsi2_pre_enable(struct dw_mipi_dsi2 *dsi2)
 
 	/* there may be some timeout registers may be configured if desired */
 
-	dw_mipi_dsi2_work_mode(dsi2, dsi2->auto_calc_mode ? 0 : MANUAL_MODE_EN);
+	dw_mipi_dsi2_work_mode(dsi2, MANUAL_MODE_EN);
 	dw_mipi_dsi2_phy_init(dsi2);
 	dw_mipi_dsi2_tx_option_set(dsi2);
 	dw_mipi_dsi2_irq_enable(dsi2, 1);
@@ -845,19 +826,7 @@ static void dw_mipi_dsi2_pre_enable(struct dw_mipi_dsi2 *dsi2)
 
 static void dw_mipi_dsi2_enable(struct dw_mipi_dsi2 *dsi2)
 {
-	u32 mode;
-	int ret;
-
 	dw_mipi_dsi2_ipi_set(dsi2);
-
-	if (dsi2->auto_calc_mode) {
-		regmap_write(dsi2->regmap, DSI2_MODE_CTRL, AUTOCALC_MODE);
-		ret = regmap_read_poll_timeout(dsi2->regmap, DSI2_MODE_STATUS,
-					       mode, mode == IDLE_MODE,
-					       1000, MODE_STATUS_TIMEOUT_US);
-		if (ret < 0)
-			dev_err(dsi2->dev, "auto calculation training failed\n");
-	}
 
 	if (dsi2->mode_flags & MIPI_DSI_MODE_VIDEO)
 		dw_mipi_dsi2_set_vid_mode(dsi2);
@@ -868,82 +837,9 @@ static void dw_mipi_dsi2_enable(struct dw_mipi_dsi2 *dsi2)
 		dw_mipi_dsi2_enable(dsi2->slave);
 }
 
-static void dw_mipi_dsi2_get_mipi_pixel_clk(struct dw_mipi_dsi2 *dsi2,
-					    struct rockchip_crtc_state *s)
-{
-	struct drm_display_mode *mode = &dsi2->mode;
-	u8 k = dsi2->slave ? 2 : 1;
-
-	/* 1.When MIPI works in uncompressed mode:
-	 * (Video Timing Pixel Rate)/(4)=(MIPI Pixel ClockxK)=(dclk_out×K)=dclk_core
-	 * 2.When MIPI works in compressed mode:
-	 * MIPI Pixel Clock = cds_clk / 2
-	 * MIPI is configured as double channel display mode, K=2, otherwise K=1.
-	 */
-	if (dsi2->dsc_enable) {
-		dsi2->mipi_pixel_rate = s->dsc_cds_clk_rate / 2;
-		if (dsi2->slave)
-			dsi2->slave->mipi_pixel_rate = dsi2->mipi_pixel_rate;
-
-		return;
-	}
-
-	dsi2->mipi_pixel_rate = (mode->crtc_clock * MSEC_PER_SEC) / (4 * k);
-	if (dsi2->slave)
-		dsi2->slave->mipi_pixel_rate = dsi2->mipi_pixel_rate;
-}
-
-static int dw_mipi_dsi2_encoder_mode_set(struct dw_mipi_dsi2 *dsi2,
-					 struct drm_atomic_state *state)
-{
-	struct drm_encoder *encoder = &dsi2->encoder;
-	struct drm_connector *connector;
-	struct drm_connector_state *conn_state;
-	struct drm_crtc_state *crtc_state;
-	struct rockchip_crtc_state *vcstate;
-	const struct drm_display_mode *adjusted_mode;
-	struct drm_display_mode *mode = &dsi2->mode;
-
-	connector = drm_atomic_get_new_connector_for_encoder(state, encoder);
-	if (!connector)
-		return -ENODEV;
-
-	conn_state = drm_atomic_get_new_connector_state(state, connector);
-	if (!conn_state)
-		return -ENODEV;
-
-	crtc_state = drm_atomic_get_new_crtc_state(state, conn_state->crtc);
-	if (!crtc_state) {
-		dev_err(dsi2->dev, "failed to get crtc state\n");
-		return -ENODEV;
-	}
-
-	vcstate = to_rockchip_crtc_state(crtc_state);
-	adjusted_mode = &crtc_state->adjusted_mode;
-	drm_mode_copy(mode, adjusted_mode);
-
-	if (dsi2->dual_connector_split)
-		drm_mode_convert_to_origin_mode(mode);
-
-	if (dsi2->slave)
-		drm_mode_copy(&dsi2->slave->mode, mode);
-
-	dw_mipi_dsi2_get_mipi_pixel_clk(dsi2, vcstate);
-
-	return 0;
-}
-
-static void dw_mipi_dsi2_encoder_atomic_enable(struct drm_encoder *encoder,
-					       struct drm_atomic_state *state)
+static void dw_mipi_dsi2_encoder_enable(struct drm_encoder *encoder)
 {
 	struct dw_mipi_dsi2 *dsi2 = encoder_to_dsi2(encoder);
-	int ret;
-
-	ret = dw_mipi_dsi2_encoder_mode_set(dsi2, state);
-	if (ret) {
-		dev_err(dsi2->dev, "failed to set dsi2 mode\n");
-		return;
-	}
 
 	dw_mipi_dsi2_get_lane_rate(dsi2);
 
@@ -971,37 +867,34 @@ static void dw_mipi_dsi2_encoder_atomic_enable(struct drm_encoder *encoder,
 
 static int
 dw_mipi_dsi2_encoder_atomic_check(struct drm_encoder *encoder,
-				  struct drm_crtc_state *crtc_state,
-				  struct drm_connector_state *conn_state)
+				 struct drm_crtc_state *crtc_state,
+				 struct drm_connector_state *conn_state)
 {
 
 	struct rockchip_crtc_state *s = to_rockchip_crtc_state(crtc_state);
 	struct dw_mipi_dsi2 *dsi2 = encoder_to_dsi2(encoder);
 	struct drm_connector *connector = conn_state->connector;
 	struct drm_display_info *info = &connector->display_info;
-	u16 dsc_bpp_x16;
 
 	switch (dsi2->format) {
-	case MIPI_DSI_FMT_RGB101010:
-		s->output_mode = ROCKCHIP_OUT_MODE_AAAA;
-		s->bus_format = MEDIA_BUS_FMT_RGB101010_1X30;
-		break;
 	case MIPI_DSI_FMT_RGB888:
 		s->output_mode = ROCKCHIP_OUT_MODE_P888;
-		s->bus_format = MEDIA_BUS_FMT_RGB888_1X24;
 		break;
 	case MIPI_DSI_FMT_RGB666:
 		s->output_mode = ROCKCHIP_OUT_MODE_P666;
-		s->bus_format = MEDIA_BUS_FMT_RGB666_1X18;
 		break;
 	case MIPI_DSI_FMT_RGB565:
 		s->output_mode = ROCKCHIP_OUT_MODE_P565;
-		s->bus_format = MEDIA_BUS_FMT_RGB565_1X16;
 		break;
 	default:
 		WARN_ON(1);
 		return -EINVAL;
 	}
+
+	if (info->num_bus_formats)
+		s->bus_format = info->bus_formats[0];
+	else
+		s->bus_format = MEDIA_BUS_FMT_RGB888_1X24;
 
 	s->output_type = DRM_MODE_CONNECTOR_DSI;
 	s->output_if |= dsi2->id ? VOP_OUTPUT_IF_MIPI1 : VOP_OUTPUT_IF_MIPI0;
@@ -1013,7 +906,7 @@ dw_mipi_dsi2_encoder_atomic_check(struct drm_encoder *encoder,
 	if (!(dsi2->mode_flags & MIPI_DSI_MODE_VIDEO)) {
 		s->output_flags |= ROCKCHIP_OUTPUT_MIPI_DS_MODE;
 		s->soft_te = dsi2->te_gpio ? true : false;
-		s->hold_mode = dsi2->disable_hold_mode ? false : true;
+		s->hold_mode = true;
 	}
 
 	if (dsi2->slave) {
@@ -1024,34 +917,32 @@ dw_mipi_dsi2_encoder_atomic_check(struct drm_encoder *encoder,
 		s->output_if |= VOP_OUTPUT_IF_MIPI1;
 	}
 
-	if (dsi2->dual_connector_split) {
-		s->output_flags |= ROCKCHIP_OUTPUT_DUAL_CONNECTOR_SPLIT_MODE;
-
-		if (dsi2->left_display)
-			s->output_if_left_panel |= dsi2->id ?
-						   VOP_OUTPUT_IF_MIPI1 :
-						   VOP_OUTPUT_IF_MIPI0;
-	}
-
 	if (dsi2->dsc_enable) {
-		if (!dsi2->pps)
-			return -EINVAL;
-
-		dsc_bpp_x16 = ((dsi2->pps->pps_4 & 0x3) << 8) |
-			      dsi2->pps->bits_per_pixel_low;
-
 		s->dsc_enable = 1;
 		s->dsc_sink_cap.version_major = dsi2->version_major;
 		s->dsc_sink_cap.version_minor = dsi2->version_minor;
 		s->dsc_sink_cap.slice_width = dsi2->slice_width;
 		s->dsc_sink_cap.slice_height = dsi2->slice_height;
-		s->dsc_sink_cap.target_bits_per_pixel_x16 = dsc_bpp_x16;
+		/* only can support rgb888 panel now */
+		s->dsc_sink_cap.target_bits_per_pixel_x16 = 8 << 4;
 		s->dsc_sink_cap.native_420 = 0;
 
 		memcpy(&s->pps, dsi2->pps, sizeof(struct drm_dsc_picture_parameter_set));
 	}
 
 	return 0;
+}
+
+static void
+dw_mipi_dsi2_encoder_atomic_mode_set(struct drm_encoder *encoder,
+				    struct drm_crtc_state *crtc_state,
+				    struct drm_connector_state *connector_state)
+{
+	struct dw_mipi_dsi2 *dsi2 = encoder_to_dsi2(encoder);
+
+	drm_mode_copy(&dsi2->mode, &crtc_state->adjusted_mode);
+	if (dsi2->slave)
+		drm_mode_copy(&dsi2->slave->mode, &crtc_state->adjusted_mode);
 }
 
 static void dw_mipi_dsi2_loader_protect(struct dw_mipi_dsi2 *dsi2, bool on)
@@ -1074,7 +965,7 @@ static void dw_mipi_dsi2_loader_protect(struct dw_mipi_dsi2 *dsi2, bool on)
 		dw_mipi_dsi2_loader_protect(dsi2->slave, on);
 }
 
-static void dw_mipi_dsi2_encoder_loader_protect(struct drm_encoder *encoder,
+static int dw_mipi_dsi2_encoder_loader_protect(struct drm_encoder *encoder,
 					      bool on)
 {
 	struct dw_mipi_dsi2 *dsi2 = encoder_to_dsi2(encoder);
@@ -1083,13 +974,16 @@ static void dw_mipi_dsi2_encoder_loader_protect(struct drm_encoder *encoder,
 		panel_simple_loader_protect(dsi2->panel);
 
 	dw_mipi_dsi2_loader_protect(dsi2, on);
+
+	return 0;
 }
 
 static const struct drm_encoder_helper_funcs
 dw_mipi_dsi2_encoder_helper_funcs = {
-	.atomic_enable = dw_mipi_dsi2_encoder_atomic_enable,
-	.atomic_disable = dw_mipi_dsi2_encoder_atomic_disable,
+	.enable = dw_mipi_dsi2_encoder_enable,
+	.disable = dw_mipi_dsi2_encoder_disable,
 	.atomic_check = dw_mipi_dsi2_encoder_atomic_check,
+	.atomic_mode_set = dw_mipi_dsi2_encoder_atomic_mode_set,
 };
 
 static int dw_mipi_dsi2_connector_get_modes(struct drm_connector *connector)
@@ -1171,32 +1065,6 @@ static void dw_mipi_dsi2_drm_connector_destroy(struct drm_connector *connector)
 	drm_connector_cleanup(connector);
 }
 
-static int
-dw_mipi_dsi2_atomic_connector_get_property(struct drm_connector *connector,
-					   const struct drm_connector_state *state,
-					   struct drm_property *property,
-					   uint64_t *val)
-{
-	struct rockchip_drm_private *private = connector->dev->dev_private;
-	struct dw_mipi_dsi2 *dsi2 = con_to_dsi2(connector);
-
-	if (property == private->split_area_prop) {
-		switch (dsi2->split_area) {
-		case 1:
-			*val = ROCKCHIP_DRM_SPLIT_LEFT_SIDE;
-			break;
-		case 2:
-			*val = ROCKCHIP_DRM_SPLIT_RIGHT_SIDE;
-			break;
-		default:
-			*val = ROCKCHIP_DRM_SPLIT_UNSET;
-			break;
-		}
-	}
-
-	return 0;
-}
-
 static const struct drm_connector_funcs dw_mipi_dsi2_atomic_connector_funcs = {
 	.fill_modes = drm_helper_probe_single_connector_modes,
 	.detect = dw_mipi_dsi2_connector_detect,
@@ -1204,7 +1072,6 @@ static const struct drm_connector_funcs dw_mipi_dsi2_atomic_connector_funcs = {
 	.reset = drm_atomic_helper_connector_reset,
 	.atomic_duplicate_state = drm_atomic_helper_connector_duplicate_state,
 	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
-	.atomic_get_property = dw_mipi_dsi2_atomic_connector_get_property,
 };
 
 static int dw_mipi_dsi2_dual_channel_probe(struct dw_mipi_dsi2 *dsi2)
@@ -1226,7 +1093,6 @@ static int dw_mipi_dsi2_dual_channel_probe(struct dw_mipi_dsi2 *dsi2)
 		dsi2->slave->master = dsi2;
 		dsi2->lanes /= 2;
 
-		dsi2->slave->auto_calc_mode = dsi2->auto_calc_mode;
 		dsi2->slave->lanes = dsi2->lanes;
 		dsi2->slave->channel = dsi2->channel;
 		dsi2->slave->format = dsi2->format;
@@ -1247,45 +1113,6 @@ static irqreturn_t dw_mipi_dsi2_te_irq_handler(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
-static void dw_mipi_dsi2_pps_check(struct dw_mipi_dsi2 *dsi2,
-				   struct drm_dsc_picture_parameter_set *pps)
-{
-	u8 dsc_version_major, dsc_version_minor, dsc_bpc;
-	u16 dsc_slice_width, dsc_slice_height;
-
-	dsc_version_major = pps->dsc_version >> 4;
-	dsc_version_minor = pps->dsc_version & 0xf;
-	dsc_slice_width = be16_to_cpu(pps->slice_width);
-	dsc_slice_height = be16_to_cpu(pps->slice_height);
-	dsc_bpc = pps->pps_3 >> 4;
-
-	if (dsc_version_major != dsi2->version_major)
-		dev_warn(dsi2->dev, "%s[%d] in dts does not match %s[%d] in pps",
-			"version-major", dsi2->version_major,
-			"dsc_version_major", dsc_version_major);
-
-	if (dsc_version_minor != dsi2->version_minor)
-		dev_warn(dsi2->dev, "%s[%d] in dts does not match %s[%d] in pps",
-			"version-minor", dsi2->version_minor,
-			"dsc_version_minor", dsc_version_minor);
-
-	if (dsc_slice_width != dsi2->slice_width)
-		dev_warn(dsi2->dev, "%s[%d] in dts does not match %s[%d] in pps",
-			"slice-width", dsi2->slice_width,
-			"slice_width", dsc_slice_width);
-
-	if (dsc_slice_height != dsi2->slice_height)
-		dev_warn(dsi2->dev, "%s[%d] in dts does not match %s[%d] in pps",
-			"slice-height", dsi2->slice_height,
-			"slice_height", dsc_slice_height);
-
-	if ((dsc_bpc == 10 && dsi2->format != MIPI_DSI_FMT_RGB101010) ||
-	    (dsc_bpc == 8 && dsi2->format != MIPI_DSI_FMT_RGB888) ||
-	    dsc_bpc > 10)
-		dev_warn(dsi2->dev, "%s in dts does not match %s[%d] in pps",
-			"dsi,format", "bits_per_component", dsc_bpc);
-}
-
 static int dw_mipi_dsi2_get_dsc_params_from_sink(struct dw_mipi_dsi2 *dsi2,
 						 struct drm_panel *panel,
 						 struct drm_bridge *bridge)
@@ -1297,7 +1124,6 @@ static int dw_mipi_dsi2_get_dsc_params_from_sink(struct dw_mipi_dsi2 *dsi2,
 	char *d;
 	uint8_t *dsc_packed_pps;
 	int len;
-	u32 version_major, version_minor;
 
 	if (!panel && !bridge)
 		return -ENODEV;
@@ -1317,15 +1143,10 @@ static int dw_mipi_dsi2_get_dsc_params_from_sink(struct dw_mipi_dsi2 *dsi2,
 		dsi2->slave->dsc_enable = dsi2->dsc_enable;
 	}
 
-	if (!dsi2->dsc_enable)
-		return 0;
-
 	of_property_read_u32(np, "slice-width", &dsi2->slice_width);
 	of_property_read_u32(np, "slice-height", &dsi2->slice_height);
-	of_property_read_u32(np, "version-major", &version_major);
-	of_property_read_u32(np, "version-minor", &version_minor);
-	dsi2->version_major = version_major;
-	dsi2->version_minor = version_minor;
+	of_property_read_u8(np, "version-major", &dsi2->version_major);
+	of_property_read_u8(np, "version-minor", &dsi2->version_minor);
 
 	data = of_get_property(np, "panel-init-sequence", &len);
 	if (!data)
@@ -1357,21 +1178,7 @@ static int dw_mipi_dsi2_get_dsc_params_from_sink(struct dw_mipi_dsi2 *dsi2,
 		len -= header->payload_length;
 	}
 
-	if (!pps) {
-		dev_err(dsi2->dev, "not found dsc pps definition\n");
-		return -EINVAL;
-	}
-
-	dw_mipi_dsi2_pps_check(dsi2, pps);
 	dsi2->pps = pps;
-
-	if (dsi2->slave) {
-		u16 pic_width = be16_to_cpu(pps->pic_width) / 2;
-
-		dsi2->pps->pic_width = cpu_to_be16(pic_width);
-		dev_info(dsi2->dev, "dsc pic_width change from %d to %d\n",
-			 pic_width * 2, pic_width);
-	}
 
 	return 0;
 }
@@ -1411,15 +1218,22 @@ connector_cleanup:
 static int dw_mipi_dsi2_register_sub_dev(struct dw_mipi_dsi2 *dsi2,
 					 struct drm_connector *connector)
 {
-	struct rockchip_drm_private *private;
 	struct device *dev = dsi2->dev;
+	struct drm_property *prop;
+	int ret;
 
-	private = connector->dev->dev_private;
+	prop = drm_property_create_bool(dsi2->drm_dev, DRM_MODE_PROP_IMMUTABLE,
+					"USER_SPLIT_MODE");
+	if (!prop) {
+		ret = -EINVAL;
+		DRM_DEV_ERROR(dev, "create user split mode prop failed\n");
+		goto connector_cleanup;
+	}
 
-	if (dsi2->split_area)
-		drm_object_attach_property(&connector->base,
-					   private->split_area_prop,
-					   dsi2->split_area);
+	dsi2->user_split_mode_prop = prop;
+	drm_object_attach_property(&connector->base,
+				   dsi2->user_split_mode_prop,
+				   dsi2->user_split_mode ? 1 : 0);
 
 	dsi2->sub_dev.connector = connector;
 	dsi2->sub_dev.of_node = dev->of_node;
@@ -1427,6 +1241,11 @@ static int dw_mipi_dsi2_register_sub_dev(struct dw_mipi_dsi2 *dsi2,
 	rockchip_drm_register_sub_dev(&dsi2->sub_dev);
 
 	return 0;
+
+connector_cleanup:
+	connector->funcs->destroy(connector);
+
+	return ret;
 }
 
 static int dw_mipi_dsi2_bind(struct device *dev, struct device *master,
@@ -1744,22 +1563,7 @@ static int dw_mipi_dsi2_probe(struct platform_device *pdev)
 	dsi2->id = id;
 	dsi2->pdata = of_device_get_match_data(dev);
 	platform_set_drvdata(pdev, dsi2);
-
-	if (device_property_read_bool(dev, "auto-calculation-mode"))
-		dsi2->auto_calc_mode = true;
-
-	if (device_property_read_bool(dev, "disable-hold-mode"))
-		dsi2->disable_hold_mode = true;
-
-	if (device_property_read_bool(dev, "dual-connector-split")) {
-		dsi2->dual_connector_split = true;
-
-		if (device_property_read_bool(dev, "left-display"))
-			dsi2->left_display = true;
-	}
-
-	if (device_property_read_u32(dev, "split-area", &dsi2->split_area))
-		dsi2->split_area = 0;
+	dsi2->user_split_mode = device_property_read_bool(dev, "user-split-mode");
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	regs = devm_ioremap_resource(dev, res);
