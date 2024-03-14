@@ -1300,6 +1300,12 @@
 		SYS_STATUS_HDMIRX       DMC_FREQ_LEVEL_HIGH
 		SYS_STATUS_LOW_POWER	DMC_FREQ_LEVEL_LOW
 	>;
+
+	vop-frame-bw-dmc-freq = <
+		/* min_bw(MB/s) max_bw(MB/s) freq(KHz) */
+		0       1200    528000
+		1201    99999   1068000
+	>;
 	auto-freq-en = <1>;
 	status = "okay";
 };
