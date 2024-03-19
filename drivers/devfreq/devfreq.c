@@ -438,11 +438,8 @@ static void devfreq_monitor(struct work_struct *work)
 	if (err)
 		dev_err(&devfreq->dev, "dvfs failed with (%d) error\n", err);
 
-	if (devfreq->profile->polling_ms != 0)
-		queue_delayed_work(devfreq_wq, &devfreq->work,
-					msecs_to_jiffies(devfreq->profile->polling_ms));
-	else
-		dev_err(&devfreq->dev, "[%s][%d]polling_ms is 0, the init_work is executing, it may cause panic\n",__func__,__LINE__);
+	queue_delayed_work(devfreq_wq, &devfreq->work,
+				msecs_to_jiffies(devfreq->profile->polling_ms));
 	mutex_unlock(&devfreq->lock);
 
 	trace_devfreq_monitor(devfreq);
@@ -462,18 +459,6 @@ void devfreq_monitor_start(struct devfreq *devfreq)
 	if (devfreq->governor->interrupt_driven)
 		return;
 
-	mutex_lock(&devfreq->lock);
-	if (delayed_work_pending(&devfreq->work)) {
-		unsigned int saved_poll_ms = 0;
-
-		dev_err(&devfreq->dev, "monitor delayed work pending when monitor start\n");
-		saved_poll_ms = devfreq->profile->polling_ms;
-		devfreq->profile->polling_ms = 0;
-		mutex_unlock(&devfreq->lock);
-		cancel_delayed_work_sync(&devfreq->work);
-		mutex_lock(&devfreq->lock);
-		devfreq->profile->polling_ms = saved_poll_ms;
-	}
 	switch (devfreq->profile->timer) {
 	case DEVFREQ_TIMER_DEFERRABLE:
 		INIT_DEFERRABLE_WORK(&devfreq->work, devfreq_monitor);
@@ -482,14 +467,12 @@ void devfreq_monitor_start(struct devfreq *devfreq)
 		INIT_DELAYED_WORK(&devfreq->work, devfreq_monitor);
 		break;
 	default:
-		mutex_unlock(&devfreq->lock);
 		return;
 	}
 
-	if (devfreq->profile->polling_ms != 0)
+	if (devfreq->profile->polling_ms)
 		queue_delayed_work(devfreq_wq, &devfreq->work,
 			msecs_to_jiffies(devfreq->profile->polling_ms));
-	mutex_unlock(&devfreq->lock);
 }
 EXPORT_SYMBOL(devfreq_monitor_start);
 
@@ -561,11 +544,9 @@ void devfreq_monitor_resume(struct devfreq *devfreq)
 		goto out_update;
 
 	if (!delayed_work_pending(&devfreq->work) &&
-			(devfreq->profile->polling_ms != 0))
+			devfreq->profile->polling_ms)
 		queue_delayed_work(devfreq_wq, &devfreq->work,
 			msecs_to_jiffies(devfreq->profile->polling_ms));
-	else if (devfreq->profile->polling_ms == 0)
-		dev_err(&devfreq->dev, "[%s][%d]polling_ms is 0, the init_work is executing, it may cause panic\n",__func__,__LINE__);
 
 out_update:
 	devfreq->stats.last_update = get_jiffies_64();
@@ -610,12 +591,10 @@ void devfreq_update_interval(struct devfreq *devfreq, unsigned int *delay)
 	}
 
 	/* if current delay is zero, start polling with new delay */
-	if (!cur_delay  && (devfreq->profile->polling_ms != 0)) {
+	if (!cur_delay) {
 		queue_delayed_work(devfreq_wq, &devfreq->work,
 			msecs_to_jiffies(devfreq->profile->polling_ms));
 		goto out;
-	} else if (devfreq->profile->polling_ms == 0) {	
-		dev_err(&devfreq->dev, "[%s][%d]polling_ms is 0, the init_work is executing, it may cause panic\n",__func__,__LINE__);
 	}
 
 	/* if current delay is greater than new delay, restart polling */
@@ -623,11 +602,9 @@ void devfreq_update_interval(struct devfreq *devfreq, unsigned int *delay)
 		mutex_unlock(&devfreq->lock);
 		cancel_delayed_work_sync(&devfreq->work);
 		mutex_lock(&devfreq->lock);
-		if (!devfreq->stop_polling && (devfreq->profile->polling_ms != 0))
+		if (!devfreq->stop_polling)
 			queue_delayed_work(devfreq_wq, &devfreq->work,
 				msecs_to_jiffies(devfreq->profile->polling_ms));
-		else if (devfreq->profile->polling_ms == 0)
-			dev_err(&devfreq->dev, "[%s][%d]polling_ms is 0, the init_work is executing, it may cause panic\n",__func__,__LINE__);
 	}
 out:
 	mutex_unlock(&devfreq->lock);
