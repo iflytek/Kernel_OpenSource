@@ -27,5 +27,7 @@ obj-$(CONFIG_KMX61) += kmx61.o
 
 obj-y += qmi8658/
 
+obj-y += sh3201/
+
 obj-y += st_lsm6dsr/
 obj-y += st_lsm6dsx/
