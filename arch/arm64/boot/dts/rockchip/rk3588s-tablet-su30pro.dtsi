@@ -94,7 +94,6 @@
 			248 249 250 251 252 253 254 255
 		>;
 		default-brightness-level = <200>;
-		enable-gpios = <&gpio1 RK_PA1 GPIO_ACTIVE_HIGH>;
 		power-supply = <&vcc_lcd_bl_boost>;
 	};
 
@@ -341,13 +340,19 @@
 	status = "okay";
 };
 
-&dp0_in_vp1 {
+&dp0_in_vp0 {
 	status = "okay";
+};
+
+&dp0_in_vp1 {
+	status = "disabled";
 };
 
 &dsi0 {
 	rockchip,lane-rate = <1200>;
-	// auto-calculation-mode;
+	min-refresh-rate = <60>;
+	max-refresh-rate = <120>;
+	auto-calculation-mode;
 	rockchip,dual-channel = <&dsi1>;
 	status = "okay";
 
@@ -867,18 +872,47 @@
 			// 29 00 03 92 10 F0
 
 			23 00 02 9D 01
-			23 00 02 B2 91
-			23 00 02 B3 00 //120Hz table,切120hz用此table
+			//23 00 02 b2 91
+			//23 00 02 B3 00 //120Hz table,切120hz用此table
 
-			// 23 00 02 B2 00
-			// 23 00 02 B3 40 //60Hz table,切60hz用此table
+			//23 00 02 B2 00
+			//23 00 02 B3 40 //60Hz table,切60hz用此table
+
+			23 00 02 ff 2a
+			23 00 02 fb 01
+			23 00 02 30 03
+			23 00 02 32 aa
+			23 00 02 33 fe
+			23 00 02 35 0c
+			23 00 02 be 03
+
+			/* for te */
+			23 00 02 ff 27
+			23 00 02 fb 01
+			/* te as hsync */
+			//23 00 02 d1 cc
+			//23 00 02 d2 59
+
+			/* te as vsync*/
+			23 00 02 d1 cc
+			23 00 02 d2 5f
+
+			23 00 02 ff 27
+			23 00 02 fb 01
+			23 00 02 e0 02
+			23 00 02 e1 a0
+
+			23 00 02 ff 26
+			23 00 02 fb 01
+			23 00 02 f8 1e
+
+			23 00 02 ff 10
+			23 00 02 fb 01
+			23 00 02 b2 80
 
 			05 78 01 11
 			05 00 01 29
 
-			14 00 02 90 01
-			14 00 02 91 10
-			14 00 02 92 02
 #if 0
 			23 00 02 ff 20
 			23 00 02 fb 01
@@ -902,28 +936,11 @@
 		disp_timings0: display-timings {
 			native-mode = <&dsi0_timing0>;
 			dsi0_timing0: timing0 {
-#if 0
-				/* 3024x2016@60 */
-				clock-frequency = <503000000>;
-				hactive = <3024>;
-				vactive = <2016>;
-				hfront-porch = <400>;
-				hsync-len = <16>;
-				hback-porch = <400>;
-				vfront-porch = <26>;
-				vsync-len = <2>;
-				vback-porch = <140>;
-				hsync-active = <0>;
-				vsync-active = <0>;
-				de-active = <0>;
-				pixelclk-active = <0>;
-
-#else
 				/* 3024x2016@120  */
-				clock-frequency = <849120000>;
+				clock-frequency = <1188000000>;
 				hactive = <3024>;
 				vactive = <2016>;
-				hfront-porch = <100>;
+				hfront-porch = <1392>;
 				hsync-len = <16>;
 				hback-porch = <100>;
 				vfront-porch = <26>;
@@ -933,7 +950,6 @@
 				vsync-active = <0>;
 				de-active = <0>;
 				pixelclk-active = <0>;
-#endif
 			};
 		};
 
@@ -1886,8 +1902,8 @@
 };
 
 &vop {
-	assigned-clocks = <&cru ACLK_VOP>;
-	assigned-clock-rates = <800000000>;
+	assigned-clocks = <&cru ACLK_VOP>, <&cru PLL_V0PLL>;
+	assigned-clock-rates = <800000000>, <1188000000>;
 	status = "okay";
 };
 
@@ -1902,6 +1918,8 @@
 };
 
 &vp1 {
+	assigned-clocks = <&cru DCLK_VOP1_SRC>;
+	assigned-clock-parents = <&cru PLL_V0PLL>;
 	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER1 | 1 << ROCKCHIP_VOP2_ESMART1)>;
 	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART1>;
 };
