@@ -9109,6 +9109,12 @@ static void vop2_crtc_dclk_seamless_switch(struct drm_crtc *crtc)
 	vrefresh = drm_mode_vrefresh(adjust_mode);
 	DRM_DEV_INFO(vop2->dev, "origin fresh rate:%u, request fresh rate:%u\n",
 		     vrefresh, vcstate->request_refresh_rate);
+
+	if (vp->loader_protect && !dclk->rate) {
+		dclk->rate = clk_get_rate(vp->dclk);
+		clk_prepare_enable(vp1->dclk);
+	}
+
 	dclk_rate = dclk->rate * vcstate->request_refresh_rate / vrefresh;
 	DRM_DEV_INFO(vop2->dev, "origin dclk rate:%lu, request dclk rate:%lu\n",
 		     dclk->rate, dclk_rate);
