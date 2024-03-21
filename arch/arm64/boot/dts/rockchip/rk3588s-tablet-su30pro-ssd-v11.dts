@@ -70,6 +70,16 @@
 		qst,fifo-enabled;
 	};
 
+	sh3201: sh3201@37 {
+		compatible = "senodia,sh3201";
+		status = "okay";
+		reg = <0x37>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&sh3201_irq>;
+		interrupt-parent = <&gpio3>;
+		interrupts = <RK_PB7 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
 	lsm6dsr: lsm6dsr@6b {
 		compatible = "st,lsm6dsr";
 		status = "okay";

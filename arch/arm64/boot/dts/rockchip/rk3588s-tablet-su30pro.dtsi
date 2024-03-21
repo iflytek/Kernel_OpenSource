@@ -1648,6 +1648,10 @@
 		vi5300_xshut: vi5300-xshut {
 			rockchip,pins = <4 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
+
+		sh3201_irq: sh3201-irq {
+			rockchip,pins = <3 RK_PB7 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
 	};
 
 	usb-typec {
