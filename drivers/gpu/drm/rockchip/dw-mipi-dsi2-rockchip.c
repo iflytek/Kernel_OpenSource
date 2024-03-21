@@ -282,6 +282,9 @@ struct dw_mipi_dsi2 {
 	bool dual_connector_split;
 	bool left_display;
 	u32 split_area;
+
+	unsigned int min_refresh_rate;
+	unsigned int max_refresh_rate;
 };
 
 static inline struct dw_mipi_dsi2 *host_to_dsi2(struct mipi_dsi_host *host)
@@ -848,6 +851,7 @@ static void dw_mipi_dsi2_enable(struct dw_mipi_dsi2 *dsi2)
 	u32 mode;
 	int ret;
 
+	regmap_update_bits(dsi2->regmap, DSI2_DSI_GENERAL_CFG, BTA_EN, 0);
 	dw_mipi_dsi2_ipi_set(dsi2);
 
 	if (dsi2->auto_calc_mode) {
@@ -1009,6 +1013,18 @@ dw_mipi_dsi2_encoder_atomic_check(struct drm_encoder *encoder,
 
 	s->tv_state = &conn_state->tv;
 	s->color_space = V4L2_COLORSPACE_DEFAULT;
+	/*
+	 * It's priority to user rate range define in dtsi.
+	 */
+	if (dsi2->max_refresh_rate && dsi2->min_refresh_rate) {
+		s->max_refresh_rate = dsi2->max_refresh_rate;
+		s->min_refresh_rate = dsi2->min_refresh_rate;
+	} else {
+		s->max_refresh_rate = info->monitor_range.max_vfreq;
+		s->min_refresh_rate = info->monitor_range.min_vfreq;
+	}
+
+	s->vrr_type = ROCKCHIP_VRR_DCLK_MODE;
 
 	if (!(dsi2->mode_flags & MIPI_DSI_MODE_VIDEO)) {
 		s->output_flags |= ROCKCHIP_OUTPUT_MIPI_DS_MODE;
@@ -1746,6 +1762,9 @@ static int dw_mipi_dsi2_probe(struct platform_device *pdev)
 	dsi2->id = id;
 	dsi2->pdata = of_device_get_match_data(dev);
 	platform_set_drvdata(pdev, dsi2);
+
+	device_property_read_u32(dev, "min-refresh-rate", &dsi2->min_refresh_rate);
+	device_property_read_u32(dev, "max-refresh-rate", &dsi2->max_refresh_rate);
 
 	if (device_property_read_bool(dev, "auto-calculation-mode"))
 		dsi2->auto_calc_mode = true;
