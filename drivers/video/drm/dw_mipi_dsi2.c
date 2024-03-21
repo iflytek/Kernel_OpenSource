@@ -670,6 +670,7 @@ static void dw_mipi_dsi2_enable(struct dw_mipi_dsi2 *dsi2)
 	u32 mode;
 	int ret;
 
+	dsi_update_bits(dsi2, DSI2_DSI_GENERAL_CFG, BTA_EN, 0);
 	dw_mipi_dsi2_ipi_set(dsi2);
 
 	if (dsi2->auto_calc_mode) {
