@@ -57,7 +57,7 @@
 		compatible = "rockchip,minidump";
 		smem-region = <&minidump_smem>;
 		minidump-region = <&minidump_mem>;
-		status = "disabled";
+		status = "okay";
 	};
 
 	reserved-memory {
@@ -97,13 +97,13 @@
 		minidump_smem: minidump-smem@1f0000 {
 			reg = <0x0 0x1f0000 0x0 0x100>;		/* do not change */
 			no-map;
-			status = "disabled";
+			status = "okay";
 		};
 
 		minidump_mem: minidump-mem@c000000 {
 			reg = <0x0 0x0c000000 0x0 0x2000000>;	/* changing according to your project */
 			no-map;
-			status = "disabled";
+			status = "okay";
 		};
 	};
 };
