@@ -6082,7 +6082,7 @@ static int vop2_vrr_info_dump(struct drm_crtc *crtc, struct seq_file *s)
 
 	DEBUG_PRINT("    Variable refresh rate info:\n");
 	DEBUG_PRINT("\tMin refresh rate: %d\n", vcstate->min_refresh_rate);
-	DEBUG_PRINT("\tMax refresh rate: %d\n", vcstate->min_refresh_rate);
+	DEBUG_PRINT("\tMax refresh rate: %d\n", vcstate->max_refresh_rate);
 
 	if (vcstate->request_refresh_rate < vcstate->min_refresh_rate ||
 	    vcstate->request_refresh_rate > vcstate->max_refresh_rate) {
