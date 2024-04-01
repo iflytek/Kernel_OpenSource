@@ -26,6 +26,7 @@ static struct rockchip_pll_rate_table rk3588_pll_rates[] = {
 	RK3588_PLL_RATE(1500000000, 2, 250, 1, 0),
 	RK3588_PLL_RATE(1200000000, 2, 200, 1, 0),
 	RK3588_PLL_RATE(1188000000, 2, 198, 1, 0),
+	RK3588_PLL_RATE(1187744000, 3, 594, 2, 57147),
 	RK3588_PLL_RATE(1100000000, 3, 550, 2, 0),
 	RK3588_PLL_RATE(1008000000, 2, 336, 2, 0),
 	RK3588_PLL_RATE(1000000000, 3, 500, 2, 0),
@@ -1157,6 +1158,14 @@ static ulong rk3588_dclk_vop_set_clk(struct rk3588_clk_priv *priv,
 	if (sel == DCLK_VOP_SRC_SEL_V0PLL) {
 		pll_rate = rockchip_pll_get_rate(&rk3588_pll_clks[V0PLL],
 						 priv->cru, V0PLL);
+		/*
+		 * Because the real-time obtained clock may have some small deviations,
+		 * DIV_ROUND_CLOSEST(x, 1000) is used to ignore errors below 1000.
+		 */
+		printf("read pll rate: %lu\n", pll_rate);
+		pll_rate = DIV_ROUND_CLOSEST(pll_rate, 1000) * 1000;
+		rate = DIV_ROUND_CLOSEST(rate, 1000) * 1000;
+		printf("v0pll round colsest pll_rate = %lu, rate = %lu\n", pll_rate, rate );
 		if (pll_rate >= RK3588_VOP_PLL_LIMIT_FREQ && pll_rate % rate == 0) {
 			div = DIV_ROUND_UP(pll_rate, rate);
 			rk_clrsetreg(&cru->clksel_con[conid],
