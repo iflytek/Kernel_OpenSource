@@ -225,12 +225,21 @@ static int rockchip_rk3588_drm_dclk_set_rate(struct clk *dclk, unsigned long rat
 
 	if (!strcmp(name, "v0pll")) {
 		pll_rate = clk_hw_get_rate(p_hw);
+		/*
+		 * Because the real-time obtained clock may have some small deviations,
+		 * DIV_ROUND_CLOSEST(x, 1000) is used to ignore errors below 1000.
+		 */
+		printk("read v0pll rate: %lu\n", pll_rate);
+		pll_rate = DIV_ROUND_CLOSEST(pll_rate, 1000) * 1000;
+		rate = DIV_ROUND_CLOSEST(rate, 1000) * 1000;
+		printk("v0pll round closest pll_rate = %lu, rate = %lu\n", pll_rate, rate );
 		if (pll_rate >= VOP2_PLL_LIMIT_FREQ && pll_rate % rate == 0) {
 			clk_set_rate(dclk, rate);
 		} else {
 			div = DIV_ROUND_UP(VOP2_PLL_LIMIT_FREQ, rate);
 			if (div % 2)
 				div += 1;
+			printk("vop set v0pll rate%lu, dclk rate=%lu, div=%d\n", rate * div, rate, div);
 			clk_set_rate(p_hw->clk, rate * div);
 			clk_set_rate(dclk, rate);
 		}
