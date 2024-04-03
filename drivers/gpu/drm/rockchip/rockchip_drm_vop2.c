@@ -3984,7 +3984,7 @@ static void vop2_disable(struct drm_crtc *crtc)
 	struct vop2_video_port *vp1 = &vop2->vps[1];
 
 	clk_disable_unprepare(vp->dclk);
-	if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE)
+	if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE && __clk_is_enabled(vp1->dclk))
 		clk_disable_unprepare(vp1->dclk);
 
 	if (--vop2->enable_count > 0)
@@ -6080,6 +6080,10 @@ static int vop2_vrr_info_dump(struct drm_crtc *crtc, struct seq_file *s)
 
 	if (!vcstate->min_refresh_rate || !vcstate->max_refresh_rate)
 		return 0;
+	
+	if (vcstate->request_refresh_rate == 0) {
+		vcstate->request_refresh_rate = drm_mode_vrefresh(mode);
+	}
 
 	DEBUG_PRINT("    Variable refresh rate info:\n");
 	DEBUG_PRINT("\tMin refresh rate: %d\n", vcstate->min_refresh_rate);
