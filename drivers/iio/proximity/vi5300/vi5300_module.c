@@ -451,7 +451,6 @@ static ssize_t vi5300_chip_init_store(struct device *dev,
 	VI5300_Error Status = VI5300_ERROR_NONE;
 	unsigned int val = 0;
 
-	return 0;
 	if (NULL != data) {
 		mutex_lock(&data->work_mutex);
 		if (sscanf(buf, "%u\n", &val) != 1) {
