@@ -25,6 +25,7 @@
 #include <power/rk8xx_pmic.h>
 #include <power/regulator.h>
 #include <video_rockchip.h>
+#include <asm/arch/vendor.h>
 #ifdef CONFIG_IRQ
 #include <irq-generic.h>
 #include <rk_timer_irq.h>
@@ -42,6 +43,8 @@ DECLARE_GLOBAL_DATA_PTR;
 
 #define LED_CHARGING_NAME			"battery_charging"
 #define LED_CHARGING_FULL_NAME			"battery_full"
+
+#define FAC_MODE_ID				31
 
 extern int nvme_shutdown(void);
 
@@ -499,6 +502,7 @@ static int sys_shutdown(struct udevice *dev)
 	return 0;
 }
 
+//added by lifeizhu 20220801 begin
 static int sys_batttery_temperature_agro(struct udevice *dev)
 {
 	struct charge_animation_priv *priv = dev_get_priv(dev);
@@ -545,11 +549,12 @@ static int sys_batttery_temperature_agro(struct udevice *dev)
 				charger_set_charger_voltage(charger, 4200 * 1000);
 			else
 				charger_set_charger_voltage(charger, 4400 * 1000);
-		}		
+		}
 	}
 
 	return 0;
 }
+//added by lifeizhu 20220801 end
 
 static int charge_extrem_low_power(struct udevice *dev)
 {
@@ -564,7 +569,7 @@ static int charge_extrem_low_power(struct udevice *dev)
 	int key_state;
 	int lower_power_check = 1;
 
-	sys_batttery_temperature_agro(dev);
+	sys_batttery_temperature_agro(dev);//added by lifeizhu 20220801
 
 	voltage = fuel_gauge_get_voltage(fg);
 	if (voltage < 0)
@@ -588,7 +593,7 @@ if (charging > 0) {
 	}
 */
 	while (voltage < pdata->low_power_voltage + 50) {
-		sys_batttery_temperature_agro(dev);
+		sys_batttery_temperature_agro(dev);//added by lifeizhu 20220801
 		/* Check charger online */
 		charging = fg_charger_get_chrg_online(dev);
 		if (charging <= 0) {
@@ -1161,6 +1166,23 @@ static int charge_animation_probe(struct udevice *dev)
 {
 	struct charge_animation_priv *priv = dev_get_priv(dev);
 	int ret, soc;
+
+	u8 fac_mode[2];
+
+	ret = vendor_storage_read(FAC_MODE_ID, fac_mode, sizeof(fac_mode));
+	if(ret >= 0) {
+		printf("id:%d val:%02X%02X\n", FAC_MODE_ID, fac_mode[0], fac_mode[1]);
+
+		if(fac_mode[0] == 0xA5 && fac_mode[1] == 0x5A) {
+			printf("fac mode, skip charger!\n");
+			return 0;
+		}else{
+			printf("not fac mode, enter charger\n");
+		}
+	}else{
+		/*ret: -1(no data) */
+		printf("fac mode read fail:%d, enter charger\n", ret);
+	}
 
 	/* Get PMIC: used for power off system  */
 	ret = uclass_get_device(UCLASS_PMIC, 0, &priv->pmic);

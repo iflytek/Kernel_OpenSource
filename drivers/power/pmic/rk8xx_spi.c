@@ -340,6 +340,12 @@ static int rk8xx_spi_probe(struct udevice *dev)
 		}
 	}
 
+	// add by zhaosheng
+	rk806_spi_read(dev, 0x76, &value, 1);
+	value |= 0x10;
+	rk806_spi_write(dev, 0x76, &value, 1);
+	// add end
+
 	rk8xx_spi_irq_chip_init(dev);
 
 	return 0;

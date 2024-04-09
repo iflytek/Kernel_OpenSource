@@ -15,6 +15,15 @@
 #include <linux/mtd/mtd.h>
 #include <optee_include/OpteeClientInterface.h>
 
+#include <dm/uclass.h>
+#include <power/fuel_gauge.h>
+#include <asm/arch-rockchip/param.h>
+//#ifdef VENDOR_EDIT
+//dshuang4@iflytek.com.feature,BUGID:none,i20230704,Add for re-enter loader model after check the sn
+#include <key.h>
+#include <linux/delay.h>
+//#endif VENDOR_EDIT
+
 #ifdef CONFIG_ROCKCHIP_VENDOR_PARTITION
 #include <asm/arch/vendor.h>
 #endif
@@ -148,11 +157,37 @@ static int rkusb_check_lun(struct fsg_common *common)
 
 	return 0;
 }
-
+//#ifdef VENDOR_EDIT
+//dshuang4@iflytek.com.feature,BUGID:none,i20221205,Add for shutdown after readkey
+extern int uclass_get_device(enum uclass_id id, int index, struct udevice **devp);
+extern int pmic_shutdown(struct udevice *dev);
+//#endif VENDOR_EDIT
 static void __do_reset(struct usb_ep *ep, struct usb_request *req)
 {
 	u32 boot_flag = BOOT_NORMAL;
 
+	int ret;
+	//#ifdef VENDOR_EDIT
+	//dshuang4@iflytek.com.feature,BUGID:none,i20221205,Add for shutdown after readkey
+	if(rkusb_rst_code == 0x05) {
+		struct udevice *pmic = NULL;
+		ret = uclass_get_device(UCLASS_PMIC, 0, &pmic);
+		if (ret) {
+			printf("%s: uclass_get_device pmic failed\n", __func__);
+		} else if (pmic) {
+			printf("%s: pmic_shutdown\n", __func__);
+			for (int i = 0; i < 20; i++) {   //wait 10s
+				if (key_is_pressed(key_read(KEY_VOLUMEUP))) {
+					printf("please release KEY_VOLUMEUP, then showdown\n");
+					mdelay(500);
+				} else {
+					break;
+				}
+			}
+			pmic_shutdown(pmic);
+		}
+	}
+	//#endif VENDOR_EDIT
 	if (rkusb_rst_code == 0x03)
 		boot_flag = BOOT_BROM_DOWNLOAD;
 
@@ -450,6 +485,8 @@ static int rkusb_do_vs_write(struct fsg_common *common)
 			vhead = (struct vendor_item *)bh->buf;
 			data  = bh->buf + sizeof(struct vendor_item);
 
+			printf("rkusb type == %d", type);
+
 			if (!type) {
 				if (vhead->id == HDCP_14_HDMI_ID ||
 				    vhead->id == HDCP_14_HDMIRX_ID ||
@@ -615,6 +652,43 @@ static int rkusb_do_vs_read(struct fsg_common *common)
 #else
 			printf("Please enable CONFIG_RK_AVB_LIBAVB_USER!\n");
 #endif
+		} else if (type == 10) {
+			if (vhead->id == 1) {
+				struct udevice *dev;
+				int ret, soc, cap;
+
+				ret = uclass_get_device(UCLASS_FG, 0, &dev);
+				if (ret) {
+					printf("Get charge display failed, ret=%d\n", ret);
+					return -EIO;
+				}
+				for (uclass_first_device(UCLASS_FG, &dev); dev; uclass_next_device(&dev)) {
+					cap = fuel_gauge_capability(dev);
+					if (cap & FG_CAP_FUEL_GAUGE)
+						break;
+				}
+				soc = fuel_gauge_update_get_soc(dev);
+				printf("rockusb got battery capacity %d\n", soc);
+				vhead->size = snprintf((char __user *)data, common->data_size, "%d%%", soc);
+			} else if (vhead->id == 2) {
+				u64 ddr_capacity;
+
+				ddr_capacity = get_ddr_capacity();
+				printf("rockusb got ddr_capacity %llu\n", ddr_capacity);
+				vhead->size = snprintf((char __user *)data, common->data_size, "%llu", ddr_capacity);
+			} else if (vhead->id == 3) {
+				u64 storage_capacity;
+
+				storage_capacity = get_ssd_capacity();
+				if (0 == storage_capacity) {
+					storage_capacity = get_mmc_capacity();
+				}
+				printf("rockusb got storage_capacity %llu\n", storage_capacity);
+				vhead->size = snprintf((char __user *)data, common->data_size, "%llu", storage_capacity);
+			} else {
+				printf("rockusb unknown command");
+				return -EINVAL;
+			}
 		} else {
 			return -EINVAL;
 		}

@@ -124,7 +124,7 @@ static int hwid_adc_find_dtb(const char *file_name)
 	ulong dtb_adc;
 	u32 raw_adc;
 
-	debug("[HW-ADC]: %s\n", file_name);
+	printf("[HW-ADC]: %s\n", file_name);
 
 	chn_len = strlen(KEY_WORDS_ADC_CH);
 	prefix_len = strlen(KEY_WORDS_ADC_CTRL);
@@ -141,7 +141,7 @@ static int hwid_adc_find_dtb(const char *file_name)
 		if (is_digit(*p) && is_equal(*(p + 1))) {
 			channel = *p - '0';
 		} else {
-			debug("   - invalid format: %s\n", cell_name);
+			printf("   - invalid format: %s\n", cell_name);
 			return 0;
 		}
 
@@ -155,7 +155,7 @@ static int hwid_adc_find_dtb(const char *file_name)
 		if (adc_record[channel] == 0) {
 			ret = adc_channel_single_shot(dev_name, channel, &raw_adc);
 			if (ret) {
-				debug("   - failed to read adc, ret=%d\n", ret);
+				printf("   - failed to read adc, ret=%d\n", ret);
 				return 0;
 			}
 			adc_record[channel] = raw_adc;
@@ -170,7 +170,7 @@ static int hwid_adc_find_dtb(const char *file_name)
 		strlcpy(adc_val, adc_tail + chn_len + 2, len + 1);
 		dtb_adc = simple_strtoul(adc_val, NULL, 10);
 		found = (abs(dtb_adc - adc_record[channel]) <= margin) ? 1 : 0;
-		debug("   - dev=%s, channel=%d, dtb_adc=%ld, read=%d, found=%d\n",
+		printf("   - dev=%s, channel=%d, dtb_adc=%ld, read=%d, found=%d\n",
 		      dev_name, channel, dtb_adc, adc_record[channel], found);
 		if (!found)
 			break;

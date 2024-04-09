@@ -279,6 +279,8 @@ static phys_size_t ddr_mem_get_usable_size(u64 base, u64 size)
 	       (CONFIG_SYS_SDRAM_BASE + SDRAM_MAX_SIZE - base) : size;
 }
 
+u64 ddr_size __attribute__((section(".data")));
+
 struct memblock *param_parse_ddr_mem(int *out_count)
 {
 	struct udevice *dev;
@@ -311,9 +313,12 @@ struct memblock *param_parse_ddr_mem(int *out_count)
 			return 0;
 		}
 
+		ddr_size = 0;
 		for (i = 0, n = 0; i < count; i++, n++) {
 			base = t->u.ddr_mem.bank[i];
 			size = t->u.ddr_mem.bank[i + count];
+
+			ddr_size += size;
 
 			/* 0~4GB */
 			if (base < SZ_4GB) {
@@ -454,5 +459,35 @@ int param_parse_pubkey_fuse_programmed(void)
 	}
 #endif
 	return 0;
+}
+
+#include <dm/uclass-internal.h>
+#include <mmc.h>
+
+u64 get_ddr_capacity(void)
+{
+	return ddr_size;
+}
+
+u64 get_mmc_capacity(void)
+{
+	struct blk_desc *blk;
+
+	blk = blk_get_devnum_by_typename("mmc", 0);
+	if (!blk)
+		return 0;
+
+	return blk->blksz * blk->lba;
+}
+
+u64 get_ssd_capacity(void)
+{
+	struct blk_desc *blk;
+
+	blk = blk_get_devnum_by_typename("nvme", 0);
+	if (!blk)
+		return 0;
+
+	return blk->blksz * blk->lba;
 }
 

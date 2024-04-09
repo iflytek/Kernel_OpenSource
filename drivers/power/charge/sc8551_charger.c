@@ -25,6 +25,7 @@ static int dbg_enable = 1;
 		} \
 	} while (0)
 
+
 struct sc8551 {
 	struct udevice *dev;
 	struct udevice *pd;
@@ -89,9 +90,9 @@ static int sc8551_write(struct sc8551 *charger, uint reg, u16 val)
 }
 
 static int sc8551_update_bits(struct sc8551 *charger,
-			      uint offset,
-			      uint mask,
-			      uint val)
+				uint offset,
+				uint mask,
+				uint val)
 {
 	int reg;
 
@@ -101,6 +102,7 @@ static int sc8551_update_bits(struct sc8551 *charger,
 
 	return sc8551_write(charger, offset, reg | val);
 }
+
 
 static int sc8551_charger_capability(struct udevice *dev)
 {
@@ -154,7 +156,6 @@ static bool sc8551_update_get_chrg_online(struct udevice *dev)
 
 	return sc8551_check_charge(sc8551);
 }
-
 static int sc8551_ofdata_to_platdata(struct udevice *dev)
 {
 	return 0;
@@ -180,7 +181,9 @@ static int sc8551_set_acovp_th(struct sc8551 *sc, int threshold)
 
 	printf("0901 sc8551: 0x%x\n", sc8551_read(sc, SC8551_REG_05));
 	return ret;
+
 }
+
 
 static int sc8551_probe(struct udevice *dev)
 {

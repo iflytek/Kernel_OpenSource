@@ -79,6 +79,12 @@ int param_parse_pre_serial(int *flags);
  */
 int param_parse_pubkey_fuse_programmed(void);
 
+u64 get_ddr_capacity(void);
+
+u64 get_mmc_capacity(void);
+
+u64 get_ssd_capacity(void);
+
 #ifdef CONFIG_PSTORE
 /**
  * param_parse_pstore() - Parse and Init pstore according to pre-loader atags.

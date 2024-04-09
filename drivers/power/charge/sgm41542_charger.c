@@ -299,9 +299,9 @@ static int sgm4154x_set_prechrg_curr(struct sgm41542 *charger, int uA)
 
 	reg_val = reg_val << 4;
 	ret = sgm41542_update_bits(charger,
-				   SGM4154x_CHRG_CTRL_3,
-				   SGM4154x_PRECHRG_CUR_MASK,
-				   reg_val);
+				 SGM4154x_CHRG_CTRL_3,
+				 SGM4154x_PRECHRG_CUR_MASK,
+				 reg_val);
 	if (ret)
 		printf("set icharge current error!\n");
 
@@ -343,8 +343,8 @@ static int sgm41542_charger_enable(struct udevice *dev)
 
 	SGM_DBG("SGM41542: charger enable\n");
 	sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_1,
-			     SGM4154x_CHRG_EN,
-			     SGM4154x_CHRG_EN);
+					     SGM4154x_CHRG_EN,
+					     SGM4154x_CHRG_EN);
 	return 0;
 }
 
@@ -354,8 +354,8 @@ static int sgm41542_charger_disable(struct udevice *dev)
 
 	SGM_DBG("SGM41542: charger disable\n");
 	sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_1,
-			     SGM4154x_CHRG_EN,
-			     0);
+					     SGM4154x_CHRG_EN,
+					     0);
 	return 0;
 }
 
@@ -469,6 +469,12 @@ __retry:
 
 static void sgm41542_irq_handler(int irq, void *data)
 {
+//	int i;
+
+//	printf("sgm42542 irq!\n");
+//	for (i = 0; i < 0x0f; i++)
+//		SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
+
 }
 
 static int sgm41542_ofdata_to_platdata(struct udevice *dev)

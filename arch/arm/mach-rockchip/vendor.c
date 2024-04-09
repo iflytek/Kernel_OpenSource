@@ -243,7 +243,13 @@ static int mtd_vendor_storage_init(struct blk_desc *dev_desc)
 
 			if (ret == (FLASH_VENDOR_INFO_SIZE >> 9)  && vendor_info.hdr->tag == VENDOR_TAG &&
 			    vendor_info.hdr->version == *vendor_info.version2) {
-				s_flash_info.version = vendor_info.hdr->version;
+				//#ifdef VENDOR_EDIT
+				//dshuang4@iflytek.com.feature,BUGID:none,i20221221,Add for rk patch for write sn fail
+				if (s_flash_info.version > vendor_info.hdr->version)
+					vendor_info.hdr->version = s_flash_info.version;
+				else
+					s_flash_info.version = vendor_info.hdr->version;
+				//#endif VENDOR_EDIT
 				break;
 			}
 		}
@@ -275,11 +281,14 @@ re_write:
 		if (s_flash_info.blk_offset >= s_flash_info.part_size)
 			s_flash_info.blk_offset = 0;
 		s_flash_info.page_offset = 0;
+		//#endif VENDOR_EDIT
+		//dshuang4@iflytek.com.feature,BUGID:none,i20220815,Add for write sn and mac
 		/*
 		 * The spi NOR driver only erase 4KB while write data, and here need to
 		 * erase one block for vendor storage request.
 		 */
 		blk_derase(dev_desc, s_flash_info.part_offset + s_flash_info.blk_offset, s_flash_info.blk_size);
+		//#endif VENDOR_EDIT
 	}
 
 	dev_desc->op_flag |= BLK_MTD_CONT_WRITE;
@@ -321,6 +330,7 @@ static int vendor_ops(u8 *buffer, u32 addr, u32 n_sec, int write)
 		return -ENODEV;
 	}
 
+	/* modified by lifeizhu begin */
 	if (dev_desc->if_type == IF_TYPE_NVME || dev_desc->if_type == IF_TYPE_SCSI) {
 		dev_desc = blk_get_devnum_by_type(IF_TYPE_MTD, BLK_MTD_SPI_NOR);
 		if (!dev_desc) {
@@ -328,6 +338,7 @@ static int vendor_ops(u8 *buffer, u32 addr, u32 n_sec, int write)
 			return -ENODEV;
 		}
 	}
+	/* modified by lifeizhu end */
 
 	/* Get the offset address according to the device type */
 	switch (dev_desc->if_type) {
@@ -439,6 +450,7 @@ int vendor_storage_init(void)
 		return -ENODEV;
 	}
 
+	/* modified by lifeizhu begin */
 	if (dev_desc->if_type == IF_TYPE_NVME || dev_desc->if_type == IF_TYPE_SCSI) {
 		dev_desc = blk_get_devnum_by_type(IF_TYPE_MTD, BLK_MTD_SPI_NOR);
 		if (!dev_desc) {
@@ -446,6 +458,7 @@ int vendor_storage_init(void)
 			return -ENODEV;
 		}
 	}
+	/* modified by lifeizhu end */
 
 	switch (dev_desc->if_type) {
 	case IF_TYPE_MMC:

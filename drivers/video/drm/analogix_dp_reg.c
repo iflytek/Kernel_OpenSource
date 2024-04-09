@@ -917,7 +917,11 @@ int analogix_dp_read_bytes_from_i2c(struct analogix_dp_device *dp,
 bool analogix_dp_ssc_supported(struct analogix_dp_device *dp)
 {
 	/* Check if SSC is supported by both sides */
-	return dp->plat_data.ssc && dp->link_train.ssc;
+	// zhaosheng 关闭展频功能
+	// return dp->plat_data.ssc && dp->link_train.ssc;
+
+	return 0;
+	// zhaosheng change end
 }
 
 void analogix_dp_set_link_bandwidth(struct analogix_dp_device *dp, u32 bwtype)
