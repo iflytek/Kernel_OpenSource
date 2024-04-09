@@ -16,6 +16,13 @@
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/of_gpio.h>
+#include <linux/delay.h>
+
+
+
+
+#define IFLYTEK_AW9110_LED_EN 1 //add by lifeizhu 20220626 begin
+
 
 #define REG_INPUT_P0        0x00
 #define REG_INPUT_P1        0x01
@@ -78,11 +85,348 @@ struct aw9110 {
 	unsigned int		irq_enabled;	/* enabled irqs */
 
 	struct device		*dev;
-	int			shdn_en;	/* shutdown ctrl */
+	int			shdn_en;	/* shudown ctrl */
 
 	int (*write)(struct i2c_client *client, u8 reg, u8 data);
 	int (*read)(struct i2c_client *client, u8 reg);
 };
+
+
+//add by lifeizhu 20220626 begin
+#if IFLYTEK_AW9110_LED_EN
+
+typedef enum
+{
+	AW9110_RED_LED,
+	AW9110_GREEN_LED,
+	AW9110_BLUE_LED,
+	AW9110_FLASH_RED_LED,
+	AW9110_FLASH_GREEN_LED,
+	AW9110_FLASH_BLUE_LED,
+	AW9110_OPEN_ALL_COLOR_LED = 0x8,
+	AW9110_NONE_COLOR_LED = 0x9,
+}AW9110_LED_STATUS;
+
+
+struct aw9110 *aw9110_led_gpio = NULL;
+static AW9110_LED_STATUS aw9110_led_color_value = AW9110_NONE_COLOR_LED;
+static int aw9110_led_brightness = 0;
+static struct kobject *aw9110_led_kobj = NULL;
+
+
+static void aw9110_led_init(struct aw9110 *gpio);
+
+static void aw9110_led_set(struct aw9110 *gpio, AW9110_LED_STATUS led_color_val);
+static void aw9110_led_set_brightness(struct aw9110 *gpio, AW9110_LED_STATUS red_led_val, AW9110_LED_STATUS green_led_val, AW9110_LED_STATUS blue_led_val);
+static void aw9110_led_set_normal_mode(struct aw9110 *gpio, AW9110_LED_STATUS led_color_val);
+static void aw9110_led_set_flash_mode(struct aw9110 *gpio, AW9110_LED_STATUS led_color_val);
+static void aw9110_led_set_all_led_mode(struct aw9110 *gpio, AW9110_LED_STATUS led_color_val);
+
+static ssize_t aw9110_led_color_show(struct device *dev, struct device_attribute *attr, char *buf);
+static ssize_t aw9110_led_color_store(struct device *dev, 	      struct device_attribute *attr, const char *buf, size_t size);
+
+static void aw9110_led_node_init(void);
+static void aw9110_led_node_uninit(void);
+
+
+static void aw9110_led_init(struct aw9110 *gpio)
+{
+	int val = 0;
+
+	val = gpio->read(gpio->client, REG_WORK_MODE_P1);//0x13: set out0-out2 led mode
+	//printk("%s: 0 read led mode(0x13): 0x%02x\n", __func__, val);
+	gpio->write(gpio->client, REG_WORK_MODE_P1, val&(~0x07));// out0-out2: bit[0-2]
+	val = gpio->read(gpio->client, REG_WORK_MODE_P1);//0x13: set out0-out2 led mode
+	//printk("%s: 1 read led mode(0x13): 0x%02x\n", __func__, val);
+
+	val = gpio->read(gpio->client, REG_CTRL);//0x11: set dim range
+	//printk("%s: read dim range(0x11): 0x%02x\n", __func__, val);
+
+	val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
+	//printk("%s: 0 breath mode(0x14): 0x%02x\n", __func__, val);
+	gpio->write(gpio->client, REG_EN_BREATH, (val&0x07<<3));//0x14 disable out0-2 breath mode
+	val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
+	//printk("%s: 1 breath mode(0x14): 0x%02x\n", __func__, val);
+
+	val = gpio->read(gpio->client, REG_CONFIG_P1);//0x05: read blink mode
+	//printk("%s: 0 blink mode(0x05): 0x%02x\n", __func__, val);
+	gpio->write(gpio->client, REG_CONFIG_P1, (val|0x07));//0x05 enable out0-2 blink mode
+	val = gpio->read(gpio->client, REG_CONFIG_P1);//0x05: read blink mode
+	//printk("%s: 1 blink mode(0x05): 0x%02x\n", __func__, val);
+
+	gpio->write(gpio->client, REG_FADE_TIME, 0x09);//0x15 fade time, 315ms
+	val = gpio->read(gpio->client, REG_FADE_TIME);//0x15: fade time
+	//printk("%s: fade time(0x15): 0x%02x\n", __func__, val);
+	gpio->write(gpio->client, REG_FULL_TIME, 0x12);//0x16 full time, 630ms
+	val = gpio->read(gpio->client, REG_FULL_TIME);//0x16: read full time
+	//printk("%s: full time(0x16): 0x%02x\n", __func__, val);
+}
+
+static void aw9110_led_set_brightness(struct aw9110 *gpio, AW9110_LED_STATUS red_led_val, AW9110_LED_STATUS green_led_val, AW9110_LED_STATUS blue_led_val)
+{
+	gpio->write(gpio->client, REG_DIM00, red_led_val);
+	gpio->write(gpio->client, REG_DIM01, green_led_val);
+	gpio->write(gpio->client, REG_DIM02, blue_led_val);
+}
+
+static void aw9110_led_set_normal_mode(struct aw9110 *gpio, AW9110_LED_STATUS led_color_val)
+{
+	int val = 0;
+
+	gpio->write(gpio->client, REG_EN_BREATH, 0x00);//0x14 disable breath mode
+	val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
+	printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
+	gpio->write(gpio->client, REG_CONFIG_P1, (val&(~0x07)));//0x05 enable out0-2 blink mode
+	val = gpio->read(gpio->client, REG_CONFIG_P1);//0x05: read blink mode
+	printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
+
+	switch (led_color_val)
+	{
+		case AW9110_RED_LED:	//red
+			printk("%s: aw9110_led_set AW9110_RED_LED \n", __func__);
+			aw9110_led_set_brightness(gpio, aw9110_led_brightness, 0x00, 0x00);//red, gree, blue
+			break;
+
+		case AW9110_GREEN_LED:	//green
+			printk("%s: aw9110_led_set AW9110_RED_GREEN \n", __func__);
+			aw9110_led_set_brightness(gpio, 0x00, aw9110_led_brightness, 0x00);//red, gree, blue
+			break;
+
+		case AW9110_BLUE_LED:	//blue
+			printk("%s: aw9110_led_set AW9110_RED_BLUE \n", __func__);
+			aw9110_led_set_brightness(gpio, 0x00, 0x00, aw9110_led_brightness);//red, gree, blue
+			break;
+
+		default:
+			break;
+	}
+}
+
+static void aw9110_led_set_flash_mode(struct aw9110 *gpio, AW9110_LED_STATUS led_color_val)
+{
+	int val = 0;
+	int flash_val = 0;
+
+	switch (led_color_val)
+	{
+		case AW9110_FLASH_RED_LED:	//flash red
+			printk("%s: aw9110_led_set AW9110_FLASH_RED_LED \n", __func__);
+
+			gpio->write(gpio->client, REG_EN_BREATH, 0x01);//0x14 disable breath mode
+
+			val = gpio->read(gpio->client, REG_CONFIG_P1);//0x15: fade time
+			gpio->write(gpio->client, REG_CONFIG_P1, (val|0x07));//0x05 enable out0-2 blink mode
+			val = gpio->read(gpio->client, REG_CONFIG_P1);//0x05: read blink mode
+			//printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
+
+			gpio->write(gpio->client, REG_FADE_TIME, 0x00);//0x15 fade time, 315ms
+			val = gpio->read(gpio->client, REG_FADE_TIME);//0x15: fade time
+			//printk("%s: fade time(0x15): 0x%02x\n", __func__, val);
+
+			gpio->write(gpio->client, REG_FULL_TIME, 0x13);//0x16 full time, 1260ms
+			val = gpio->read(gpio->client, REG_FULL_TIME);//0x16: read full time
+			//printk("%s: full time(0x16): 0x%02x\n", __func__, val);
+
+			aw9110_led_set_brightness(gpio, 0x00, 0x00, 0x00);//red, gree, blue
+			break;
+
+		case AW9110_FLASH_GREEN_LED://flash green
+			printk("%s: aw9110_led_set AW9110_FLASH_GREEN_LED \n", __func__);
+			gpio->write(gpio->client, REG_EN_BREATH, 0x02);//0x14 disable breath mode
+			aw9110_led_set_brightness(gpio, 0x00, 0x00, 0x00);//red, gree, blue
+			break;
+
+		case AW9110_FLASH_BLUE_LED:	//flash blue
+			printk("%s: aw9110_led_set AW9110_FLASH_BLUE_LED \n", __func__);
+			gpio->write(gpio->client, REG_EN_BREATH, 0x04);//0x14 disable breath mode
+			aw9110_led_set_brightness(gpio, 0x00, 0x00, 0x00);//red, gree, blue
+			break;
+
+		default:
+			break;
+	}
+
+	val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
+	//printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
+
+	gpio->write(gpio->client, REG_CONFIG_P1, (val|0x07));//0x05 enable out0-2 blink mode
+	val = gpio->read(gpio->client, REG_CONFIG_P1);//0x05: read blink mode
+	//printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
+
+	val = gpio->read(gpio->client, REG_CTRL);
+	printk("%s: read REG_CTRL(0x11): 0x%02x\n", __func__, val);
+
+	flash_val = aw9110_led_brightness / 64;//根据亮度值，blink和smart fade模式亮度分为四档
+	if (0 == flash_val)//11: 0-10mA
+		val |= 0x3;
+	else if (1 == flash_val)//10: 0-20mA
+		val |= 0x2;
+	else if (2 == flash_val)//01: 0-30mA
+		val |= 0x1;
+	else//00: 0-40mA
+		val &= 0xFC;
+	printk("%s: flash_val REG_CTRL: %d, 0x%02x\n", __func__, flash_val, val);
+
+	gpio->write(gpio->client, REG_CTRL, (val|0x80));//0x90, start blink
+	val = gpio->read(gpio->client, REG_CTRL);
+	//printk("%s: read REG_CTRL(0x11): 0x%02x\n", __func__, val);
+}
+
+static void aw9110_led_set_all_led_mode(struct aw9110 *gpio, AW9110_LED_STATUS led_color_val)
+{
+	int val = 0;
+
+	switch (led_color_val)
+	{
+		case AW9110_OPEN_ALL_COLOR_LED:
+			printk("%s: aw9110_led_set AW9110_OPEN_ALL_COLOR_LED \n", __func__);
+
+			gpio->write(gpio->client, REG_EN_BREATH, 0x00);//0x14 disable breath mode
+			val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
+			printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
+			gpio->write(gpio->client, REG_CONFIG_P1, (val&(~0x07)));//0x05 enable out0-2 blink mode
+			val = gpio->read(gpio->client, REG_CONFIG_P1);//0x05: read blink mode
+			printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
+
+			aw9110_led_set_brightness(gpio, aw9110_led_brightness, aw9110_led_brightness, aw9110_led_brightness);//red, gree, blue
+			break;
+
+		case AW9110_NONE_COLOR_LED:
+			printk("%s: aw9110_led_set AW9110_NONE_COLOR_LED \n", __func__);
+			aw9110_led_brightness = 0x00;
+
+			gpio->write(gpio->client, REG_EN_BREATH, 0x00);//0x14 disable breath mode
+			val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
+			printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
+
+			aw9110_led_set_brightness(gpio, aw9110_led_brightness, aw9110_led_brightness, aw9110_led_brightness);//red, gree, blue
+			break;
+
+		default:
+			printk("%s: default = %d !!! \n", __func__, led_color_val);
+			break;
+	}
+}
+
+static void aw9110_led_set(struct aw9110 *gpio, AW9110_LED_STATUS led_color_val)
+{
+	aw9110_led_init(gpio);
+
+	switch (led_color_val)
+	{
+		case AW9110_RED_LED:	//red
+			//printk("%s: AW9110_RED_LED \n", __func__);
+			aw9110_led_set_normal_mode(gpio, AW9110_RED_LED);
+			break;
+
+		case AW9110_GREEN_LED:	//green
+			//printk("%s: AW9110_RED_GREEN \n", __func__);
+			aw9110_led_set_normal_mode(gpio, AW9110_GREEN_LED);
+			break;
+
+		case AW9110_BLUE_LED:	//blue
+			//printk("%s: AW9110_RED_BLUE \n", __func__);
+			aw9110_led_set_normal_mode(gpio, AW9110_BLUE_LED);
+			break;
+
+		case AW9110_FLASH_RED_LED:	//flash red
+			//printk("%s: AW9110_FLASH_RED_LED \n", __func__);
+			aw9110_led_set_flash_mode(gpio, AW9110_FLASH_RED_LED);
+			break;
+
+		case AW9110_FLASH_GREEN_LED://flash green
+			//printk("%s: AW9110_FLASH_GREEN_LED \n", __func__);
+			aw9110_led_set_flash_mode(gpio, AW9110_FLASH_GREEN_LED);
+			break;
+
+		case AW9110_FLASH_BLUE_LED:	//flash blue
+			//printk("%s: AW9110_FLASH_BLUE_LED \n", __func__);
+			aw9110_led_set_flash_mode(gpio, AW9110_FLASH_BLUE_LED);
+			break;
+
+		case AW9110_OPEN_ALL_COLOR_LED:
+			//printk("%s: AW9110_OPEN_ALL_COLOR_LED \n", __func__);
+			aw9110_led_set_all_led_mode(gpio, AW9110_OPEN_ALL_COLOR_LED);
+			break;
+
+		case AW9110_NONE_COLOR_LED:
+			//printk("%s: AW9110_NONE_COLOR_LED \n", __func__);
+			aw9110_led_set_all_led_mode(gpio, AW9110_NONE_COLOR_LED);
+			break;
+
+		default:
+			printk("%s: default = %d !!! \n", __func__, led_color_val);
+			break;
+	}
+}
+
+static ssize_t aw9110_led_color_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	printk("%s: aw9110 rgb led info: %d, %d\n", __func__, aw9110_led_color_value, aw9110_led_brightness);
+	return sprintf(buf, "%d %d\n", aw9110_led_color_value, aw9110_led_brightness);
+}
+
+static ssize_t aw9110_led_color_store(struct device *dev,
+		struct device_attribute *attr,
+		const char *buf, size_t size)
+{
+	sscanf(buf, "%d %d\n", &aw9110_led_color_value, &aw9110_led_brightness);
+	printk("%s: aw9110 rgb led info: %d, %d\n", __func__, aw9110_led_color_value, aw9110_led_brightness);
+
+	if ((aw9110_led_color_value >= AW9110_RED_LED && aw9110_led_color_value <= AW9110_NONE_COLOR_LED)
+		&& (aw9110_led_brightness >= 0 && aw9110_led_brightness <= 255)) {
+		if ((aw9110_led_color_value != AW9110_NONE_COLOR_LED) && (0 == aw9110_led_brightness))
+			aw9110_led_brightness = 0xFF;
+		aw9110_led_set(aw9110_led_gpio, aw9110_led_color_value);
+	} else {
+		printk("%s: invalid input value\n", __func__);
+	}
+
+	return size;
+}
+
+static DEVICE_ATTR(aw9110_led_color, 0664, aw9110_led_color_show, aw9110_led_color_store);
+static struct attribute *sysfs_attrs_ctrl[] = {
+	&dev_attr_aw9110_led_color.attr,
+	NULL,
+};
+static struct attribute_group aw9110_led_attribute_group[] = {
+	{.attrs = sysfs_attrs_ctrl },
+};
+
+static void aw9110_led_node_init(void)
+{
+	int ret ;
+
+	printk("-------------- %s -------------- \n", __func__);
+
+	aw9110_led_kobj = kobject_create_and_add("aw9110_led", kernel_kobj) ;
+	if (aw9110_led_kobj == NULL) {
+		printk(KERN_ERR "%s: kobject_create_and_add failed\n", __func__);
+		return;
+	}
+
+	ret = sysfs_create_group(aw9110_led_kobj, aw9110_led_attribute_group);
+	if (ret < 0) {
+		printk(KERN_ERR "%s: sysfs_create_group failed\n", __func__);
+	}
+	return;
+}
+
+static void aw9110_led_node_uninit(void)
+{
+	if(aw9110_led_kobj){
+		sysfs_remove_group(aw9110_led_kobj, aw9110_led_attribute_group);
+		kobject_put(aw9110_led_kobj);
+	}
+}
+
+
+#endif
+//add by lifeizhu 20220626 end
+
+
 
 
 static int aw9110_i2c_write_le8(struct i2c_client *client, u8 reg, u8 data)
@@ -337,7 +681,7 @@ static int aw9110_check_dev_id(struct i2c_client *client)
 		return ret;
 	}
 
-	dev_info(&client->dev, "dev id : 0x%02x\n", ret);
+	dev_info(&client->dev, "dev id(0x10) : 0x%02x\n", ret);
 
 	return 0;
 }
@@ -350,7 +694,7 @@ static int aw9110_probe(struct i2c_client *client,
 	struct aw9110			*gpio;
 	int				status;
 
-	dev_info(&client->dev, "===aw9110 probe===\n");
+	dev_err(&client->dev, "===aw9110 probe===\n");
 
 	/* Allocate, initialize, and register this gpio_chip. */
 	gpio = devm_kzalloc(&client->dev, sizeof(*gpio), GFP_KERNEL);
@@ -426,7 +770,14 @@ static int aw9110_probe(struct i2c_client *client,
 	if (status < 0)
 		goto fail;
 
-	dev_info(&client->dev, "probed\n");
+//add by lifeizhu begin
+#if IFLYTEK_AW9110_LED_EN
+	aw9110_led_gpio = gpio;
+	aw9110_led_node_init();
+#endif
+//add by lifeizhu end
+
+	dev_err(&client->dev, "probed\n");
 
 	return 0;
 
@@ -435,6 +786,26 @@ fail:
 		client->name);
 
 	return status;
+}
+
+static int aw9110_remove(struct i2c_client *client)
+{
+	int status = 0;
+
+//add by lifeizhu begin
+#if IFLYTEK_AW9110_LED_EN
+	aw9110_led_node_uninit();
+#endif
+//add by lifeizhu end
+
+	dev_dbg(&client->dev, "remove\n");
+
+	return status;
+}
+
+static int aw9110_pm_suspend(struct device *dev)
+{
+	return 0;
 }
 
 static int aw9110_pm_resume(struct device *dev)
@@ -462,10 +833,13 @@ static int aw9110_pm_resume(struct device *dev)
 	gpio->write(gpio->client, REG_INT_P1, ((~gpio->irq_enabled) >> 0)&0x0F);
 	gpio->write(gpio->client, REG_INT_P0, ((~gpio->irq_enabled) >> 4)&0x3F);
 
+	aw9110_led_set(aw9110_led_gpio, aw9110_led_color_value);//modified by lifeizhu 20220923
+
 	return 0;
 }
 
 static const struct dev_pm_ops aw9110_pm_ops = {
+	.suspend = aw9110_pm_suspend,
 	.resume = aw9110_pm_resume,
 };
 
@@ -476,6 +850,7 @@ static struct i2c_driver aw9110_driver = {
 		.of_match_table = of_match_ptr(aw9110_of_table),
 	},
 	.probe	= aw9110_probe,
+	.remove	= aw9110_remove,
 	.id_table = aw9110_id,
 };
 

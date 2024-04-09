@@ -2743,6 +2743,11 @@ dw_dp_bridge_mode_valid(struct drm_bridge *bridge,
 	if (dp->split_mode)
 		drm_mode_convert_to_origin_mode(&m);
 
+	/* modified by lifeizhu 20220812 for rk bt hfp patch begin */
+	if (m.hsync_end - m.hsync_start <= 8)
+		return MODE_HSYNC_NARROW;
+	/* modified by lifeizhu 20220812 for rk bt hfp patch end */
+
 	if (info->color_formats & DRM_COLOR_FORMAT_YCRCB420 &&
 	    link->vsc_sdp_extension_for_colorimetry_supported &&
 	    (drm_mode_is_420_only(info, &m) || drm_mode_is_420_also(info, &m)))

@@ -3400,7 +3400,7 @@ wl_ext_in4way_sync_sta(dhd_pub_t *dhd, struct wl_if_info *cur_if,
 		action &= ~(STA_NO_SCAN_IN4WAY);
 #endif /* WL_CFG80211 */
 	cur_conn_state = cur_if->conn_state;
-	IAPSTA_TRACE(dev->name, "status=%d, action=0x%x, in4way=0x%x\n",
+	IAPSTA_ERROR(dev->name, "status=%d, action=0x%x, in4way=0x%x\n",
 		status, action, conf->in4way);
 
 	connecting = wl_ext_sta_connecting(dev);
@@ -3820,11 +3820,12 @@ wl_ext_in4way_sync_wext(struct net_device *dev, uint action,
 	enum wl_ext_status status, void *context)
 {
 	int ret = 0;
-#ifndef WL_CFG80211
+//#ifndef WL_CFG80211
 	dhd_pub_t *dhd = dhd_get_pub(dev);
 	struct wl_apsta_params *apsta_params;
 	struct wl_if_info *cur_if = NULL;
 
+	IAPSTA_ERROR("wlan", "wl_ext_in4way_sync_wext dhd %p\n", dhd);
 	if (!dhd)
 		return 0;
 
@@ -3832,16 +3833,19 @@ wl_ext_in4way_sync_wext(struct net_device *dev, uint action,
 
 	mutex_lock(&apsta_params->in4way_sync);
 	cur_if = wl_get_cur_if(dev);
+	IAPSTA_ERROR("wlan", "wl_ext_in4way_sync_wext iface %p\n", cur_if);
 	if (cur_if && cur_if->ifmode == ISTA_MODE) {
 		if (status == WL_EXT_STATUS_DISCONNECTING) {
 			wl_ext_add_remove_pm_enable_work(dev, FALSE);
 		} else if (status == WL_EXT_STATUS_CONNECTING) {
 			wl_ext_add_remove_pm_enable_work(dev, TRUE);
 		}
+		IAPSTA_ERROR("wlan", "wl_ext_in4way_sync_wext status %d\n", status);
 		ret = wl_ext_in4way_sync_sta(dhd, cur_if, 0, status, NULL);
 	}
 	mutex_unlock(&apsta_params->in4way_sync);
-#endif
+	printk("%s,%d\n",__func__,__LINE__);
+//#endif
 	return ret;
 }
 #endif /* WL_WIRELESS_EXT */

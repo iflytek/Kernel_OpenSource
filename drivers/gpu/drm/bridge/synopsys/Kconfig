@@ -39,3 +39,10 @@ config DRM_DW_MIPI_DSI
 	select DRM_KMS_HELPER
 	select DRM_MIPI_DSI
 	select DRM_PANEL_BRIDGE
+
+#ifdef VENDOR_EDIT
+#Add by zqlin4@iflytek.com
+config DRM_DW_HDMI_PWM_BACKLIGHT
+	tristate "HDMI PWM backlight support"
+	depends on DRM_DW_HDMI
+#endif VENDOR_EDIT

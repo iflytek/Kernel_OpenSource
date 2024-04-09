@@ -2,15 +2,6 @@
 
 menu "USB Type-C Multiplexer/DeMultiplexer Switch support"
 
-config TYPEC_MUX_DIO4480
-	tristate "DIOO DIO4480 Analog Audio Switch driver"
-	depends on I2C
-	select REGMAP_I2C
-	help
-	  Driver for the DIOO DIO4480 Analog Audio Switch, which
-	  provides support for muxing analog audio and sideband signals on a
-	  common USB Type-C connector.
-
 config TYPEC_MUX_PI3USB30532
 	tristate "Pericom PI3USB30532 Type-C cross switch driver"
 	depends on I2C
@@ -27,5 +18,16 @@ config TYPEC_MUX_INTEL_PMC
 	  Driver for USB muxes controlled by Intel PMC FW. Intel PMC FW can
 	  control the USB role switch and also the multiplexer/demultiplexer
 	  switches used with USB Type-C Alternate Modes.
+
+# modified by lifeizhu begin
+config TYPEC_MUX_DIO4480
+	tristate "DIOO DIO4480 Analog Audio Switch driver"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Driver for the DIOO DIO4480 Analog Audio Switch, which
+	  provides support for muxing analog audio and sideband signals on a
+	  common USB Type-C connector.
+# modified by lifeizhu end
 
 endmenu

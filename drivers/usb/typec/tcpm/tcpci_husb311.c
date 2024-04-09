@@ -209,6 +209,8 @@ static int husb311_remove(struct i2c_client *client)
 {
 	struct husb311_chip *chip = i2c_get_clientdata(client);
 
+	dev_info(chip->dev, "husb311 remove\n");
+
 	tcpci_unregister_port(chip->tcpci);
 	return 0;
 }
@@ -262,6 +264,8 @@ static int husb311_pm_resume(struct device *dev)
 static void husb311_shutdown(struct i2c_client *client)
 {
 	struct husb311_chip *chip = i2c_get_clientdata(client);
+
+	dev_info(chip->dev, "husb311 shutdown\n");
 
 	regmap_update_bits(chip->data.regmap, HUSB311_POWER_STATUS_MASK, BIT(3)|BIT(2), 0x00);
 

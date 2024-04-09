@@ -853,6 +853,15 @@ static int rfkill_wlan_probe(struct platform_device *pdev)
 	LOG("%s: init gpio\n", __func__);
 
 	if (!pdata->mregulator.power_ctrl_by_pmu) {
+//#ifdef VENDOR_EDIT
+//Add by zqlin4@iflytek.com, setup WiFi power en gpio
+#ifdef CONFIG_WIFI_POWER_KEEPALIVE
+		ret = rfkill_rk_setup_gpio(&pdata->power_n, wlan_name,
+					   "wlan_pwr");
+		if (ret)
+			goto fail_alloc;
+#endif
+//#endif VENDOR_EDIT
 		ret = rfkill_rk_setup_gpio(&pdata->vbat_n, wlan_name,
 					   "wlan_vbat");
 		if (ret)
@@ -869,6 +878,13 @@ static int rfkill_wlan_probe(struct platform_device *pdev)
 
 	rfkill_set_wifi_bt_power(1);
 
+//#ifdef VENDOR_EDIT
+//Modify by zqlin4@iflytek.com, setup WiFi power en gpio
+#ifdef CONFIG_WIFI_POWER_KEEPALIVE
+	if (gpio_is_valid(pdata->power_n.io))
+		gpio_direction_output(pdata->power_n.io, pdata->power_n.enable);
+#endif
+//#endif VENDOR_EDIT
 #ifdef CONFIG_SDIO_KEEPALIVE
 	if (gpio_is_valid(pdata->power_n.io) &&
 		gpio_direction_output(pdata->power_n.io, pdata->power_n.enable);

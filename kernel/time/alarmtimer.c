@@ -280,10 +280,20 @@ static int alarmtimer_suspend(struct device *dev)
 	if (min == 0)
 		return 0;
 
+	//#ifdef VENDOR_EDIT
+	//xhmeng2 add for rk patch for zaowanting alarm not exact 20230331
+	if (ktime_to_ns(min) < 60 * NSEC_PER_SEC) {
+		pm_wakeup_event(dev, (ktime_to_ns(min) / 1000000) + 2000);
+		return -EBUSY;
+	}
+	//#else
+	/*
 	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
 		pm_wakeup_event(dev, 2 * MSEC_PER_SEC);
 		return -EBUSY;
 	}
+	*/
+	//#endif VENDOR_EDIT
 
 	trace_alarmtimer_suspend(expires, type);
 

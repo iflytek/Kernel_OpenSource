@@ -90,6 +90,9 @@ snd-soc-es7202-objs := es7202.o
 snd-soc-es7210-objs := es7210.o
 snd-soc-es7241-objs := es7241.o
 snd-soc-es7243e-objs := es7243e.o
+# modified by zkpan2 begin
+snd-soc-es8156-objs := es8156.o
+# modified by zkpan2 end
 snd-soc-es8311-objs := es8311.o
 snd-soc-es8316-objs := es8316.o
 snd-soc-es8323-objs := es8323.o
@@ -640,8 +643,16 @@ obj-$(CONFIG_SND_SOC_ZX_AUD96P22) += snd-soc-zx-aud96p22.o
 
 # Amp
 obj-$(CONFIG_SND_SOC_AW87XXX)	+= aw87xxx/
+# modified by lifeizhu begin
 obj-$(CONFIG_SND_SOC_AW883XX)	+= aw883xx/
+obj-$(CONFIG_SND_SOC_AW88399)	+= aw88399/
+obj-$(CONFIG_SND_SOC_AW88396)	+= aw88396/
+# modified by lifeizhu end
 obj-$(CONFIG_SND_SOC_MAX9877)	+= snd-soc-max9877.o
 obj-$(CONFIG_SND_SOC_MAX98504)	+= snd-soc-max98504.o
 obj-$(CONFIG_SND_SOC_SIMPLE_AMPLIFIER)	+= snd-soc-simple-amplifier.o
 obj-$(CONFIG_SND_SOC_TPA6130A2)	+= snd-soc-tpa6130a2.o
+
+# modified by zkpan2 begin
+obj-$(CONFIG_SND_SOC_ES8156)	+= snd-soc-es8156.o
+# modified by zkpan2 end

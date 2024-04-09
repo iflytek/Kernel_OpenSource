@@ -104,6 +104,9 @@ static int hym8563_rtc_read_time(struct device *dev, struct rtc_time *tm)
 	tm->tm_wday = bcd2bin(buf[4] & HYM8563_WEEKDAY_MASK); /* 0 = Sun */
 	tm->tm_mon = bcd2bin(buf[5] & HYM8563_MONTH_MASK) - 1; /* 0 = Jan */
 	tm->tm_year = bcd2bin(buf[6]) + 100;
+	dev_err(dev, "RTC date/time %4d-%02d-%02d(%d) %02d:%02d:%02d\n",
+		1900 + tm->tm_year, tm->tm_mon + 1, tm->tm_mday,
+		tm->tm_wday, tm->tm_hour, tm->tm_min, tm->tm_sec);
 
 	return 0;
 }
@@ -113,6 +116,10 @@ static int hym8563_rtc_set_time(struct device *dev, struct rtc_time *tm)
 	struct i2c_client *client = to_i2c_client(dev);
 	u8 buf[7];
 	int ret;
+
+	dev_err(dev, "set RTC date/time %4d-%02d-%02d(%d) %02d:%02d:%02d\n",
+		1900 + tm->tm_year, tm->tm_mon + 1, tm->tm_mday,
+		tm->tm_wday, tm->tm_hour, tm->tm_min, tm->tm_sec);
 
 	/* Years >= 2100 are to far in the future, 19XX is to early */
 	if (tm->tm_year < 100 || tm->tm_year >= 200)
@@ -201,6 +208,9 @@ static int hym8563_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *alm)
 	if (ret < 0)
 		return ret;
 
+	dev_err(dev, "alarm read RTC date/time %ptRd(%d) %ptRt\n",
+		&alm->time, alm->time.tm_wday, &alm->time);
+
 	if (ret & HYM8563_CTL2_AIE)
 		alm->enabled = 1;
 
@@ -214,6 +224,12 @@ static int hym8563_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alm)
 	u8 buf[4];
 	int ret;
 
+	dev_err(dev, "alarm set RTC date/time %ptRd(%d) %ptRt\n",
+		&alm->time, alm->time.tm_wday, &alm->time);
+
+//#ifdef VENDOR_EDIT
+//xhmeng2 add for rk patch for zaowanting alarm not exact 20230331
+#if 0
 	/*
 	 * The alarm has no seconds so deal with it
 	 */
@@ -259,6 +275,8 @@ static int hym8563_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alm)
 			}
 		}
 	}
+#endif
+//#endif VENDOR_EDIT
 	ret = i2c_smbus_read_byte_data(client, HYM8563_CTL2);
 	if (ret < 0)
 		return ret;
@@ -602,6 +620,14 @@ static int hym8563_probe(struct i2c_client *client,
 #ifdef CONFIG_COMMON_CLK
 	hym8563_clkout_register_clk(hym8563);
 #endif
+
+	ret = i2c_smbus_read_byte_data(client, HYM8563_CLKOUT);
+	dev_info(&client->dev, "HYM8563_CLKOUT: default = 0x%x", ret);
+	if(ret != 0x80) {
+		ret &= ~0x3;
+		i2c_smbus_write_byte_data(client, HYM8563_CLKOUT, ret);
+		dev_info(&client->dev, "HYM8563_CLKOUT: new = 0x%x", i2c_smbus_read_byte_data(client, HYM8563_CLKOUT));
+	}
 
 	return 0;
 }

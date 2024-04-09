@@ -322,7 +322,7 @@ static int __init goodix_gsx_gesture_init(void)
 		goto err_out;
 	}
 
-	goodix_register_ext_module(&(gsx_gesture->module));
+	goodix_register_ext_module(&(gsx_gesture->module));//modified by zhaosheng
 
 	ts_info("gesture module load success");
 	return 0;

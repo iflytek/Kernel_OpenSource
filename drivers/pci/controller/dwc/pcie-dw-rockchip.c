@@ -2252,6 +2252,8 @@ static int __maybe_unused rockchip_dw_pcie_suspend(struct device *dev)
 	struct dw_pcie *pci = rk_pcie->pci;
 	u32 status;
 
+	dev_err(rk_pcie->pci->dev, "ldd %s ltssm %x\n", __func__, rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
+
 	/*
 	 * This is as per PCI Express Base r5.0 r1.0 May 22-2019,
 	 * 5.2 Link State Power Management (Page #440).
@@ -2349,6 +2351,8 @@ static int __maybe_unused rockchip_dw_pcie_resume(struct device *dev)
 	bool std_rc = rk_pcie->mode == RK_PCIE_RC_TYPE && !rk_pcie->dma_obj;
 	int ret;
 
+	dev_err(rk_pcie->pci->dev, "ldd %s\n", __func__);
+
 	reset_control_assert(rk_pcie->rsts);
 	udelay(10);
 	reset_control_deassert(rk_pcie->rsts);
@@ -2439,6 +2443,7 @@ static int rockchip_dw_pcie_prepare(struct device *dev)
 {
 	struct rk_pcie *rk_pcie = dev_get_drvdata(dev);
 
+	dev_err(rk_pcie->pci->dev, "ldd %s ltssm %x\n", __func__, rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
 	dw_pcie_dbi_ro_wr_en(rk_pcie->pci);
 	rk_pcie_downstream_dev_to_d0(rk_pcie, false);
 	dw_pcie_dbi_ro_wr_dis(rk_pcie->pci);
@@ -2453,6 +2458,7 @@ static void rockchip_dw_pcie_complete(struct device *dev)
 	dw_pcie_dbi_ro_wr_en(rk_pcie->pci);
 	rk_pcie_downstream_dev_to_d0(rk_pcie, true);
 	dw_pcie_dbi_ro_wr_dis(rk_pcie->pci);
+	dev_err(rk_pcie->pci->dev, "ldd %s ltssm %x\n", __func__, rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
 }
 
 static const struct dev_pm_ops rockchip_dw_pcie_pm_ops = {

@@ -2319,14 +2319,41 @@ static ssize_t in_distance_xtalk_show(struct device *dev,
 	return sprintf(buf, "%d.%09u", tmp0, abs(tmp1));
 }
 
+//added by bwwei@iflytek.com begin
+static ssize_t calibclean_store(struct device *dev,
+					    struct device_attribute *attr,
+					    const char *buf, size_t len)
+{
+
+	struct sensor_calibration_data cdata;
+
+	sensor_calibration_data_read(&cdata);
+	cdata.part_to_part_offset = 0;
+	cdata.vhv_settings = 0;
+	cdata.phase_cal = 0;
+	cdata.spad_count = 0;
+	cdata.is_aperture_spads = 0;
+	cdata.xtalk_rate = 0;
+	cdata.xtalk_enable = 0;
+	cdata.is_distance_calibrated = 0;
+
+	sensor_calibration_data_write(&cdata);
+
+	return len;
+}
+//added by bwwei@iflytek.com end
+
+
 static IIO_DEVICE_ATTR_WO(in_distance_caliboffset, 0);
 static IIO_DEVICE_ATTR_WO(in_distance_calibxtalk, 0);
 static IIO_DEVICE_ATTR_RO(in_distance_xtalk, 0);
+static IIO_DEVICE_ATTR_WO(calibclean, 0);//added by bwwei@iflytek.com
 
 static struct attribute *stmvl53l0x_iio_attributes[] = {
 	&iio_dev_attr_in_distance_caliboffset.dev_attr.attr,
 	&iio_dev_attr_in_distance_calibxtalk.dev_attr.attr,
 	&iio_dev_attr_in_distance_xtalk.dev_attr.attr,
+	&iio_dev_attr_calibclean.dev_attr.attr,//added by bwwei@iflytek.com
 	NULL
 };
 

@@ -6707,6 +6707,7 @@ BCMFASTPATH(dhd_prot_process_msgbuf_rxcpl)(dhd_pub_t *dhd, uint bound, int ringt
 			if (!pkt || (dhd_check_shinfo_nrfrags(dhd, pkt, &pa, pktid) != BCME_OK)) {
 				msg_len -= item_len;
 				msg_addr += item_len;
+				printk("%s,%d,item_len=%d,msg_len=%d,msg_addr=%p\n",__func__,__LINE__,item_len,msg_len,msg_addr);
 				continue;
 			}
 			dhd->prot->tot_rxcpl++;

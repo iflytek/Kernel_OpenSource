@@ -42,7 +42,7 @@
 
 #define OV08D10_LANES			4
 #define OV08D10_BITS_PER_SAMPLE		10
-#define OV08D10_MIPI_FREQ_720MHZ	720000000U
+#define OV08D10_MIPI_FREQ_720MHZ		720000000U
 
 /* pixel rate = link frequency * 2 * lanes / BITS_PER_SAMPLE */
 #define OV08D10_PIXEL_RATE		288000000
@@ -70,9 +70,9 @@
 #define OV08D10_VTS_MAX			0x1fff
 
 #define OV08D10_REG_AGAIN		0x24
-#define OV08D10_GAIN_MIN		0x10
-#define OV08D10_GAIN_MAX		0xF8
-#define OV08D10_GAIN_STEP		1
+#define OV08D10_GAIN_MIN			0x10
+#define OV08D10_GAIN_MAX			0xF8
+#define OV08D10_GAIN_STEP			1
 #define OV08D10_GAIN_DEFAULT		16
 
 #define OV08D10_REG_VBLANK_H		0x05
@@ -1132,13 +1132,15 @@ static void __ov08d10_power_off(struct ov08d10 *ov08d10)
 {
 	int ret;
 
+	clk_disable_unprepare(ov08d10->xvclk);
+	usleep_range(100, 200);
+
 	if (!IS_ERR(ov08d10->pwdn_gpio))
 		gpiod_set_value_cansleep(ov08d10->pwdn_gpio, 1);
 
 	if (!IS_ERR(ov08d10->reset_gpio))
 		gpiod_set_value_cansleep(ov08d10->reset_gpio, 1);
 
-	clk_disable_unprepare(ov08d10->xvclk);
 	if (!IS_ERR_OR_NULL(ov08d10->pins_sleep)) {
 		ret = pinctrl_select_state(ov08d10->pinctrl,
 					   ov08d10->pins_sleep);
@@ -1331,11 +1333,11 @@ static int ov08d10_set_gain_reg(struct ov08d10 *ov08d10, u32 a_gain)
 	ret = ov08d10_write_reg(ov08d10->client,
 				   OV08D10_REG_SET_PAGE,
 				   0x01);
-	ret |= ov08d10_write_reg(ov08d10->client,
+	ret = ov08d10_write_reg(ov08d10->client,
 				   OV08D10_REG_AGAIN,
 				   a_gain & 0xFF);
 
-	ret |= ov08d10_write_reg(ov08d10->client,
+	ret = ov08d10_write_reg(ov08d10->client,
 				   OV08D10_UPDATE_REG,
 				   0x01);
 
@@ -1483,6 +1485,8 @@ static int ov08d10_check_sensor_id(struct ov08d10 *ov08d10,
 	id = ((reg_H << 8) & 0xff00) | (reg_L & 0xff);
 	if (id != CHIP_ID) {
 		dev_err(dev, "Unexpected sensor id(%06x), ret(%d)\n", id, ret);
+		ov08d10_read_reg(client, 0x02, &reg_H);
+		dev_err(dev, "Unexpected sensor 1 id(%06x), ret(%d)\n", reg_H, ret);
 		return -ENODEV;
 	}
 	dev_info(dev, "detected OV%04x sensor\n", id);

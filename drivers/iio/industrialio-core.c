@@ -87,6 +87,8 @@ static const char * const iio_chan_type_name_spec[] = {
 	[IIO_POSITIONRELATIVE]  = "positionrelative",
 	[IIO_PHASE] = "phase",
 	[IIO_MASSCONCENTRATION] = "massconcentration",
+
+/* modified by lifeizhu begin */
 #ifdef CONFIG_NO_GKI
 	[IIO_SIGN_MOTION] = "signmotion",
 	[IIO_STEP_DETECTOR] = "stepdetector",
@@ -97,6 +99,7 @@ static const char * const iio_chan_type_name_spec[] = {
 	[IIO_WRIST_TILT_GESTURE] = "wristtiltgesture",
 	[IIO_GESTURE] = "gesture",
 #endif
+/* modified by lifeizhu end */
 };
 
 static const char * const iio_modifier_names[] = {

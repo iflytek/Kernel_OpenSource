@@ -11,7 +11,7 @@
 
 / {
 	model = "Rockchip RK3588S TABLET SU30PRO SSD V11 Board";
-	compatible = "rockchip,rk3588s-tablet-ctg30-ssd-v11", "rockchip,rk3588";
+	compatible = "rockchip,rk3588s-tablet-su30pro-ssd-v11", "rockchip,rk3588";
 
 	vcc2v5_pcie20: vcc2v5-pcie20 {
 		compatible = "regulator-fixed";
@@ -23,6 +23,20 @@
 		gpio = <&gpio3 RK_PC3 GPIO_ACTIVE_HIGH>;
 		startup-delay-us = <5000>;
 		vin-supply = <&vcc5v0_sys>;
+	};
+
+	tiot {
+		compatible = "tiot";
+		bs21 {
+			compatible = "tiot,bsxx";
+			tiot,misc-dev-name = "bs21";
+			tiot,om-misc-dev-name = "bs21-om";
+			tiot,tty-dev-name = "ttyS8";
+			tiot,power-on-gpio = <&gpio3 RK_PC1 GPIO_ACTIVE_LOW>;
+			tiot,wake-out-gpio = <&aw95016 9 GPIO_ACTIVE_HIGH>;
+			tiot,wake-in-gpio = <&gpio0 RK_PD6 GPIO_ACTIVE_HIGH>;
+			tiot,cfg-path = "/vendor/firmware/bs21_fw.img";
+		};
 	};
 };
 
@@ -48,8 +62,7 @@
 		reg = <0>;
 		status = "ok";
 		spi-max-frequency = <9600000>;
-		//novatek,reset-gpio = <&gpio3 RK_PC1 GPIO_ACTIVE_LOW>;
-		novatek,irq-gpio = <&gpio0 RK_PD3 GPIO_ACTIVE_LOW>;
+		novatek,irq-gpio = <&gpio0 RK_PD3 GPIO_ACTIVE_HIGH>;
 		novatek,pen-support;
 	};
 };
@@ -87,7 +100,7 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&lsm6dsr_irq>;
 		interrupt-parent = <&gpio3>;
-		interrupts = <RK_PA3 IRQ_TYPE_LEVEL_HIGH>;
+		interrupts = <RK_PB7 IRQ_TYPE_LEVEL_HIGH>;
 	};
 
 	vl53l0x: vl53l0x@29 {
@@ -107,8 +120,8 @@
 		reg = <0x38>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&ucs12cm0_irq>;
-		interrupt-parent = <&gpio3>;
-		interrupts = <RK_PA2 IRQ_TYPE_EDGE_FALLING>;
+		interrupt-parent = <&gpio4>;
+		interrupts = <RK_PA5 IRQ_TYPE_EDGE_FALLING>;
 	};
 
 	/* add by wbw begin */
@@ -149,7 +162,7 @@
 		compatible = "evisionics,vi5300";
 		reg = <0x6c>;
 		interrupt-parent = <&gpio3>;
-		vi5300,irq-gpio = <&gpio3 RK_PC0 GPIO_ACTIVE_HIGH>;
+		vi5300,irq-gpio = <&gpio3 RK_PC0 GPIO_ACTIVE_LOW>;
 		vi5300,xshut-gpio = <&gpio4 RK_PA6 GPIO_ACTIVE_HIGH>;
 		vi5300,program-version = "Program_Version_3.2";
 		vi5300,integral-counts = <131072>;
@@ -182,13 +195,13 @@
 };
 
 &sfc {
-		status = "okay";
+        status = "okay";
 
-		flash@0 {
-				compatible = "jedec,spi-nor";
-				reg = <0>;
-				spi-max-frequency = <80000000>;
-				spi-rx-bus-width = <4>;
-				spi-tx-bus-width = <1>;
-		};
+        flash@0 {
+                compatible = "jedec,spi-nor";
+                reg = <0>;
+                spi-max-frequency = <80000000>;
+                spi-rx-bus-width = <4>;
+                spi-tx-bus-width = <1>;
+        };
 };

@@ -1679,11 +1679,11 @@ static int sc8551_init_adc(struct sc8551 *sc)
 	ret = sc8551_set_adc_scan(sc, ADC_VAC, true);
 	if (ret)
 		return ret;
-
+	/*
 	ret = sc8551_enable_adc(sc, true);
 	if (ret)
 		return ret;
-
+	*/
 	return 0;
 }
 
@@ -1764,10 +1764,16 @@ static int sc8551_init_device(struct sc8551 *sc)
 
 static int sc8551_set_present(struct sc8551 *sc, bool present)
 {
+	int ret;
+
 	sc->usb_present = present;
 
-	if (present)
+	if (present) {
 		sc8551_init_device(sc);
+		ret = sc8551_enable_adc(sc, true);
+		if (ret)
+			return ret;
+	}
 	return 0;
 }
 
@@ -1858,6 +1864,8 @@ static enum power_supply_property sc8551_charger_props[] = {
 	POWER_SUPPLY_PROP_PRESENT,
 	POWER_SUPPLY_PROP_CP_CHARGING_ENABLED,
 //	POWER_SUPPLY_PROP_ONLINE,
+	POWER_SUPPLY_PROP_CP_VBUS, // add by zhaosheng
+	POWER_SUPPLY_PROP_CP_IBUS, // add by zhaosheng
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_INPUT_VOLTAGE_LIMIT,
@@ -1983,7 +1991,10 @@ static int sc8551_charger_set_property(struct power_supply *psy,
 		sc8551_check_charge_enabled(sc, &sc->charge_enabled);
 		break;
 	case POWER_SUPPLY_PROP_PRESENT:
-		sc8551_set_present(sc, !!val->intval);
+		if (val->intval)
+			sc8551_set_present(sc, !!val->intval);
+		else
+			sc8551_enable_adc(sc, false);
 		break;
 	default:
 		return -EINVAL;

@@ -5683,7 +5683,7 @@ dhd_check_shinfo_nrfrags(dhd_pub_t *dhdp, void *pktbuf,
 #endif
 		prhex("shinfo", (char*)shinfo, sizeof(struct skb_shared_info));
 		if (!dhd_query_bus_erros(dhdp)) {
-#ifdef DHD_FW_COREDUMP
+#ifdef DHD_FW_COREDUMP_EXT
 			/* Collect socram dump */
 			if (dhdp->memdump_enabled) {
 				/* collect core dump */
@@ -5698,6 +5698,7 @@ dhd_check_shinfo_nrfrags(dhd_pub_t *dhdp, void *pktbuf,
 				 * case collect memdump and call BUG_ON().
 				 */
 				PKTCFREE(dhdp->osh, pktbuf, FALSE);
+				printk("%s,%d,shinfo->nr_frags=%d\n",__func__,__LINE__,shinfo->nr_frags);
 			}
 		}
 		return BCME_ERROR;

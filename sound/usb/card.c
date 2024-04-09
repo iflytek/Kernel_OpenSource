@@ -114,6 +114,10 @@ static struct usb_driver usb_audio_driver;
 
 static struct snd_usb_audio_vendor_ops *usb_vendor_ops;
 
+#ifdef CONFIG_CHARGER_SGM41542
+extern int sgm4154x_set_pfm_dis(int value); // add by zhaosheng for close pfm
+#endif
+
 int snd_vendor_set_ops(struct snd_usb_audio_vendor_ops *ops)
 {
 	if ((!ops->connect) ||
@@ -888,6 +892,10 @@ static int usb_audio_probe(struct usb_interface *intf,
 	int ifnum;
 	u32 id;
 
+#ifdef CONFIG_CHARGER_SGM41542
+	sgm4154x_set_pfm_dis(1); // add by zhaosheng for close pfm
+#endif
+
 	alts = &intf->altsetting[0];
 	ifnum = get_iface_desc(alts)->bInterfaceNumber;
 	id = USB_ID(le16_to_cpu(dev->descriptor.idVendor),
@@ -1050,6 +1058,10 @@ static void usb_audio_disconnect(struct usb_interface *intf)
 	struct snd_usb_audio *chip = usb_get_intfdata(intf);
 	struct snd_card *card;
 	struct list_head *p;
+
+#ifdef CONFIG_CHARGER_SGM41542
+	sgm4154x_set_pfm_dis(0); // add by zhaosheng for close pfm
+#endif
 
 	if (chip == USB_AUDIO_IFACE_UNUSED)
 		return;

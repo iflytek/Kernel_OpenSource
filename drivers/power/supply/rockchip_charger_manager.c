@@ -30,7 +30,7 @@
 #include <linux/extcon.h>
 #include <linux/alarmtimer.h>
 
-static int dbg_enable;
+static int dbg_enable = 0;
 
 module_param_named(dbg_level, dbg_enable, int, 0644);
 
@@ -41,7 +41,7 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 		} \
 	} while (0)
 
-#define VERSIONS 20220830
+#define VERSIONS 20230722
 /*
  * Regard CM_JIFFIES_SMALL jiffies is small enough to ignore for
  * delayed works so that we can run delayed works with CM_JIFFIES_SMALL
@@ -308,8 +308,9 @@ struct charger_manager {
 	struct delayed_work cm_jeita_work; /* init at driver add */
 
 	/* The state of charger cable */
-	bool attached;
+	volatile bool attached;
 	bool fc_charger_enabled;
+	volatile bool fc_charger_poller_status;
 
 	enum cm_pps_state state;
 	int emergency_stop;
@@ -733,6 +734,30 @@ static int set_cp_disable(struct charger_manager *cm)
 	power_supply_put(cp_psy);
 
 	cm->cp.charge_enabled = 0;
+	return 0;
+}
+
+/* POWER_SUPPLY_PROP_PRESENT  */
+
+static int set_cp_present(struct charger_manager *cm, int present)
+{
+	union power_supply_propval val;
+	struct power_supply *cp_psy;
+
+	cp_psy = power_supply_get_by_name(cm->desc->psy_charger_pump_stat);
+	if (!cp_psy) {
+		dev_err(cm->dev, "Cannot find power supply \"%s\"\n",
+			cm->desc->psy_charger_pump_stat);
+		return -ENODEV;
+	}
+
+	val.intval = present;
+	power_supply_set_property(cp_psy,
+				  POWER_SUPPLY_PROP_PRESENT,
+				  &val);
+
+	power_supply_put(cp_psy);
+
 	return 0;
 }
 
@@ -1407,15 +1432,18 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 				cm->cp.vbat_volt, cm->fc_config->vbat_lmt - 100 * 1000);
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_EXIT);
 		} else {
-			pr_info("batt_volt-%d is ok, start flash charging\n",
+			pr_info("CM: batt_volt-%d is ok, start flash charging\n",
 				cm->cp.vbat_volt);
+			cm->fc_config->charge_type = CHARGE_TYPE_PPS;
 
 			cm->desc->polling_interval_ms = 300;
 
 			val.intval = 2;
-			power_supply_set_property(cm->desc->tcpm_psy,
+			ret = power_supply_set_property(cm->desc->tcpm_psy,
 						  POWER_SUPPLY_PROP_ONLINE,
 						  &val);
+			if (ret)
+				printk ("CM: tcpm_psy set  POWER_SUPPLY_PROP_ONLINE val.intval = 2 false\n");
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_ENTRY);
 		}
 		break;
@@ -1582,6 +1610,7 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 
 	case PPS_PM_STATE_FC_TUNE:
 		CM_DBG("PPS_PM_STATE_FC_TUNE:\n");
+		cm->fc_config->charge_type = CHARGE_TYPE_PPS;
 		set_sw_charger_input_limit_current(cm, USB_PPS_INPUT_CURRENT);
 		ret = cm_charge_pump_algo(cm);
 		if (ret == PM_ALGO_RET_THERM_FAULT) {
@@ -1591,7 +1620,7 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 			CM_DBG("Move to switch charging\n");
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_EXIT);
 		} else if (ret == PM_ALGO_RET_CHG_DISABLED) {
-			CM_DBG("Move to switch charging, will try to recover flash charging\n");
+			printk("Move to switch charging, will try to recover flash charging\n");
 			recover = true;
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_EXIT);
 		} else {
@@ -1641,6 +1670,8 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 			power_supply_set_property(cm->desc->tcpm_psy,
 						  POWER_SUPPLY_PROP_ONLINE,
 						  &val);
+			cm->fc_config->charge_type = CHARGE_TYPE_PD;
+
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_JEITA);
 		}
 
@@ -1672,9 +1703,12 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 		}
 
 		val.intval = 1;
-		power_supply_set_property(cm->desc->tcpm_psy,
+		ret = power_supply_set_property(cm->desc->tcpm_psy,
 					  POWER_SUPPLY_PROP_ONLINE,
 					  &val);
+		if (ret)
+			printk ("CM: tcpm_psy set  POWER_SUPPLY_PROP_ONLINE val.intval = 1 false\n");
+		cm->fc_config->charge_type = CHARGE_TYPE_PD;
 
 		if (recover)
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_ENTRY);
@@ -1763,9 +1797,12 @@ static void cm_monitor_poller(struct work_struct *work)
 	struct charger_manager *cm = container_of(work,
 						  struct charger_manager,
 						  cm_monitor_work.work);
-
-	_cm_monitor(cm);
-	_setup_polling(cm);
+	cm->fc_charger_poller_status = false;
+	if (cm->attached)
+		_cm_monitor(cm);
+	if (cm->attached)
+		_setup_polling(cm);
+	cm->fc_charger_poller_status = true;
 }
 
 static void cm_jeita_poller(struct work_struct *work)
@@ -1851,7 +1888,7 @@ static int charger_extcon_notifier(struct notifier_block *self,
 	cm->attached = event;
 	fc_config = cm->fc_config;
 
-	CM_DBG("%s, %d\n", __func__, cm->attached);
+	printk("%s, %d\n", __func__, cm->attached);
 	if (event) {
 		cm->is_charge = 1;
 		pm_stay_awake(cm->dev);
@@ -1879,6 +1916,7 @@ static int charger_extcon_notifier(struct notifier_block *self,
 
 		switch (val.intval) {
 		case POWER_SUPPLY_USB_TYPE_PD:
+			//set_cp_present(cm, 1);
 			cm->is_fast_charge = 1;
 			CM_DBG("POWER_SUPPLY_USB_TYPE_PD\n");
 			fc_config->charge_type = CHARGE_TYPE_PD;
@@ -1896,15 +1934,17 @@ static int charger_extcon_notifier(struct notifier_block *self,
 		break;
 		case POWER_SUPPLY_USB_TYPE_PD_PPS:
 			cm->is_fast_charge = 1;
-			CM_DBG("POWER_SUPPLY_USB_TYPE_PD_PPS\n");
+			printk("POWER_SUPPLY_USB_TYPE_PD_PPS\n");
 			fc_config->charge_type = CHARGE_TYPE_PPS;
 			CM_DBG("charge_type: %d, %d\n", cm->fc_config->charge_type, __LINE__);
 			cm->fc_charger_enabled = 1;
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_ENTRY);
+			set_cp_present(cm, 1);
 			/*
 			 * Setup work for controlling charger
 			 * according to charger cable.
 			 */
+			//mdelay(500);
 			queue_work(cm->cm_wq, &cm->wq);
 		break;
 		default:
@@ -1945,13 +1985,22 @@ static int charger_extcon_notifier(struct notifier_block *self,
 			}
 		}
 	} else {
+		while ((!cm->fc_charger_poller_status) && (fc_config->charge_type == CHARGE_TYPE_PPS))  {
+			CM_DBG("%s, %d wait pps finish..............\n", __func__, cm->attached);
+			mdelay(10);
+		}
+
 		cm->is_charge = 0;
 		cm->is_fast_charge = 0;
 		fc_config->charge_type = CHARGE_TYPE_DISCHARGE;
+		printk("%s, %d\n", __func__, cm->attached);
+		//cancel_delayed_work_sync(&cm->cm_monitor_work);
+		//cancel_delayed_work_sync(&cm->cm_jeita_work);
 		set_sw_charger_input_limit_current(cm, USB_SDP_INPUT_CURRENT);
 		cm_charge_limit_update(cm);
 		set_sw_charger_disable(cm);
 		set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt);
+		set_cp_present(cm, 0);
 		cm_charge_pump_move_state(cm, PPS_PM_STATE_ENTRY);
 		if (cm->cp.charge_enabled)
 			set_cp_disable(cm);
@@ -1976,20 +2025,29 @@ void cm_enable_charge(struct charger_manager *cm)
 	charger_extcon_notifier(&cm->nb, 1, NULL);
 }
 
+// add by zhaosheng
 static ssize_t chg_en_show(struct device *dev,
-			   struct device_attribute *attr,
-			   char *buf)
-{
-	return 0;
+                  struct device_attribute *attr,
+                  char *buf)
+{	int len = 0;
+	int ret = 0;
+	int tmpbuf = 0;
+	struct charger_manager *cm = dev_get_drvdata(dev);
+	int val =  cm->is_fast_charge + cm->is_charge;
+
+     len = snprintf((char*)&tmpbuf, sizeof(val), "%x\n", val);
+     memcpy(&buf[0], (char*)&tmpbuf, len);
+
+	return len;
 }
 
 static ssize_t chg_en_store(struct device *dev,
 			    struct device_attribute *attr,
 			    const char *buf, size_t count)
 {
-	struct charger_manager *cm = dev_get_drvdata(dev);
-	int ret = 0;
 	int en = 0;
+	int ret = 0;
+	struct charger_manager *cm = dev_get_drvdata(dev);
 
 	ret = sscanf(buf, "%x", &en);
 
@@ -2008,6 +2066,7 @@ static void chg_en_create_device_node(struct device *dev)
 {
 	device_create_file(dev, &dev_attr_chg_en);
 }
+// add end
 
 /**
  * charger_extcon_init - register external connector to use it
@@ -2163,7 +2222,7 @@ static int charger_manager_probe(struct platform_device *pdev)
 	struct charger_manager *cm;
 	int ret;
 
-	printk("driver versions-%d\n", VERSIONS);
+	printk("charger manager probe driver versions-%d\n", VERSIONS);
 	if (IS_ERR(desc)) {
 		dev_err(&pdev->dev, "No platform data (desc) found\n");
 		return PTR_ERR(desc);
@@ -2255,7 +2314,7 @@ static int charger_manager_probe(struct platform_device *pdev)
 	device_init_wakeup(&pdev->dev, true);
 	device_set_wakeup_capable(&pdev->dev, false);
 
-	chg_en_create_device_node(&pdev->dev);
+	chg_en_create_device_node(&pdev->dev); //add by zhaosheng
 
 	return 0;
 err_reg_extcon:

@@ -215,7 +215,6 @@ static void aw95xxx_clear_interrupt(struct aw95xxx *gpio)
 	value = i2c_smbus_read_byte_data(gpio->client, P1_INPUT);
 	dev_dbg(gpio->dev, "clear interrupt: P1_INPUT value 0x%x\n", value);
 	mutex_unlock(&gpio->lock);
-	
 }
 
 /*
@@ -431,7 +430,7 @@ static int aw95xxx_probe(struct i2c_client *client,
 		dev_err(&client->dev, "read device id fail(%d)\n", status);
 		goto fail;
 	}
-	
+
 	gpio->stat.direct = 0;
 	gpio->stat.irq_enabled = 0;
 	gpio->stat.input_value = 0;

@@ -9,6 +9,8 @@
 #include <linux/delay.h>
 #include <linux/init.h>
 #include <linux/i2c.h>
+#include <linux/iio/consumer.h>
+#include <linux/iio/iio.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
@@ -98,7 +100,7 @@ MODULE_PARM_DESC(debug, "Set to one to enable debugging messages.");
 #define CW2217_MARK			0x40
 #define CW2218_MARK			0x00
 
-static unsigned char config_profile_info[SIZE_OF_PROFILE] = {
+static unsigned char lf_config_profile_info[SIZE_OF_PROFILE] = {
 	0x5A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xA0, 0xB2,
 	0xC2, 0xCA, 0xC2, 0xBD, 0x9C, 0x5C, 0x38, 0xFF, 0xFF, 0xC4,
 	0x86, 0x74, 0x60, 0x55, 0x4F, 0x4D, 0x4B, 0x80, 0xC0, 0xDB,
@@ -107,6 +109,17 @@ static unsigned char config_profile_info[SIZE_OF_PROFILE] = {
 	0x74, 0x90, 0xA6, 0x7E, 0x5F, 0x48, 0x80, 0x00, 0xAB, 0x10,
 	0x00, 0xA1, 0xFB, 0x00, 0x00, 0x00, 0x64, 0x1E, 0xB1, 0x04,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4D,
+};
+
+static unsigned char gf_config_profile_info[SIZE_OF_PROFILE] = {
+	0x5A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xBD, 0xA8,
+	0xA7, 0xC2, 0xA6, 0xA0, 0xDE, 0xC9, 0xB8, 0xFF, 0xFF, 0xD3,
+	0x8B, 0x76, 0x60, 0x52, 0x4C, 0x4A, 0x48, 0xC1, 0x9F, 0xDC,
+	0x49, 0xE1, 0xD4, 0xD1, 0xD1, 0xCF, 0xCE, 0xCA, 0xC6, 0xC2,
+	0xBD, 0xC2, 0xCA, 0xA7, 0x91, 0x88, 0x7D, 0x72, 0x65, 0x67,
+	0x7C, 0x91, 0xA4, 0x85, 0x7C, 0x46, 0x20, 0x00, 0xAB, 0x10,
+	0x00, 0xA2, 0x19, 0x00, 0x00, 0x00, 0x64, 0x21, 0xB1, 0x1E,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x97
 };
 
 struct cw_battery {
@@ -128,6 +141,8 @@ struct cw_battery {
 	int soh;
 	int fw_version;
 	int online_discharge_count;
+	int batid_value;
+	struct iio_channel *channel;
 };
 
 /* CW221X iic read function */
@@ -569,6 +584,9 @@ static int cw221x_parse_properties(struct cw_battery *cw_bat)
 	return ret;
 }
 
+#define GF_BAT_ID      1308 /* 575 * 4096 / 1800 */
+#define ADC_DIFF       200
+
 static void cw_config_profile_init(struct cw_battery *cw_bat)
 {
 	int i, ret;
@@ -576,7 +594,26 @@ static void cw_config_profile_init(struct cw_battery *cw_bat)
 	ret = cw221x_parse_properties(cw_bat);
 	if (ret) {
 		/* update new battery info */
-		cw_bat->bat_profile = config_profile_info;
+		printk("%s, read adc info: %d, %d, %d\n", __func__, cw_bat->batid_value, abs(GF_BAT_ID - cw_bat->batid_value), ADC_DIFF);
+		if (abs(GF_BAT_ID - cw_bat->batid_value) < ADC_DIFF) {
+			cw_bat->bat_profile = gf_config_profile_info;
+			printk("%s, the driver gf profile:\n", __func__);
+		}else {
+			cw_bat->bat_profile = lf_config_profile_info;
+			printk("%s, the driver lf profile:\n", __func__);
+		}
+	}
+
+	for (i = 0; i < SIZE_OF_PROFILE; i++) {
+		cw_printk("[%d]: 0x%x\n", i, cw_bat->bat_profile[i]);
+	}
+
+	return;
+
+	ret = cw221x_parse_properties(cw_bat);
+	if (ret) {
+		/* update new battery info */
+		cw_bat->bat_profile = lf_config_profile_info;
 		cw_printk("the driver profile:\n");
 	}
 
@@ -817,6 +854,12 @@ static int cw_battery_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_TEMP:
 		val->intval = cw_bat->temp;
 		break;
+	// zhaosheng add begin
+	case POWER_SUPPLY_PROP_SOH:
+		cw_get_soh(cw_bat);
+		val->intval = cw_bat->soh;
+		break;
+	// zhaosheng add end
 	default:
 		ret = -EINVAL;
 		break;
@@ -837,6 +880,9 @@ static enum power_supply_property cw_battery_properties[] = {
 	POWER_SUPPLY_PROP_TECHNOLOGY,
 	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_TEMP,
+	// zhaosheng add begin
+	POWER_SUPPLY_PROP_SOH,
+	// zhaosheng add end
 };
 
 static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *id)
@@ -854,8 +900,20 @@ static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *i
 	i2c_set_clientdata(client, cw_bat);
 	cw_bat->client = client;
 	cw_bat->dev = &client->dev;
-
+	cw_bat->batid_value = -1;
 	dev_dbg(cw_bat->dev, "cw221X driver versions-%d\n", 20220830);
+	cw_bat->channel = iio_channel_get(cw_bat->dev, NULL);
+	if (IS_ERR(cw_bat->channel)) {
+		cw_printk("%s() not set io-channels property \n", __func__);
+		cw_bat->channel = NULL;
+	}
+
+	if (cw_bat->channel != NULL) {
+		ret = iio_read_channel_raw(cw_bat->channel, &cw_bat->batid_value);
+		if (ret < 0)
+			dev_err(cw_bat->dev, "Failed to read adc channel: %d\n", ret);
+	}
+
 	cw_config_profile_init(cw_bat);
 	ret = cw_init(cw_bat);
 	while ((loop++ < CW_RETRY_COUNT) && (ret != 0)) {
@@ -965,7 +1023,22 @@ static struct i2c_driver cw221X_driver = {
 	.id_table = cw221X_id_table,
 };
 
-module_i2c_driver(cw221X_driver);
+static int __init cw221X_i2c_init(void)
+{
+	int ret = -1;
+	ret = i2c_add_driver(&cw221X_driver);
+	if (ret)
+		cw_printk("fail to add cw221X device into i2c");
+
+	return ret;
+}
+late_initcall(cw221X_i2c_init);
+
+static void __exit cw221X_i2c_exit(void)
+{
+	i2c_del_driver(&cw221X_driver);
+}
+module_exit(cw221X_i2c_exit);
 
 MODULE_AUTHOR("Xu Shengfei <xsf@rock-chips.com>");
 MODULE_DESCRIPTION("CW221X FGADC Device Driver V0.1");

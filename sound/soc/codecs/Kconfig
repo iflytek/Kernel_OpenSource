@@ -1868,6 +1868,17 @@ config SND_SOC_TPA6130A2
 	tristate "Texas Instruments TPA6130A2 headphone amplifier"
 	depends on I2C
 
+#ifdef VENDOR_EDIT
+#Add by zkpan2@iflytek.com
+config SND_SOC_ES8156
+	tristate "Everest Semi ES8156 CODEC"
+	depends on I2C
+#endif VENDOR_EDIT
+
 source "sound/soc/codecs/aw87xxx/Kconfig"
+# modified by lifeizhu begin
 source "sound/soc/codecs/aw883xx/Kconfig"
+source "sound/soc/codecs/aw88399/Kconfig"
+source "sound/soc/codecs/aw88396/Kconfig"
+# modified by lifeizhu end
 endmenu

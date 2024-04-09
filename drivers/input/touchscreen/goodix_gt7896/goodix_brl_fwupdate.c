@@ -554,8 +554,8 @@ static int goodix_send_flash_cmd(struct goodix_flash_cmd *flash_cmd)
 	int i, ret, retry;
 	struct goodix_flash_cmd tmp_cmd;
 
-	ts_info("try send flash cmd:%*ph", (int)sizeof(flash_cmd->buf),
-		flash_cmd->buf);
+//	ts_info("try send flash cmd:%*ph", (int)sizeof(flash_cmd->buf),
+//		flash_cmd->buf);
 	memset(tmp_cmd.buf, 0, sizeof(tmp_cmd));
 	ret = goodix_reg_write(FLASH_CMD_REG,
 			flash_cmd->buf, sizeof(flash_cmd->buf));
@@ -571,8 +571,8 @@ static int goodix_send_flash_cmd(struct goodix_flash_cmd *flash_cmd)
 		if (!ret && tmp_cmd.ack == FLASH_CMD_ACK_CHK_PASS)
 			break;
 		usleep_range(5000, 5100);
-		ts_info("flash cmd ack error retry %d, ack 0x%x, ret %d",
-				i, tmp_cmd.ack, ret);
+//		ts_info("flash cmd ack error retry %d, ack 0x%x, ret %d",
+//				i, tmp_cmd.ack, ret);
 	}
 	if (tmp_cmd.ack != FLASH_CMD_ACK_CHK_PASS) {
 		ts_err("flash cmd ack error, ack 0x%x, ret %d",
@@ -580,7 +580,7 @@ static int goodix_send_flash_cmd(struct goodix_flash_cmd *flash_cmd)
 		ts_err("data:%*ph", (int)sizeof(tmp_cmd.buf), tmp_cmd.buf);
 		return -EINVAL;
 	}
-	ts_info("flash cmd ack check pass");
+//	ts_info("flash cmd ack check pass");
 
 	msleep(80);
 	retry = 20;
@@ -589,17 +589,17 @@ static int goodix_send_flash_cmd(struct goodix_flash_cmd *flash_cmd)
 			sizeof(tmp_cmd.buf));
 		if (!ret && tmp_cmd.ack == FLASH_CMD_ACK_CHK_PASS &&
 			tmp_cmd.status == FLASH_CMD_W_STATUS_WRITE_OK) {
-			ts_info("flash status check pass");
+//			ts_info("flash status check pass");
 			return 0;
 		}
 
-		ts_info("flash cmd status not ready, retry %d, ack 0x%x, status 0x%x, ret %d",
-			i, tmp_cmd.ack, tmp_cmd.status, ret);
+//		ts_info("flash cmd status not ready, retry %d, ack 0x%x, status 0x%x, ret %d",
+//			i, tmp_cmd.ack, tmp_cmd.status, ret);
 		usleep_range(15000, 15100);
 	}
 
-	ts_err("flash cmd status error %d, ack 0x%x, status 0x%x, ret %d",
-		i, tmp_cmd.ack, tmp_cmd.status, ret);
+//	ts_err("flash cmd status error %d, ack 0x%x, status 0x%x, ret %d",
+//		i, tmp_cmd.ack, tmp_cmd.status, ret);
 	if (ret) {
 		ts_info("reason: bus or platform error");
 		return -EINVAL;
@@ -650,8 +650,8 @@ static int goodix_flash_package(u8 subsys_type, u8 *pkg,
 
 		ret = goodix_send_flash_cmd(&flash_cmd);
 		if (!ret) {
-			ts_info("success write package to 0x%x, len %d",
-				flash_addr, pkg_len - 4);
+	//		ts_info("success write package to 0x%x, len %d",
+	//			flash_addr, pkg_len - 4);
 			return 0;
 		}
 	} while (ret == -EAGAIN && --retry);
@@ -694,8 +694,8 @@ static int goodix_flash_subsystem(struct fw_subsys_info *subsys)
 	while (total_size > 0) {
 		data_size = total_size > ISP_MAX_BUFFERSIZE ?
 				ISP_MAX_BUFFERSIZE : total_size;
-		ts_info("Flash firmware to %08x,size:%u bytes",
-			subsys_base_addr + offset, data_size);
+//		ts_info("Flash firmware to %08x,size:%u bytes",
+//			subsys_base_addr + offset, data_size);
 
 		memcpy(fw_packet, &subsys->data[offset], data_size);
 		/* set checksum for package data */
@@ -751,11 +751,11 @@ static int goodix_flash_firmware(struct fw_update_ctrl *fw_ctrl)
 	}
 
 	for (i = 1; i < fw_num && retry;) {
-		ts_info("--- Start to flash subsystem[%d] ---", i);
+//		ts_info("--- Start to flash subsystem[%d] ---", i);
 		fw_x = &fw_summary->subsys[i];
 		r = goodix_flash_subsystem(fw_x);
 		if (r == 0) {
-			ts_info("--- End flash subsystem[%d]: OK ---", i);
+//			ts_info("--- End flash subsystem[%d]: OK ---", i);
 			i++;
 		} else if (r == -EAGAIN) {
 			retry--;

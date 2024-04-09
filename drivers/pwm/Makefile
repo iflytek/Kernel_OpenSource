@@ -55,3 +55,6 @@ obj-$(CONFIG_PWM_TWL)		+= pwm-twl.o
 obj-$(CONFIG_PWM_TWL_LED)	+= pwm-twl-led.o
 obj-$(CONFIG_PWM_VT8500)	+= pwm-vt8500.o
 obj-$(CONFIG_PWM_ZX)		+= pwm-zx.o
+# modified by wbw begin
+obj-$(CONFIG_MOTOR_STSPIN220)	+= pwm_stspin220.o
+# modified by wbw end

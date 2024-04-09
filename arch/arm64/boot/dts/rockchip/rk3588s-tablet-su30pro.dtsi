@@ -10,6 +10,7 @@
 #include <dt-bindings/pinctrl/rockchip.h>
 #include <dt-bindings/input/rk-input.h>
 #include <dt-bindings/display/drm_mipi_dsi.h>
+#include <dt-bindings/display/media-bus-format.h>
 #include <dt-bindings/display/rockchip_vop.h>
 #include <dt-bindings/sensor-dev.h>
 #include "rk3588s.dtsi"
@@ -94,38 +95,36 @@
 			248 249 250 251 252 253 254 255
 		>;
 		default-brightness-level = <200>;
+		enable-gpios = <&gpio1 RK_PA1 GPIO_ACTIVE_HIGH>;
 		power-supply = <&vcc_lcd_bl_boost>;
 	};
 
-	/* shengzhao5 add 2022.06.20 for motor */
 	pwm_stspin220: pwm_stspin220 {
 		compatible = "pwm-stspin220";
 		pwms = <&pwm10 0 80000 0>;
 		pwm-names = "stspin220";
 		pwm-gpios    = <&gpio3 RK_PA0 GPIO_ACTIVE_LOW>;
 		fault-gpios  = <&gpio1 RK_PB5 GPIO_ACTIVE_LOW>;
-		reset-gpios  = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
-		motoen-gpios = <&gpio4 RK_PC0 GPIO_ACTIVE_LOW>;
+		reset-gpios  = <&aw95016 12 GPIO_ACTIVE_LOW>;
+		motoen-gpios = <&aw95016 8 GPIO_ACTIVE_LOW>;
 		mode1-gpios  = <&gpio1 RK_PA4 GPIO_ACTIVE_LOW>;
 		mode2-gpios  = <&gpio1 RK_PC1 GPIO_ACTIVE_LOW>;
-		dir-gpios    = <&gpio1 RK_PB4 GPIO_ACTIVE_LOW>;
-		pwmen-gpios  = <&gpio1 RK_PC6 GPIO_ACTIVE_LOW>;
+		dir-gpios    = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>;
+		pwmen-gpios  = <&aw95016 11 GPIO_ACTIVE_LOW>;
 		other-gpios  = <&gpio3 RK_PA0 GPIO_ACTIVE_LOW>;
 	};
-	/* shengzhao5 end 2022.06.20 for motor */
 
 	charge-animation {
 		compatible = "rockchip,uboot-charge";
+		/* modified by lifeizhu 20220808 begin */
 		rockchip,uboot-charge-on = <0>;
 		rockchip,android-charge-on = <1>;
-
 		rockchip,uboot-low-power-voltage = <3400>;
 		rockchip,screen-on-voltage = <3600>;
-
+		/* modified by lifeizhu 20220808 end */
 		rockchip,uboot-exit-charge-level = <0>;
 		rockchip,uboot-exit-charge-auto = <1>;
 		rockchip,uboot-exit-charge-voltage = <3500>;
-
 		rockchip,system-suspend = <0>;
 		regulator-on-in-mem = <&vdd_log_s0>, <&vcc_2v0_pldo_s3>,
 			<&vdd2_ddr_s3>, <&vcc_1v8_s3>, <&vcc_1v8_s0>,
@@ -142,9 +141,9 @@
 		status = "okay";
 	};
 
+	/* modified by lifeizhu 20220809 for rk bt hfp patch begin */
 	bt-sound {
 		compatible = "simple-audio-card";
-                status = "disabled";
 		simple-audio-card,format = "dsp_a";
 		simple-audio-card,bitclock-inversion = <1>;
 		simple-audio-card,mclk-fs = <256>;
@@ -162,6 +161,7 @@
 		#sound-dai-cells = <0>;
 		status = "okay";
 	};
+	/* modified by lifeizhu 20220809 for rk bt hfp patch end */
 
 	bat: battery {
 		compatible = "simple-battery";
@@ -193,6 +193,7 @@
 		cm-jeita-temp-charge-table = <0 15 2400000 4400000>, <15 45 10000000 4400000>, <45 60 6000000 4200000>;
 	};
 
+	/* modified by lifeizhu 20220825 for rk bt dp patch begin */
 	dp0_sound: dp0-sound {
 		status = "okay";
 		compatible = "rockchip,hdmi";
@@ -202,6 +203,7 @@
 		rockchip,codec = <&dp0 1>;
 		rockchip,jack-det;
 	};
+	/* modified by lifeizhu 20220825 for rk bt dp patch end */
 
 	es7202_sound_micarray: es7202-sound-micarray {
 		status = "disabled";
@@ -246,9 +248,11 @@
 	};
 
 	/* ntc check */
-	/*test-power {
+	/*
+	test-power {
 		status = "okay";
-	};*/
+	};
+	*/
 
 	vcc5v0_sys: vcc5v0-sys {
 		compatible = "regulator-fixed";
@@ -290,8 +294,8 @@
 
 	wireless_bluetooth: wireless-bluetooth {
 		compatible = "bluetooth-platdata";
-		clocks = <&hym8563>;
-		clock-names = "ext_clock";
+		//clocks = <&hym8563>;
+		//clock-names = "ext_clock";
 		uart_rts_gpios = <&gpio3 RK_PD2 GPIO_ACTIVE_LOW>;
 		pinctrl-names = "default", "rts_gpio";
 		pinctrl-0 = <&uart9m2_rtsn>,  <&bt_reset_gpio>, <&bt_wake_gpio>, <&bt_irq_gpio>;
@@ -873,10 +877,10 @@
 
 			23 00 02 9D 01
 			//23 00 02 b2 91
-			//23 00 02 B3 00 //120Hz table,åˆ‡120hzç”¨æ­¤table
+			//23 00 02 B3 00 //120Hz table,ÇÐ120hzÓÃ´Ëtable
 
 			//23 00 02 B2 00
-			//23 00 02 B3 40 //60Hz table,åˆ‡60hzç”¨æ­¤table
+			//23 00 02 B3 40 //60Hz table,ÇÐ60hzÓÃ´Ëtable
 
 			23 00 02 ff 2a
 			23 00 02 fb 01
@@ -1013,6 +1017,29 @@
 	status = "okay";
 };
 
+&hdptxphy0 {
+	/* Single Vdiff Training Table for power reduction (optional) */
+	/* modified by lifeizhu 20220812 for rk bt hfp patch begin */
+	training-table = /bits/ 8 <
+		/* voltage swing 0, pre-emphasis 0->3 */
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		/* voltage swing 1, pre-emphasis 0->2 */
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		/* voltage swing 2, pre-emphasis 0->1 */
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		0x0d 0x05 0x00 0x00 0x00 0x00
+		/* voltage swing 3, pre-emphasis 0 */
+		0x0d 0x05 0x00 0x00 0x00 0x00
+	>;
+	/* modified by lifeizhu 20220812 for rk bt hfp patch end */
+	status = "okay";
+};
+
 &i2c0 {
 	status = "okay";
 	pinctrl-names = "default";
@@ -1055,6 +1082,22 @@
 
 &i2c2 {
 	status = "okay";
+
+	//#ifdef VENDOR_EDIT
+	//#Add by zqlin4@iflytek.com
+	cps8601_chg: cps8601_chg@41 {
+		compatible = "cps8601";
+		reg = <0x41>;
+		boost-gpios = <&gpio3 RK_PC4 GPIO_ACTIVE_HIGH>;
+		wake-gpios = <&aw9110 6 GPIO_ACTIVE_HIGH>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PC1 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-names = "cps8601-irq";
+		pinctrl-names = "default";
+		pinctrl-0 = <&cps8601_int>;
+		status = "okay";
+	};
+	//#endif VENDOR_EDIT
 
 	vdd_npu_s0: vdd_npu_mem_s0: rk8602@42 {
 		compatible = "rockchip,rk8602";
@@ -1181,8 +1224,9 @@
 		};
 	};
 
-	cw221X@64 {
+	cw221X@64 { 
 		compatible = "cellwise,cw221X";
+		io-channels = <&saradc 2>;
 		reg = <0x64>;
 	};
 
@@ -1210,8 +1254,8 @@
 	sc8551: sc8551@66 {
 		compatible = "sc,sc8551-standalone";
 		reg = <0x66>;
-		interrupt-parent = <&gpio4>;
-		interrupts = <RK_PB5 IRQ_TYPE_EDGE_FALLING>; /* IRQ_TYPE_LEVEL_LOW>;*/
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PB2 IRQ_TYPE_EDGE_FALLING>; /* IRQ_TYPE_LEVEL_LOW>;*/
 
 		sc,sc8551,bat-ovp-disable = <0>;
 		sc,sc8551,bat-ocp-disable = <0>;
@@ -1369,6 +1413,8 @@
 		sound-channel = <0>;
 		re-min = <1000>;
 		re-max= <40000>;
+		spin-mode = "reg_spin";
+		spin-data = "r l l r";
 		status = "okay";
 	};
 
@@ -1382,6 +1428,8 @@
 		sound-channel = <1>;
 		re-min = <1000>;
 		re-max= <40000>;
+		spin-mode = "reg_spin";
+		spin-data = "l l r r";
 		status = "okay";
 	};
 
@@ -1478,6 +1526,8 @@
 		sound-channel = <2>;
 		re-min = <1000>;
 		re-max= <40000>;
+		spin-mode = "reg_spin";
+		spin-data = "r r l l";
 		status = "okay";
 	};
 
@@ -1491,6 +1541,8 @@
 		sound-channel = <3>;
 		re-min = <1000>;
 		re-max= <40000>;
+		spin-mode = "reg_spin";
+		spin-data = "l r r l";
 		status = "okay";
 	};
 };
@@ -1498,7 +1550,7 @@
 &i2s0_8ch {
 	status = "okay";
 	rockchip,i2s-tx-route = <0 3 2 1>;
-	rockchip,digital-loopback;
+	rockchip,always-on;
 	rockchip,no-dmaengine;
 	pinctrl-0 = <&i2s0_lrck
 		&i2s0_sclk
@@ -1517,9 +1569,12 @@
 		&i2s1m0_sdi2
 		&i2s1m0_sdo1>;
 };
+
+/* modified by lifeizhu 20220809 for rk bt hfp patch begin */
 &i2s2_2ch {
-	status = "disabled";
+	status = "okay";
 };
+/* modified by lifeizhu 20220809 for rk bt hfp patch end */
 
 &iep {
 	status = "okay";
@@ -1636,17 +1691,26 @@
 		};
 	};
 
+	//#ifdef VENDOR_EDIT
+	//#Add by zqlin4@iflytek.com
+	cps8601 {
+		cps8601_int: cps8601-int {
+			rockchip,pins = <0 RK_PC1 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+	//#endif VENDOR_EDIT
+
 	sensor {
 		mh248_irq_gpio: mh248-irq-gpio {
 			rockchip,pins = <0 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 
 		lsm6dsr_irq: lsm6dsr-irq {
-			rockchip,pins = <3 RK_PA3 RK_FUNC_GPIO &pcfg_pull_none>;
+			rockchip,pins = <3 RK_PB7 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 
 		vl6180_irq: vl6180-irq {
-			rockchip,pins = <3 RK_PA4 RK_FUNC_GPIO &pcfg_pull_none>;
+			rockchip,pins = <3 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 
 		vl53l0x_irq: vl53l0x-irq {
@@ -1654,11 +1718,11 @@
 		};
 
 		ucs12cm0_irq: ucs12cm0-irq {
-			rockchip,pins = <3 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>;
+			rockchip,pins = <4 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 
 		vi5300_irq: vi5300-irq {
-			rockchip,pins = <3 RK_PC0 RK_FUNC_GPIO &pcfg_pull_none>;
+			rockchip,pins = <3 RK_PC0 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 
 		vi5300_xshut: vi5300-xshut {
@@ -1746,9 +1810,11 @@
 	status = "okay";
 };
 
+/* added by lifeizhu 20220808 for power on time begin */
 &rk806single {
 	pwron-on-time-500ms;
 };
+/* added by lifeizhu 20220808 for power on time end */
 
 &rknpu {
 	rknpu-supply = <&vdd_npu_s0>;
@@ -1820,11 +1886,19 @@
 	status = "okay";
 };
 
+/* modified by lifeizhu 20220825 for rk bt dp patch begin */
 &spdif_tx2 {
 	status = "okay";
 };
+/* modified by lifeizhu 20220825 for rk bt dp patch end */
 
 &tsadc {
+	status = "okay";
+};
+
+&uart8 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart8m1_xfer &uart8m1_ctsn &uart8m1_rtsn>;
 	status = "okay";
 };
 
@@ -1932,4 +2006,8 @@
 &vp3 {
 	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER3 | 1 << ROCKCHIP_VOP2_ESMART3)>;
 	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART3>;
+};
+
+&wdt {
+	status = "okay";
 };

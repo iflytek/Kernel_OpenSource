@@ -34,6 +34,7 @@
 #include <trace/hooks/typec.h>
 #include <uapi/linux/sched/types.h>
 
+/* modified by lifeizhu begin */
 #ifdef CONFIG_NO_GKI
 #define TCPM_EXTCON
 #endif
@@ -42,6 +43,7 @@
 #include <linux/extcon-provider.h>
 #define NAME_SIZE 100
 #endif
+/* modified by lifeizhu end */
 
 #define FOREACH_STATE(S)			\
 	S(INVALID_STATE),			\
@@ -331,14 +333,18 @@ struct tcpm_port {
 	enum typec_cc_status cc2;
 	enum typec_cc_polarity polarity;
 
+	bool vdebug;
+
 	bool attached;
 	bool connected;
 	enum typec_port_type port_type;
 
+/* modified by lifeizhu begin */
 	#ifdef TCPM_EXTCON
 	struct extcon_dev *edev;
 	char edev_name[NAME_SIZE];
 	#endif
+/* modified by lifeizhu end */
 
 	/*
 	 * Set to true when vbus is greater than VSAFE5V min.
@@ -495,6 +501,7 @@ struct tcpm_port {
 	bool slow_charger_loop;
 #ifdef CONFIG_DEBUG_FS
 	struct dentry *dentry;
+	struct dentry *dentry_vdebug;
 	struct mutex logbuffer_lock;	/* log buffer access lock */
 	int logbuffer_head;
 	int logbuffer_tail;
@@ -589,6 +596,12 @@ static bool tcpm_port_is_disconnected(struct tcpm_port *port)
 				    port->cc2 == TYPEC_CC_OPEN)));
 }
 
+bool tcpm_is_vdebug(struct tcpm_port *port)
+{
+	return port->vdebug;
+}
+EXPORT_SYMBOL_GPL(tcpm_is_vdebug);
+
 /*
  * Logging
  */
@@ -608,6 +621,11 @@ static void _tcpm_log(struct tcpm_port *port, const char *fmt, va_list args)
 	u64 ts_nsec = local_clock();
 	unsigned long rem_nsec;
 	bool bypass_log = false;
+
+	if (port->vdebug) {
+		vsnprintf(tmpbuffer, sizeof(tmpbuffer), fmt, args);
+		pr_info("tcpm-%s: %s", dev_name(port->dev), tmpbuffer);
+	}
 
 	mutex_lock(&port->logbuffer_lock);
 	if (!port->logbuffer[port->logbuffer_head]) {
@@ -658,11 +676,13 @@ static void tcpm_log(struct tcpm_port *port, const char *fmt, ...)
 {
 	va_list args;
 
-	/* Do not log while disconnected and unattached */
-	if (tcpm_port_is_disconnected(port) &&
-	    (port->state == SRC_UNATTACHED || port->state == SNK_UNATTACHED ||
-	     port->state == TOGGLING))
-		return;
+	if (!port->vdebug) {
+		/* Do not log while disconnected and unattached */
+		if (tcpm_port_is_disconnected(port) &&
+		    (port->state == SRC_UNATTACHED || port->state == SNK_UNATTACHED ||
+		     port->state == TOGGLING))
+			return;
+	}
 
 	va_start(args, fmt);
 	_tcpm_log(port, fmt, args);
@@ -759,6 +779,47 @@ static int tcpm_debug_show(struct seq_file *s, void *v)
 }
 DEFINE_SHOW_ATTRIBUTE(tcpm_debug);
 
+static int tcpm_vdebug_show(struct seq_file *s, void *unused)
+{
+	struct tcpm_port *port = (struct tcpm_port *)s->private;
+
+	seq_printf(s, "%s\n", port->vdebug ? "enable" : "disable");
+
+	return 0;
+}
+
+static int tcpm_vdebug_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, tcpm_vdebug_show, inode->i_private);
+}
+
+static ssize_t tcpm_vdebug_write(struct file *file, const char __user *ubuf,
+			      size_t count, loff_t *ppos)
+{
+	struct seq_file	*s = file->private_data;
+	struct tcpm_port *port = (struct tcpm_port *)s->private;
+	char buf[32] = { 0 };
+
+	if (copy_from_user(&buf, ubuf, min_t(size_t, sizeof(buf) - 1, count)))
+		return -EFAULT;
+
+	if (!strncmp(buf, "enable", 4))
+		port->vdebug = true;
+
+	if (!strncmp(buf, "disable", 4))
+		port->vdebug = false;
+
+	return count;
+}
+
+static const struct file_operations tcpm_vdebug_fops = {
+	.open			= tcpm_vdebug_open,
+	.write			= tcpm_vdebug_write,
+	.read			= seq_read,
+	.llseek			= seq_lseek,
+	.release		= single_release,
+};
+
 static void tcpm_debugfs_init(struct tcpm_port *port)
 {
 	char name[NAME_MAX];
@@ -767,6 +828,10 @@ static void tcpm_debugfs_init(struct tcpm_port *port)
 	snprintf(name, NAME_MAX, "tcpm-%s", dev_name(port->dev));
 	port->dentry = debugfs_create_file(name, S_IFREG | 0444, usb_debug_root,
 					   port, &tcpm_debug_fops);
+
+	snprintf(name, NAME_MAX, "tcpm-%s-verbose", dev_name(port->dev));
+	port->dentry_vdebug = debugfs_create_file(name, S_IFREG | 0444, usb_debug_root,
+					   port, &tcpm_vdebug_fops);
 }
 
 static void tcpm_debugfs_exit(struct tcpm_port *port)
@@ -795,6 +860,7 @@ static void tcpm_debugfs_exit(const struct tcpm_port *port) { }
 
 #endif
 
+/* modified by lifeizhu begin */
 #ifdef TCPM_EXTCON
 static const unsigned int tcpm_extcon_cable[] = {
 	EXTCON_JACK_HEADPHONE,
@@ -828,6 +894,7 @@ static int tcpm_extcon_init(struct tcpm_port *port)
 	return 0;
 }
 #endif
+/* modified by lifeizhu end */
 
 static void tcpm_set_cc(struct tcpm_port *port, enum typec_cc_status cc)
 {
@@ -3779,6 +3846,10 @@ static void tcpm_reset_port(struct tcpm_port *port)
 
 static void tcpm_detach(struct tcpm_port *port)
 {
+	#ifdef TCPM_EXTCON
+	extcon_set_state_sync(port->edev, EXTCON_MECHANICAL, false);
+	#endif
+
 	if (tcpm_port_is_disconnected(port))
 		port->hard_reset_count = 0;
 
@@ -3846,10 +3917,12 @@ static int tcpm_acc_attach(struct tcpm_port *port)
 
 	port->partner = NULL;
 
+/* modified by lifeizhu begin */
 	#ifdef TCPM_EXTCON
 	if (tcpm_port_is_audio(port))
 		extcon_set_state_sync(port->edev, EXTCON_MECHANICAL, true);
 	#endif
+/* modified by lifeizhu end */
 
 	tcpm_typec_connect(port);
 
@@ -3861,9 +3934,11 @@ static int tcpm_acc_attach(struct tcpm_port *port)
 
 static void tcpm_acc_detach(struct tcpm_port *port)
 {
-	#ifdef TCPM_EXTCON
-	extcon_set_state_sync(port->edev, EXTCON_MECHANICAL, false);
-	#endif
+/* modified by lifeizhu begin */
+//	#ifdef TCPM_EXTCON
+//	extcon_set_state_sync(port->edev, EXTCON_MECHANICAL, false);
+//	#endif
+/* modified by lifeizhu end */
 
 	tcpm_detach(port);
 }
@@ -5009,10 +5084,12 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
 	enum typec_cc_status old_cc1, old_cc2;
 	enum tcpm_state new_state;
 
+	// add by zhaosheng
 	/* Fix some cable both cc is TYPEC_CC_RP_DEF  */
 	if (tcpm_cc_is_sink(cc1)) {
 		cc2 = TYPEC_CC_OPEN;
 	}
+	// zhaosheng add end
 
 	old_cc1 = port->cc1;
 	old_cc2 = port->cc2;

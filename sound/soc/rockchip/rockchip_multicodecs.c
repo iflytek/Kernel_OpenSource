@@ -753,6 +753,7 @@ static int rk_multicodecs_probe(struct platform_device *pdev)
 	if (IS_ERR(mc_data->hp_det_gpio))
 		return PTR_ERR(mc_data->hp_det_gpio);
 
+	/* modified by lifeizhu 20220816 for analog headset begin */
 	if (mc_data->hp_det_gpio)
 	{
 		mc_data->extcon = devm_extcon_dev_allocate(&pdev->dev, headset_extcon_cable);
@@ -767,6 +768,7 @@ static int rk_multicodecs_probe(struct platform_device *pdev)
 			return ret;
 		}
 	}
+	/* modified by lifeizhu 20220816 for analog headset end */
 
 	ret = snd_soc_of_parse_audio_routing(card, "rockchip,audio-routing");
 	if (ret < 0)

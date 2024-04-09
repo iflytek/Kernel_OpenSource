@@ -133,8 +133,14 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-evb3-lp4x-v10-sii9022-bt1120-to-hdmi.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-evb4-lp4x-v10.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-evb4-lp4x-v10-linux.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-evb8-lp4x-v10.dtb
+# modified by lifeizhu begin
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-ctg30-ssd-v10.dtb
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-ctg30-v10.dtb
+# modified by lifeizhu end
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-rk806-single-v10.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-v10.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-v11.dtb
+# modified by lifeizhu begin
+dtb-$(CONFIG_ARCH_ROCKCHIP) += ctg3-v1.dtb
+# modified by lifeizhu end
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-axj-01-v11.dtb
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-su30pro-v11.dtb

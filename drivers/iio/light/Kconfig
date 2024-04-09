@@ -517,6 +517,7 @@ config TSL4531
 	  To compile this driver as a module, choose M here: the
 	  module will be called tsl4531.
 
+# modified by lifeizhu begin
 config UCS12CM0
 	tristate "UCS12CM0 illuminance and correlated color temperature sensor"
 	depends on I2C
@@ -526,6 +527,7 @@ config UCS12CM0
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called ucs12cm0.
+# modified by lifeizhu end
 
 config US5182D
 	tristate "UPISEMI light and proximity sensor"
@@ -604,5 +606,18 @@ config ZOPT2201
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called zopt2201.
+
+config STK3A5X
+	tristate "STK3A5X ALS and UV B sensor"
+	depends on I2C
+	help
+	  Say Y here if you want to build a driver for the IDT
+	  STK3A5X ambient light and UV B sensor.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called STK3A5X.
+
+# add by yanglin
+source "drivers/iio/light/stk3a5x/Kconfig"
 
 endmenu

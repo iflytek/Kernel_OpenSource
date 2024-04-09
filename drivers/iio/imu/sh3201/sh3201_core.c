@@ -81,6 +81,8 @@ struct sh3201_power_table {
 	unsigned int val;
 };
 
+static int sh3201_irq_counter = 0;
+
 static struct sh3201_power_table sh3201_power_normal[] = {
 	{ SH3201_REG_ACC_CONF0, 0x29 },
 	{ SH3201_REG_RESV_6A, 0x04 },
@@ -215,13 +217,15 @@ static int sh3201_set_power_mode(struct sh3201_data *data, int mode)
 	if (!table)
 		return -EINVAL;
 
-	if (mode == SH3201_POWER_NORMAL)
+	if (mode == SH3201_POWER_NORMAL) {
 		sh3201_chip_reset(data);
+	}
 
 	for (i = 0; i < size; i++)
 		regmap_write(data->regmap, table[i].reg, table[i].val);
 
 	data->mode = mode;
+	dev_info(data->dev, "mode=%d\n", mode);
 
 	return 0;
 }
@@ -520,6 +524,7 @@ static int sh3201_buffer_preenable(struct iio_dev *indio_dev)
 	ret = sh3201_set_power_mode(data, mode);
 
 	mutex_unlock(&data->power_lock);
+	dev_info(data->dev, "preenable id=%d,mode=%d\n", sensor->id, mode);
 
 	return ret;
 }
@@ -554,7 +559,7 @@ static int sh3201_buffer_postdisable(struct iio_dev *indio_dev)
 	ret = sh3201_set_power_mode(data, mode);
 
 	mutex_unlock(&data->power_lock);
-
+	dev_info(data->dev, "predisable id=%d,mode=%d\n", sensor->id, mode);
 	return ret;
 }
 
@@ -649,6 +654,13 @@ static irqreturn_t sh3201_interrupt_handler(int irq, void *priv)
 		}
 	}
 
+	sh3201_irq_counter++;
+	if (sh3201_irq_counter < 10) {
+		dev_info(data->dev, "irq counter=%d\n", sh3201_irq_counter);
+	} else if ((sh3201_irq_counter % 2000) == 0) {
+		dev_info(data->dev, "irq counter=%d\n", sh3201_irq_counter);
+	} else {
+	}
 	return IRQ_HANDLED;
 }
 
@@ -684,7 +696,7 @@ static int sh3201_setup_irq(struct sh3201_data *data, int irq)
 					sh3201_interrupt_handler,
 					irq_type | IRQF_ONESHOT,
 					"sh3201_irq", data);
-
+	dev_info(data->dev, "irq setup success\n");
 	return ret;
 }
 
@@ -730,6 +742,7 @@ int sh3201_chip_init(struct sh3201_data *data, bool use_spi)
 	regmap_write(data->regmap, SH3201_REG_ACC_CONF3, SH3201_ACC_RANGE_16G);
 
 	sh3201_set_power_mode(data, SH3201_POWER_DOWN);
+	dev_info(data->dev, "chip init success\n");
 
 	return 0;
 }
@@ -751,19 +764,26 @@ int sh3201_core_probe(struct device *dev, struct regmap *regmap, int irq,
 	data->dev = dev;
 	data->regmap = regmap;
 	data->irq = irq;
+	dev_info(data->dev, "probe start\n");
 
 	ret = sh3201_chip_init(data, use_spi);
-	if (ret)
+	if (ret) {
+		dev_err(data->dev, "chip err\n");
 		return ret;
+	}
 
 	for (i = 0; i < SH3201_NUM_SENSORS; i++) {
 		data->iio_devs[i] = sh3201_alloc_iiodev(data, i, "sh3201");
-		if (!data->iio_devs[i])
+		if (!data->iio_devs[i]) {
+			dev_err(data->dev, "iio alloc err\n");
 			return -ENOMEM;
+		}
 
 		ret = devm_iio_device_register(data->dev, data->iio_devs[i]);
-		if (ret)
+		if (ret) {
+			dev_err(data->dev, "iio init err\n");
 			return ret;
+		}
 	}
 
 	if (irq > 0) {
@@ -774,6 +794,8 @@ int sh3201_core_probe(struct device *dev, struct regmap *regmap, int irq,
 		}
 	}
 
+	sh3201_irq_counter = 0;
+	dev_info(data->dev, "probe end\n");
 	return 0;
 }
 EXPORT_SYMBOL_GPL(sh3201_core_probe);

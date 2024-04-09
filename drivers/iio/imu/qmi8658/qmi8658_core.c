@@ -425,7 +425,7 @@ static int qmi8658_read_raw(struct iio_dev *indio_dev,
 		}
 	case IIO_CHAN_INFO_OFFSET:
 		ret = qmi8658_read_cdata(sensor);
-		if (ret < 0 || !sensor->calibrated) {
+		if ((ret < 0) || (sensor->calibrated != 1)) {
 			*val = 0;
 			return IIO_VAL_INT;
 		}

@@ -17,6 +17,5 @@ obj-$(CONFIG_SX9500)		+= sx9500.o
 obj-$(CONFIG_VCNL3020)		+= vcnl3020.o
 obj-$(CONFIG_VL53L0X_I2C)	+= vl53l0x-i2c.o
 
-obj-y += st_vl53l0x/
-obj-y += vi5300/
-
+obj-$(CONFIG_IIO_ST_VL53L0X)	+= st_vl53l0x/
+obj-$(CONFIG_DTOF_VI5300)	+= vi5300/

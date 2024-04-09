@@ -924,20 +924,6 @@ config GPIO_ADNP
 	  enough to represent all pins, but the driver will assume a
 	  register layout for 64 pins (8 registers).
 
-config GPIO_AW9110
-	tristate "AW9110 I2C GPIO expanders"
-	select GPIOLIB_IRQCHIP
-	select IRQ_DOMAIN
-	help
-	  Say yes here to provide access to I2C
-	  GPIO expanders used for additional digital outputs or inputs.
-	  Your board setup code will need to declare the expanders in
-	  use, and assign numbers to the GPIOs they expose.  Those GPIOs
-	  can then be used from drivers and other kernel code, just like
-	  other GPIOs, but only accessible from task contexts.
-
-	  This driver provides an in-kernel interface to those GPIOs using
-	  platform-neutral GPIO calls.
 
 config GPIO_AW95016
 	tristate "AW95016 I2C GPIO expanders"
@@ -1059,6 +1045,23 @@ config GPIO_PCF857X
 
 	  This driver provides an in-kernel interface to those GPIOs using
 	  platform-neutral GPIO calls.
+
+# modified by lifeizhu begin
+config GPIO_AW9110
+	tristate "AW9110 I2C GPIO expanders"
+	select GPIOLIB_IRQCHIP
+	select IRQ_DOMAIN
+	help
+	  Say yes here to provide access to I2C
+	  GPIO expanders used for additional digital outputs or inputs.
+	  Your board setup code will need to declare the expanders in
+	  use, and assign numbers to the GPIOs they expose.  Those GPIOs
+	  can then be used from drivers and other kernel code, just like
+	  other GPIOs, but only accessible from task contexts.
+
+	  This driver provides an in-kernel interface to those GPIOs using
+	  platform-neutral GPIO calls.
+# modified by lifeizhu end
 
 config GPIO_TPIC2810
 	tristate "TPIC2810 8-Bit I2C GPO expander"
@@ -1662,4 +1665,11 @@ config GPIO_MOCKUP
 	  tools/testing/selftests/gpio/gpio-mockup.sh. Reference the usage in
 	  it.
 
+#ifdef VENDOR_EDIT
+#Add by zqlin4@iflytek.com
+config GPIO_CSK6002
+	tristate "CSK6002 GPIO control driver"
+	help
+	  GPIO driver for CSK6002 USB MIC.
+#endif VENDOR_EDIT
 endif

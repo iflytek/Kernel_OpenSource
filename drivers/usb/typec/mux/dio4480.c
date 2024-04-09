@@ -55,6 +55,10 @@
 /* macro */
 #define DIO4480_DEV_ID		0x11
 
+extern void es8326_open_micbias(void);
+extern void es8326_close_micbias(void);
+bool es8326_mode;
+
 struct dio4480_chip {
 	struct i2c_client *client;
 	struct mutex lock;
@@ -72,6 +76,8 @@ struct dio4480_chip {
 
 	/* gpio  */
 	int dio_en;
+
+	u8 reg4;
 };
 
 static int dio4480_read8(struct dio4480_chip *chip, unsigned int reg, u8 *val)
@@ -127,6 +133,32 @@ static int typec_audio_callback(struct notifier_block *nb,
 	return 0;
 }
 
+ static u8 dio4480_stage2_detect(struct dio4480_chip *chip)
+ {
+	 u8 reg17 = 0;
+
+	 dev_info(chip->dev, "stage2 detect\n");
+
+	 dio4480_write8(chip, DIO_SW_EN, 0x9F);
+	 usleep_range(50, 55);
+	 dio4480_write8(chip, DIO_SW_SEL, 0x00);
+	 msleep_interruptible(1);
+	 dio4480_write8(chip, DIO_CUR_SRC_SET, 0x02);
+
+	 dio4480_write8(chip, DIO_FUNC_EN, 0x4D);
+
+	 msleep_interruptible(30);
+
+	 dio4480_read8(chip, DIO_JACK_STAT, &reg17);
+
+	 dio4480_reg_print(chip, DIO_SW_STAT0);
+	 dio4480_reg_print(chip, DIO_SW_STAT1);
+	 dio4480_reg_print(chip, 0x1A);
+	 dio4480_reg_print(chip, 0x1B);
+
+	 return reg17;
+ }
+
 static int dio4480_detect_callback(struct dio4480_chip *chip)
 {
 	unsigned char reg17 = 0, val = 0;
@@ -138,11 +170,15 @@ static int dio4480_detect_callback(struct dio4480_chip *chip)
 		pr_err("%s:open the audio switch!\n", __func__);
 
 		chip->is_connected = true;
+		es8326_mode = chip->is_connected;
+
+		es8326_open_micbias();
 
 		dio4480_write8(chip, DIO_SW_EN, 0x9F);
 		usleep_range(50, 55);
 		dio4480_write8(chip, DIO_SW_SEL, 0x00);
 		msleep_interruptible(1);
+		dio4480_write8(chip, DIO_CUR_SRC_SET, 0x04);
 
 		dio4480_write8(chip, DIO_FUNC_EN, 0x4D);
 
@@ -152,6 +188,12 @@ static int dio4480_detect_callback(struct dio4480_chip *chip)
 
 		dio4480_reg_print(chip, DIO_SW_STAT0);
 		dio4480_reg_print(chip, DIO_SW_STAT1);
+		dio4480_reg_print(chip, 0x1A);
+		dio4480_reg_print(chip, 0x1B);
+
+		if (reg17 == DIO_OVP_MASK) {
+			reg17 = dio4480_stage2_detect(chip);
+		}
 
 		msleep_interruptible(10);
 		val = reg17;
@@ -190,7 +232,9 @@ static int dio4480_detect_callback(struct dio4480_chip *chip)
 		pr_err("%s:close the audio switch!\n", __func__);
 
 		chip->is_connected = false;
+		es8326_mode = chip->is_connected;
 
+		es8326_close_micbias();
 		dio4480_init_state(chip);
 
 		extcon_set_state_sync(chip->edev, EXTCON_JACK_HEADPHONE, false);
@@ -308,6 +352,11 @@ static int dio4480_probe(struct i2c_client *client, const struct i2c_device_id *
 
 	dio4480_init_state(chip);
 
+	//dio4480_reg_print(chip, 0x04);
+	//dio4480_reg_print(chip, 0x05);
+	//dio4480_reg_print(chip, 0x06);
+	//dio4480_reg_print(chip, 0x07);
+
 	ret = dio4480_extcon_init(chip);
 	if (ret < 0)
 		return ret;
@@ -331,11 +380,46 @@ static int dio4480_remove(struct i2c_client *client)
 {
 	struct dio4480_chip *chip = i2c_get_clientdata(client);
 
+	dev_err(chip->dev, "dio4480 remove\n");
+
 	kthread_destroy_worker(chip->wq);
+
+	//dio4480_write8(chip, 0x04, 0x00);
 
 	return 0;
 }
 
+static int dio4480_pm_suspend(struct device *dev)
+{
+	struct dio4480_chip *chip = dev->driver_data;
+
+	dev_info(chip->dev, "dio4480 suspend\n");
+
+	dio4480_read8(chip, 0x04, &chip->reg4);
+	dio4480_write8(chip, 0x04, 0x00);
+
+	return 0;
+}
+
+static int dio4480_pm_resume(struct device *dev)
+{
+	struct dio4480_chip *chip = dev->driver_data;
+
+	dev_info(chip->dev, "dio4480 resume\n");
+
+	dio4480_write8(chip, 0x04, chip->reg4);
+
+	return 0;
+}
+
+void dio4480_shutdown(struct i2c_client *client)
+{
+	struct dio4480_chip *chip = i2c_get_clientdata(client);
+
+	dev_err(chip->dev, "dio4480 shutdown\n");
+
+	//dio4480_write8(chip, 0x04, 0x00);
+}
 
 #ifdef CONFIG_OF
 static const struct of_device_id dio4480_of_match[] = {
@@ -345,17 +429,35 @@ static const struct of_device_id dio4480_of_match[] = {
 MODULE_DEVICE_TABLE(of, dio4480_of_match);
 #endif
 
+static const struct dev_pm_ops dio4480_pm_ops = {
+	.suspend = dio4480_pm_suspend,
+	.resume = dio4480_pm_resume,
+};
 
 static struct i2c_driver dio4480_driver = {
 	.driver = {
 		.name = "dio4480",
+		.pm = &dio4480_pm_ops,
 		.of_match_table = of_match_ptr(dio4480_of_match),
 	},
 	.probe		= dio4480_probe,
 	.remove		= dio4480_remove,
+	.shutdown 	= dio4480_shutdown,
 };
 
-module_i2c_driver(dio4480_driver);
+//module_i2c_driver(dio4480_driver);
+
+static int __init dio4480_driver_init(void)
+{
+	return i2c_add_driver(&dio4480_driver);
+}
+late_initcall(dio4480_driver_init);
+
+static void __exit dio4480_driver_exit(void)
+{
+	i2c_del_driver(&dio4480_driver);
+}
+module_exit(dio4480_driver_exit);
 
 MODULE_AUTHOR("Jake Wu <jake.wu@rock-chips.com>");
 MODULE_DESCRIPTION("USB Type-C Analog Audio Switch Driver");

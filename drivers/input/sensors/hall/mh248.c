@@ -68,18 +68,16 @@ static irqreturn_t hall_mh248_interrupt(int irq, void *dev_id)
 	int gpio_value = 0;
 
 	gpio_value = gpio_get_value(mh248->gpio_pin);
-	if ((gpio_value != mh248->active_value) &&
-	    (mh248->is_suspend == 0)) {
-		input_report_key(mh248->hall_input, KEY_POWER, 1);
+	if (gpio_value != mh248->active_value) {
+		input_report_switch(mh248->hall_input, SW_LID, 1);
 		input_sync(mh248->hall_input);
-		input_report_key(mh248->hall_input, KEY_POWER, 0);
+
+		printk("%s hall active for near.\n", __func__);
+	} else {
+		input_report_switch(mh248->hall_input, SW_LID, 0);
 		input_sync(mh248->hall_input);
-	} else if ((gpio_value == mh248->active_value) &&
-		   (mh248->is_suspend == 1)) {
-		input_report_key(mh248->hall_input, KEY_WAKEUP, 1);
-		input_sync(mh248->hall_input);
-		input_report_key(mh248->hall_input, KEY_WAKEUP, 0);
-		input_sync(mh248->hall_input);
+
+		printk("%s hall inactive for far.\n", __func__);
 	}
 
 	return IRQ_HANDLED;
@@ -135,8 +133,9 @@ static int hall_mh248_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	}
 	mh248->hall_input->name = "hall wake key";
-	input_set_capability(mh248->hall_input, EV_KEY, KEY_POWER);
-	input_set_capability(mh248->hall_input, EV_KEY, KEY_WAKEUP);
+	//input_set_capability(mh248->hall_input, EV_KEY, KEY_POWER);
+	//input_set_capability(mh248->hall_input, EV_KEY, KEY_WAKEUP);
+	input_set_capability(mh248->hall_input, EV_SW, SW_LID);
 
 	ret = input_register_device(mh248->hall_input);
 	if (ret) {
@@ -148,6 +147,8 @@ static int hall_mh248_probe(struct platform_device *pdev)
 	mh248->fb_notif.notifier_call = hall_fb_notifier_callback;
 	fb_register_client(&mh248->fb_notif);
 	dev_info(mh248->dev, "hall_mh248_probe success.\n");
+
+	printk("%s success.\n", __func__);
 
 	return 0;
 }

@@ -1007,6 +1007,10 @@ static int dmaengine_mpcm_open(struct snd_soc_component *component,
 	struct dmaengine_mpcm_runtime_data *prtd;
 	int ret, i;
 
+	//add rk patch for force set mode to 6CH: 4 Mics + 2 Loopbacks by lqzhang7 on 20230202 begin
+	pcm->mode = 8;
+	//add rk patch for force set mode to 6CH: 4 Mics + 2 Loopbacks by lqzhang7 on 20230202 end
+
 	ret = dmaengine_mpcm_set_runtime_hwparams(substream);
 	if (ret)
 		return ret;

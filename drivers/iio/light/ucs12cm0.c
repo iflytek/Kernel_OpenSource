@@ -388,12 +388,12 @@ static int ucs12cm0_read_raw(struct iio_dev *indio_dev,
 	case IIO_CHAN_INFO_SCALE:
 		ret = ucs12cm0_read_cdata(data);
 
-		if (ret < 0 || !data->calibrated[chan->address]) {
-			*val = 1;
-			*val2 = 1;
-		} else {
+		if (data->calibrated[chan->address] == 1) {
 			*val = data->raw[chan->address];
 			*val2 = data->average[chan->address];
+		} else {
+			*val = 1;
+			*val2 = 1;
 		}
 
 		return IIO_VAL_FRACTIONAL;

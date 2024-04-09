@@ -1278,11 +1278,38 @@ static int analogix_dp_disable_psr(struct analogix_dp_device *dp)
 	return analogix_dp_send_psr_spd(dp, &psr_vsc, true);
 }
 
+//add by yanglin to get second panel edid
+ u16 get_prod_code_from_edid(struct analogix_dp_device *dp)
+{
+	u16 product_id = 0;
+	struct edid *edid;
+	int ret;
+
+	ret = analogix_dp_phy_power_on(dp);
+	if (ret)
+		return 0;
+
+	if (dp->plat_data->panel)
+		analogix_dp_panel_prepare(dp);
+
+	edid = drm_get_edid(&dp->connector, &dp->aux.ddc);
+	if (edid) {
+		product_id = edid->prod_code[0] | (edid->prod_code[1] << 8);
+		kfree(edid);
+	}
+
+	analogix_dp_phy_power_off(dp);
+
+	return product_id;
+}
+//add end
+
 static int analogix_dp_get_modes(struct drm_connector *connector)
 {
 	struct analogix_dp_device *dp = to_dp(connector);
 	struct edid *edid;
 	int ret, num_modes = 0;
+	u16 product_id;
 
 	if (dp->plat_data->right && dp->plat_data->right->plat_data->bridge) {
 		struct drm_bridge *bridge = dp->plat_data->right->plat_data->bridge;
@@ -1293,11 +1320,17 @@ static int analogix_dp_get_modes(struct drm_connector *connector)
 		}
 	}
 
+	product_id = get_prod_code_from_edid(dp);
+	dp->product_id = product_id;
+	dev_info(dp->dev, "product_id: 0x%04x\n", product_id);
+
+	//if (product_id == 0x0b75) {
 	if (dp->plat_data->panel)
 		num_modes += drm_panel_get_modes(dp->plat_data->panel, connector);
 
 	if (dp->plat_data->bridge)
 		num_modes += drm_bridge_get_modes(dp->plat_data->bridge, connector);
+	//}
 
 	if (!num_modes) {
 		ret = analogix_dp_phy_power_on(dp);
@@ -1917,11 +1950,13 @@ analogix_dp_bridge_mode_valid(struct drm_bridge *bridge,
 			      dp->link_train.link_rate);
 	max_lane_count = min_t(u32, dp->video_info.max_lane_count,
 			       dp->link_train.lane_count);
+#if 0
 	if (analogix_dp_link_config_validate(max_link_rate, max_lane_count) &&
 	    !analogix_dp_bandwidth_ok(dp, &m,
 				      drm_dp_bw_code_to_link_rate(max_link_rate),
 				      max_lane_count))
 		return MODE_BAD;
+#endif
 
 	return MODE_OK;
 }

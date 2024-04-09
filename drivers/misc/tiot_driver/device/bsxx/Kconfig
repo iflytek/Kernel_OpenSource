@@ -1,0 +1,26 @@
+config BSXX_DEV_NUM
+    int "BSXX device number."
+    range 1 2
+    default 1
+
+choice
+    prompt "Wakeup Type."
+    default BSXX_WAKEUP_TYPE_UART
+    config BSXX_WAKEUP_TYPE_UART
+        bool "UART"
+        select PM_WAKEUP_BY_UART
+    config BSXX_WAKEUP_TYPE_GPIO
+        bool "GPIO"
+endchoice
+
+config BSXX_UART_BAUDRATE
+    int "UART communication baudrate."
+    range 115200 2000000
+    default 115200
+
+if !BOARD_DYNAMIC_ALLOC
+config BSXX_PACKET_BUFF_MAX
+    int "Static buffer size."
+    range 9300 15000
+    default 10000
+endif

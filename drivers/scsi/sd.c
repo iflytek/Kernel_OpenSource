@@ -1686,8 +1686,21 @@ static unsigned int sd_check_events(struct gendisk *disk, unsigned int clearing)
 	 * For removable scsi disk we have to recognise the presence
 	 * of a disk in the drive.
 	 */
-	if (!sdkp->media_present)
+
+	//#ifdef VENDOR_EDIT
+	//xhmeng2 add rk patch for gallery anr when tf card hot plug 20230218
+	if (!sdkp->media_present) {
 		sdp->changed = 1;
+
+		if (retval == 0)
+			disk->disk_insert = 1;
+		else
+			disk->disk_insert = 0;
+	}
+	//#else
+	//if (!sdkp->media_present)
+	//	sdp->changed = 1;
+	//#endif VENDOR_EDIT
 	sdkp->media_present = 1;
 out:
 	/*

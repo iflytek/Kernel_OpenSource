@@ -2924,7 +2924,9 @@ dhd_conf_suspend_resume_bus(dhd_pub_t *dhd, int suspend)
 #ifdef WL_EXT_WOWL
 			hostsleep = 1;
 #endif
-			dhd_conf_set_intiovar(dhd, 0, WLC_SET_VAR, "hostsleep", hostsleep, 0, FALSE);
+			//add xts patch by lqzhang7 for 80mA current when wifi disconnect on 20221101begin
+			//dhd_conf_set_intiovar(dhd, 0, WLC_SET_VAR, "hostsleep", hostsleep, 0, FALSE);
+			//add xts patch by lqzhang7 for 80mA current when wifi disconnect on 20221101 end
 #ifdef BCMSDIO
 			ret = dhd_bus_sleep(dhd, TRUE, &intstatus);
 			CONFIG_TRACE("ret = %d, intstatus = 0x%x\n", ret, intstatus);
@@ -4954,7 +4956,7 @@ dhd_conf_preinit(dhd_pub_t *dhd)
 #endif
 #endif
 #ifdef BCMPCIE
-	conf->bus_deepsleep_disable = 0;
+	conf->bus_deepsleep_disable = 0;/* 1, modified by lifeizhu begin */
 	conf->flow_ring_queue_threshold = FLOW_RING_QUEUE_THRESHOLD;
 	conf->d2h_intr_method = -1;
 	conf->d2h_intr_control = -1;

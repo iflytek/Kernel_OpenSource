@@ -37,7 +37,7 @@
 /* "code version"-"excel version" */
 #define AWINIC_CODE_VERSION "V0.0.8-V1.0.4"
 
-#define DEBUG_LOG_LEVEL
+//#define DEBUG_LOG_LEVEL
 #ifdef DEBUG_LOG_LEVEL
 #define DBG(fmt, arg...) \
 	pr_debug("AWINIC_BIN %s,line= %d,"fmt, __func__, __LINE__, ##arg)

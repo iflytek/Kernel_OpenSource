@@ -28,9 +28,15 @@
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
+#include <linux/delay.h>  // add by zhaosheng
+
+#include <linux/i2c.h>
+#include <drm/drm_edid.h>
 
 #include "rockchip_drm_drv.h"
 #include "rockchip_drm_vop.h"
+
+#include "../bridge/analogix/analogix_dp_core.h" // add by zhaosheng
 
 #define PSR_WAIT_LINE_FLAG_TIMEOUT_MS	100
 
@@ -481,6 +487,176 @@ static struct drm_encoder_helper_funcs rockchip_dp_encoder_helper_funcs = {
 	.atomic_check = rockchip_dp_drm_encoder_atomic_check,
 };
 
+// add by zhaosheng
+static int reg = 0;
+static char map[] = {0x50, 0x41, 0x52, 0x41, 0x41, 0x55, 0x58, 0x2D, 0x52, 0x45, 0x47};
+static ssize_t dpcd_show(struct device *dev,
+                  struct device_attribute *attr,
+                  char *buf)
+{
+	int len = 0;
+	int val = 0;
+	int ret = 0;
+	int tmpbuf = 0;
+	struct rockchip_dp_device *dp = dev_get_drvdata(dev);
+	struct analogix_dp_device *adp = dp->adp;
+
+	ret = drm_dp_dpcd_read(&adp->aux, reg, (u8*)&val, 2);
+	if (ret <0 ) {
+		pr_err("dp readb err\n");
+		return -1;
+	}
+
+	printk("reg: %x= %x, ret: %x\n", reg, val, ret);
+
+	len = snprintf((char*)&tmpbuf, sizeof(val), "%x\n", val);
+	memcpy(&buf[0], (char*)&tmpbuf, len);
+
+	return len;
+}
+
+//add by yanglin for get one & two product_id
+static ssize_t product_id_show(struct device *dev,
+                  struct device_attribute *attr,
+                  char *buf)
+{
+	struct rockchip_dp_device *dp = dev_get_drvdata(dev);
+	struct analogix_dp_device *adp = dp->adp;
+
+	return sprintf(buf,"0x%x\n",dp->adp->product_id);
+}
+static DEVICE_ATTR_RO(product_id);
+//add end
+
+static int symbol_err = 0;
+static ssize_t dpcd_store(struct device *dev,
+                   struct device_attribute *attr,
+                   const char *buf, size_t count)
+{
+	int ret = 0;
+	int val = 0;
+	struct rockchip_dp_device *dp = dev_get_drvdata(dev);
+	struct analogix_dp_device *adp = dp->adp;
+
+	ret = sscanf(buf, "%x %x", &reg, &val);
+	if(ret == 1){
+		pr_err("set reg: %x", reg);
+		symbol_err = reg;
+		return count;
+	}else if(ret != 2){
+		pr_err("parameter err\n");
+		return -1;
+	}
+
+	printk("dpcd writeb reg:%x val:%x\n", reg, val);
+
+	ret = drm_dp_dpcd_writeb(&adp->aux, reg, val);
+	if(ret != 1)	{
+		pr_err("dp writeb err\n");
+		return -1;
+	}
+
+	return count;
+}
+
+static ssize_t symbol_err_show(struct device *dev,
+                  struct device_attribute *attr,
+                  char *buf)
+{
+	int i = 0;
+	int len = 0;
+	int ret = 0;
+	int val = 0;
+	int tmpbuf = 0;
+	struct rockchip_dp_device *dp = dev_get_drvdata(dev);
+	struct analogix_dp_device *adp = dp->adp;
+
+	// dpcd 490 maping
+	for(val = map[i]; i < sizeof(map); i++){
+		ret = drm_dp_dpcd_writeb(&adp->aux, 0x490, val);
+		if(ret != 1)	{
+			pr_err("dp writeb err\n");
+			return -1;
+		}
+
+		mdelay(30);
+	}
+
+	ret = drm_dp_dpcd_writeb(&adp->aux, 0x491, 0x00);
+	if(ret != 1)	{
+		pr_err("dp writeb err\n");
+		return -1;
+	}
+
+	mdelay(30);
+	ret = drm_dp_dpcd_writeb(&adp->aux, 0x492, 0xf0);
+	if(ret != 1)	{
+		pr_err("dp writeb err\n");
+		return -1;
+	}
+
+	mdelay(30);
+	ret = drm_dp_dpcd_writeb(&adp->aux, 0x493, 0x03);
+	if(ret != 1)	{
+		pr_err("dp writeb err\n");
+		return -1;
+	}
+
+	mdelay(30);
+	ret = drm_dp_dpcd_writeb(&adp->aux, 0x493, 0x02);
+	if(ret != 1)	{
+		pr_err("dp writeb err\n");
+		return -1;
+	}
+
+	mdelay(30);
+	// 判断 err_count 的有效性
+	for(reg = 0x211; reg <=0x217 ; reg +=2){
+		ret = drm_dp_dpcd_readb(&adp->aux, reg, (u8*)&val);
+		if (ret != 1 || !(val & 0x80)) {
+			pr_err("dp readb errr reg%x:  %x\n",reg, val);
+			return -1;
+		}
+
+		mdelay(30);
+	}
+
+	// 读取 error counte
+	for(reg = 0x210; reg <=0x216 ; reg +=2){
+		ret = drm_dp_dpcd_readb(&adp->aux, reg, (u8*)&val);
+		if (ret != 1) {
+			pr_err("dp readb err reg%x: %x\n",val);
+			return -1;
+		}
+
+		symbol_err += val;
+		mdelay(30);
+	}
+
+	len = snprintf((char*)&tmpbuf, sizeof(symbol_err), "%x\n", symbol_err);
+	memcpy(&buf[0], (char*)&tmpbuf, len);
+
+	return len;
+}
+
+static ssize_t symbol_err_store(struct device *dev,
+                   struct device_attribute *attr,
+                   const char *buf, size_t count)
+{
+
+	return count;
+}
+
+static DEVICE_ATTR_RW(dpcd);
+static DEVICE_ATTR_RW(symbol_err);
+
+static void dpcd_create_device_node(struct device *dev)
+{
+    device_create_file(dev, &dev_attr_dpcd);
+    device_create_file(dev, &dev_attr_symbol_err);
+}
+// add end
+
 static int rockchip_dp_of_probe(struct rockchip_dp_device *dp)
 {
 	struct device *dev = dp->dev;
@@ -600,6 +776,31 @@ static const struct component_ops rockchip_dp_component_ops = {
 	.unbind = rockchip_dp_unbind,
 };
 
+//add by yanglin to add product_id node
+static struct attribute *rockchip_dp_attrs[] = {
+	&dev_attr_product_id.attr,
+	NULL
+};
+
+static const struct attribute_group rockchip_dp_attr_group = {
+	.attrs = rockchip_dp_attrs,
+};
+
+static int rockchip_dp_sysfs_add(struct rockchip_dp_device *dp)
+{
+	struct device *dev = dp->dev;
+	int ret;
+
+	ret = sysfs_create_group(&dev->kobj, &rockchip_dp_attr_group);
+	if (ret) {
+		dev_err(dev, "failed to register sysfs. err: %d\n", ret);
+		return ret;
+	};
+
+	return 0;
+}
+//add end
+
 static int rockchip_dp_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -675,8 +876,15 @@ static int rockchip_dp_probe(struct platform_device *pdev)
 		secondary->plat_data.split_mode = true;
 	}
 
+	dpcd_create_device_node(dev); // add by zhaosheng
 	device_property_read_u32(dev, "min-refresh-rate", &dp->min_refresh_rate);
 	device_property_read_u32(dev, "max-refresh-rate", &dp->max_refresh_rate);
+
+//add by yanglin to add product_id node
+	ret = rockchip_dp_sysfs_add(dp);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to add sysfs");
+//add end
 
 	ret = component_add(dev, &rockchip_dp_component_ops);
 	if (ret)

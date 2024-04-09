@@ -37,11 +37,21 @@
 #include <sound/jack.h>
 
 #include "es8326.h"
+//extern void dio4480_pm_resume(void);
+//extern void dio4480_pm_suspend(void);
 
 #define ES8326_CODEC_SET_SPK	1
 #define ES8326_CODEC_SET_HP	2
 
 #define ES8326_LRCK		48000
+static int es8326_init_reg =0;
+static int initial_done = 0;
+static int es8326_resume_done = 0;
+static int es8326_capture_done = 0;
+static int es8326_init_regs(struct snd_soc_component *component);
+struct es8326_priv *g_es8326;
+struct snd_soc_component *g_component;
+extern bool es8326_mode;
 
 /* codec private data */
 struct es8326_priv {
@@ -54,7 +64,9 @@ struct es8326_priv {
 	struct gpio_desc *spk_ctl_gpio;
 	struct snd_soc_jack *jack;
 	struct delayed_work hpdet_work;
+	struct delayed_work pcm_pop_work;
 	struct mutex lock;
+	struct mutex pop_lock;
 	int irq;
 	u8 mic1_src;
 	u8 mic2_src;
@@ -62,6 +74,11 @@ struct es8326_priv {
 	u32 mclk_rate;
 	bool mastermode;
 	bool hp_inserted;
+	u8 reg4b;
+	u8 reg4c;
+	u8 streamflag;
+
+	bool Codec_Initialized;
 };
 
 /*
@@ -97,6 +114,36 @@ static const struct reg_default es8326_reg_defaults[] = {
 	{0xfc, 0x00}, {0xfd, 0x00}, {0xfe, 0x00}, {0xff, 0x00},
 };
 
+#if 0
+static int es8326_powerdown(void)
+{
+	printk("enter into %s\n", __func__);
+	/*
+	* I2S MCLK and LRCK must be active here
+	*/
+	snd_soc_component_write(g_component, 0x15,0x1F);
+	snd_soc_component_write(g_component, 0x27,0x00);
+	snd_soc_component_write(g_component, 0x25,0x11);
+	snd_soc_component_write(g_component, 0x00,0x00);
+	snd_soc_component_write(g_component, 0x17,0xF8);
+	snd_soc_component_write(g_component, 0x16,0xFB);
+	snd_soc_component_write(g_component, 0x18,0x00);
+	snd_soc_component_write(g_component, 0x24,0x0F);
+	snd_soc_component_write(g_component, 0x03,0x04);
+	snd_soc_component_write(g_component, 0x57,0x00);
+	snd_soc_component_write(g_component, 0x59,0x0E);
+	snd_soc_component_write(g_component, 0x5A,0x00);
+	snd_soc_component_write(g_component, 0x5B,0x00);
+	snd_soc_component_write(g_component, 0x00,0x0F);
+	snd_soc_component_write(g_component, 0x01,0x00);
+	/*
+	 * Now, you can stop I2S MCLK and LRCK here
+	 */
+	return 0;
+}
+EXPORT_SYMBOL_GPL(es8326_powerdown);
+#endif
+
 static int es8326_set_gpio(struct es8326_priv *es8326, int gpio, bool level)
 {
 	if (!es8326)
@@ -122,7 +169,7 @@ static void es8326_hpdetect_work(struct work_struct *work)
 	if (!es8326->jack)
 		goto out;
 
-	snd_soc_component_write(es8326->component, 0x1b, 0x7c);
+	//snd_soc_component_write(es8326->component, 0x1b, 0x7c);
 	msleep(200);
 
 	iface = snd_soc_component_read(es8326->component, 0xfb);
@@ -161,7 +208,7 @@ static void es8326_hpdetect_work(struct work_struct *work)
 
 out:
 	mutex_unlock(&es8326->lock);
-	snd_soc_component_write(es8326->component, 0x1b, 0x70);
+	//snd_soc_component_write(es8326->component, 0x1b, 0x70);
 }
 
 static irqreturn_t es8326_irq(int irq, void *dev_id)
@@ -252,18 +299,18 @@ static const struct snd_soc_dapm_widget es8326_dapm_widgets[] = {
 	SND_SOC_DAPM_AIF_IN("I2S IN", "Playback", 0,
 			    SND_SOC_NOPM, 0, 0),
 
-	SND_SOC_DAPM_DAC("Right DAC", NULL, ES8326_ANA_PDN_16, 0, 1),
-	SND_SOC_DAPM_DAC("Left DAC", NULL, ES8326_ANA_PDN_16, 1, 1),
-	SND_SOC_DAPM_PGA("LHPMIX", 0x25, 7, 0, NULL, 0),
-	SND_SOC_DAPM_PGA("RHPMIX", 0x25, 3, 0, NULL, 0),
-	SND_SOC_DAPM_SUPPLY("HPOR Cal", 0x27, 7, 1, NULL, 0),
-	SND_SOC_DAPM_SUPPLY("HPOL Cal", 0x27, 3, 1, NULL, 0),
-	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "MicBias", 0x1b,
+	SND_SOC_DAPM_DAC("Right DAC", NULL, SND_SOC_NOPM, 0, 1),
+	SND_SOC_DAPM_DAC("Left DAC", NULL, SND_SOC_NOPM, 1, 1),
+	SND_SOC_DAPM_PGA("LHPMIX", SND_SOC_NOPM, 0, 0, NULL, 0),
+	SND_SOC_DAPM_PGA("RHPMIX", SND_SOC_NOPM, 0, 0, NULL, 0),
+	//SND_SOC_DAPM_SUPPLY("HPOR Cal", 0x27, 7, 1, NULL, 0),
+	//SND_SOC_DAPM_SUPPLY("HPOL Cal", 0x27, 3, 1, NULL, 0),
+	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "MicBias", SND_SOC_NOPM,
 			 0, 0x0c, 0x0c, 0),
-	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "HPOR Supply", 0x27,
-			 0, 0x70, 0x70, 0),
-	SND_SOC_DAPM_REG(snd_soc_dapm_supply, "HPOL Supply", 0x27,
-			 0, 0x07, 0x07, 0),
+	//SND_SOC_DAPM_REG(snd_soc_dapm_supply, "HPOR Supply", 0x27,
+	//		 0, 0x70, 0x70, 0),
+	//SND_SOC_DAPM_REG(snd_soc_dapm_supply, "HPOL Supply", 0x27,
+	//		 0, 0x07, 0x07, 0),
 	SND_SOC_DAPM_OUTPUT("HPOL"),
 	SND_SOC_DAPM_OUTPUT("HPOR"),
 };
@@ -281,10 +328,10 @@ static const struct snd_soc_dapm_route es8326_dapm_routes[] = {
 	{"LHPMIX", NULL, "Left DAC"},
 	{"RHPMIX", NULL, "Right DAC"},
 
-	{"HPOR", NULL, "HPOR Cal"},
-	{"HPOL", NULL, "HPOL Cal"},
-	{"HPOR", NULL, "HPOR Supply"},
-	{"HPOL", NULL, "HPOL Supply"},
+	//{"HPOR", NULL, "HPOR Cal"},
+	//{"HPOL", NULL, "HPOL Cal"},
+	//{"HPOR", NULL, "HPOR Supply"},
+	//{"HPOL", NULL, "HPOL Supply"},
 
 	{"HPOL", NULL, "LHPMIX"},
 	{"HPOR", NULL, "RHPMIX"},
@@ -471,6 +518,105 @@ static int es8326_set_dai_sysclk(struct snd_soc_dai *codec_dai,
 	return -EINVAL;
 }
 
+void es8326_open_micbias(void)
+{
+		snd_soc_component_write(g_es8326->component, 0x1b, 0x7c);
+}
+EXPORT_SYMBOL(es8326_open_micbias);
+
+void es8326_close_micbias(void)
+{
+		snd_soc_component_write(g_es8326->component, 0x1b, 0x78);
+}
+EXPORT_SYMBOL(es8326_close_micbias);
+
+static void pcm_pop_work_events(struct work_struct *work)
+{
+	struct es8326_priv *es8326 = container_of(work, struct es8326_priv, pcm_pop_work.work);
+	u8 r4b, r4c;
+	mutex_lock(&es8326->pop_lock);
+	printk("start [es8326] %s %d \n", __func__, __LINE__);
+	if(es8326_init_reg == 1) {
+	printk("es8326_init_reg==1 [es8326] %s %d \n", __func__, __LINE__);
+		snd_soc_component_write(es8326->component, 0x4e, 0xe1); /* enable softramp */
+		// Modify the headphone gain to 179 by lqzhang7 begin
+		snd_soc_component_write(es8326->component, 0x50, 0xb3);//change to 179
+		// Modify the headphone gain to 179 by lqzhang7 end
+		snd_soc_component_write(es8326->component, 0x25, 0x99);
+		snd_soc_component_write(es8326->component, 0x27, 0x77);
+		es8326_set_gpio(es8326, ES8326_CODEC_SET_SPK, 1);
+		es8326_set_gpio(es8326, ES8326_CODEC_SET_HP, 1);
+		//dio4480_pm_resume();
+	}
+	else {
+		if (initial_done == 1){
+			printk("initial_done==1 [es8326] %s %d \n", __func__, __LINE__);
+			if((es8326_resume_done == 1) && (es8326->streamflag == 1)){
+				es8326_resume_done = 0;
+				msleep(350);
+				snd_soc_component_write(es8326->component, 0x4a, 0x0c);
+				snd_soc_component_write(es8326->component, 0x4b, es8326->reg4b);
+				snd_soc_component_write(es8326->component, 0x4c, es8326->reg4c);
+			}
+			else {
+				printk("initial_done==0 [es8326] %s %d \n", __func__, __LINE__);
+				if(es8326_resume_done == 0){
+					printk("es8326_resume_done==0 [es8326] %s %d \n", __func__, __LINE__);
+					msleep(350);
+					r4b = snd_soc_component_read(es8326->component, 0x4b);
+					r4c = snd_soc_component_read(es8326->component, 0x4c);
+					snd_soc_component_write(es8326->component, 0x4a, 0x0c);
+					snd_soc_component_write(es8326->component, 0x4b, r4b+7);
+					snd_soc_component_write(es8326->component, 0x4c, r4c+7);
+					es8326->reg4b =  r4b+7;
+					es8326->reg4c =  r4c+7;
+				}
+				else {
+					printk("es8326_resume_done==1 [es8326] %s %d \n", __func__, __LINE__);
+					es8326_resume_done = 0;
+					msleep(50);
+					snd_soc_component_write(es8326->component, 0x27, 0x88);
+					msleep(350);
+					snd_soc_component_write(es8326->component, 0x27, 0x00);
+					r4b = snd_soc_component_read(es8326->component, 0x4b);
+					r4c = snd_soc_component_read(es8326->component, 0x4c);
+					snd_soc_component_write(es8326->component, 0x4a, 0x0c);
+					snd_soc_component_write(es8326->component, 0x4b, r4b+7);
+					snd_soc_component_write(es8326->component, 0x4c, r4c+7);
+					es8326->reg4b =  r4b+7;
+					es8326->reg4c =  r4c+7;
+				}
+			}
+			es8326_init_reg = 1;
+			//snd_soc_component_write(es8326->component, 0x4e, 0xe1); /* enable softramp */
+			//snd_soc_component_write(es8326->component, 0x50, 0xbf);
+			snd_soc_component_write(es8326->component, 0x01, 0x7F);
+			snd_soc_component_write(es8326->component, 0x00, 0x00);
+			snd_soc_component_write(es8326->component, 0x59, 0x0E);
+			snd_soc_component_write(es8326->component, 0x5A, 0x90);
+			snd_soc_component_write(es8326->component, 0x5B, 0x00);
+			snd_soc_component_write(es8326->component, 0x03, 0x05);
+			snd_soc_component_write(es8326->component, 0x24, 0x00);
+			snd_soc_component_write(es8326->component, 0x18, 0x02);
+			snd_soc_component_write(es8326->component, 0x16, 0x00);//
+			snd_soc_component_write(es8326->component, 0x17, 0x40);//
+			snd_soc_component_write(es8326->component, 0x25, 0x99);
+			//snd_soc_component_write(es8326->component, 0x15, 0x00);
+			snd_soc_component_write(es8326->component, 0x00, 0x80);
+			snd_soc_component_write(es8326->component, 0x27, 0x77);
+			es8326_set_gpio(es8326, ES8326_CODEC_SET_SPK, 1);
+			es8326_set_gpio(es8326, ES8326_CODEC_SET_HP, 1);
+			//dio4480_pm_resume();
+		}
+	}
+		if(es8326_capture_done == 1){
+			snd_soc_component_write(es8326->component, 0x15, 0x00);
+			es8326_capture_done=0;
+		}
+			printk("end [es8326] %s %d \n", __func__, __LINE__);
+			mutex_unlock(&es8326->pop_lock);
+}
+
 static int es8326_set_dai_fmt(struct snd_soc_dai *codec_dai, unsigned int fmt)
 {
 
@@ -507,8 +653,14 @@ static int es8326_pcm_hw_params(struct snd_pcm_substream *substream,
 	struct es8326_priv *es8326 = snd_soc_component_get_drvdata(component);
 	u8 srate = snd_soc_component_read(component, ES8326_FMT_13) & 0xe3;
 	int coeff = get_coeff(es8326->mclk_rate, params_rate(params));
-
+	printk("[es8326] %s %d \n", __func__, __LINE__);
+	if((es8326->Codec_Initialized == false) && (es8326_resume_done == 0)){
+        	printk("[es8326] %s %d \n", __func__, __LINE__);
+		es8326_init_regs(component);
+		initial_done = 1;
+	}
 	/* bit size */
+
 	switch (params_format(params)) {
 	case SNDRV_PCM_FORMAT_S16_LE:
 		srate |= 0x0C;
@@ -546,7 +698,6 @@ static int es8326_pcm_hw_params(struct snd_pcm_substream *substream,
 		snd_soc_component_write(component, ES8326_CLK_DAC_OSR_0B,
 					coeff_div[coeff].regb);
 	}
-
 	return 0;
 }
 
@@ -554,19 +705,32 @@ static int es8326_mute(struct snd_soc_dai *dai, int mute, int stream)
 {
 	struct snd_soc_component *component = dai->component;
 	struct es8326_priv *es8326 = snd_soc_component_get_drvdata(component);
-
-	if (stream == SNDRV_PCM_STREAM_CAPTURE)
-		return 0;
-
-	if (es8326->hp_inserted)
-		return 0;
+	int reg1b;
+	//if (es8326->hp_inserted)
+	//	return 0;
 
 	if (mute) {
+		printk("%s : es8326	mute\n", __func__);
 		es8326_set_gpio(es8326, ES8326_CODEC_SET_SPK, 0);
 		es8326_set_gpio(es8326, ES8326_CODEC_SET_HP, 0);
+		if (stream == SNDRV_PCM_STREAM_CAPTURE)
+			{
+			snd_soc_component_write(component, 0x15, 0x1f);
+			reg1b = snd_soc_component_read(es8326->component, 0x1b);
+			printk("reg1b=%#04x\n",  reg1b);
+			es8326_capture_done=0;
+			}
+		es8326->streamflag = 1;
+		//snd_soc_component_write(component, 0x50, 0x00);
 	} else {
-		es8326_set_gpio(es8326, ES8326_CODEC_SET_SPK, 1);
-		es8326_set_gpio(es8326, ES8326_CODEC_SET_HP, 1);
+			printk("%s : es8326	unmute\n", __func__);
+		if (stream == SNDRV_PCM_STREAM_CAPTURE)
+			{
+			reg1b = snd_soc_component_read(es8326->component, 0x1b);
+			es8326_capture_done = 1;
+			printk("reg1b=%#04x\n",  reg1b);
+			}
+		queue_delayed_work(system_power_efficient_wq, &es8326->pcm_pop_work, msecs_to_jiffies(20));
 	}
 	return 0;
 }
@@ -575,73 +739,76 @@ static int es8326_set_bias_level(struct snd_soc_component *component,
 				 enum snd_soc_bias_level level)
 {
 	struct es8326_priv *es8326 = snd_soc_component_get_drvdata(component);
-	int ret;
-
+	int ret,reg1b;
 	switch (level) {
 	case SND_SOC_BIAS_ON:
-		dev_dbg(component->dev, "%s SND_SOC_BIAS_ON\n", __func__);
+		printk("[ES8326] %s SND_SOC_BIAS_ON\n", __func__);
+		reg1b = snd_soc_component_read(es8326->component, 0x1b);
+		printk("reg1b=%#04x\n",  reg1b);
 		break;
 	case SND_SOC_BIAS_PREPARE:
-		dev_dbg(component->dev, "%s SND_SOC_BIAS_PREPARE\n", __func__);
+
+		printk("[ES8326] %s SND_SOC_BIAS_PREPARE\n", __func__);
 		if (!IS_ERR(es8326->mclk)) {
 			if (snd_soc_component_get_bias_level(component) ==
 			    SND_SOC_BIAS_ON) {
-				clk_disable_unprepare(es8326->mclk);
+				//clk_disable_unprepare(es8326->mclk);
 			} else {
 				ret = clk_prepare_enable(es8326->mclk);
 				if (ret)
 					return ret;
+				if((es8326->Codec_Initialized == false) && (es8326_resume_done == 1)){
+					printk("[es8326] %s %d \n", __func__, __LINE__);
+					msleep(100);
+					es8326_init_regs(component);
+					initial_done = 1;
+					es8326_init_reg = 0;
+				}
+				if(es8326_init_reg == 1) {
+					printk("[es8326] %s %d es8326_init_reg == 1\n", __func__, __LINE__);
+					snd_soc_component_write(component, 0x01, 0x7F);
+					snd_soc_component_write(component, 0x00, 0x00);
+					snd_soc_component_write(component, 0x59, 0x0E);
+					snd_soc_component_write(component, 0x5A, 0x90);
+					snd_soc_component_write(component, 0x5B, 0x00);
+					snd_soc_component_write(component, 0x03, 0x05);
+					snd_soc_component_write(component, 0x24, 0x00);
+					snd_soc_component_write(component, 0x18, 0x02);
+					snd_soc_component_write(component, 0x16, 0x00);
+					snd_soc_component_write(component, 0x17, 0x40);
+					snd_soc_component_write(component, 0x25, 0x99);
+					//snd_soc_component_write(component, 0x15, 0x00);
+					snd_soc_component_write(component, 0x00, 0x80);
+				}
 			}
 		}
-		snd_soc_component_write(component, 0x01, 0x7F);
-		snd_soc_component_write(component, 0x00, 0x00);
-		snd_soc_component_write(component, 0x59, 0x45);
-		snd_soc_component_write(component, 0x5A, 0x90);
-		snd_soc_component_write(component, 0x5B, 0x00);
-		snd_soc_component_write(component, 0x03, 0x05);
-		snd_soc_component_write(component, 0x24, 0x00);
-		snd_soc_component_write(component, 0x18, 0x02);
-		snd_soc_component_write(component, 0x16, 0x00);
-		snd_soc_component_write(component, 0x17, 0x40);
-		snd_soc_component_write(component, 0x25, 0xAA);
-		snd_soc_component_write(component, 0x15, 0x00);
-		snd_soc_component_write(component, 0x00, 0x80);
+
 		break;
 	case SND_SOC_BIAS_STANDBY:
-		dev_dbg(component->dev, "%s SND_SOC_BIAS_STANDBY\n", __func__);
-		snd_soc_component_write(component, 0x15, 0x1F);
-		snd_soc_component_write(component, 0x27, 0x00);
-		snd_soc_component_write(component, 0x25, 0x11);
-		snd_soc_component_write(component, 0x00, 0x00);
-		snd_soc_component_write(component, 0x17, 0xF8);
-		snd_soc_component_write(component, 0x16, 0xFB);
-		snd_soc_component_write(component, 0x18, 0x02);
-		snd_soc_component_write(component, 0x24, 0x8F);
-		snd_soc_component_write(component, 0x03, 0x05);
-		snd_soc_component_write(component, 0x57, 0x00);
-		snd_soc_component_write(component, 0x59, 0x0E);
-		snd_soc_component_write(component, 0x5A, 0x00);
-		snd_soc_component_write(component, 0x5B, 0x00);
-		snd_soc_component_write(component, 0x00, 0x8F);
-		snd_soc_component_write(component, 0x01, 0x00);
+		printk("[ES8326] %s SND_SOC_BIAS_STANDBY\n", __func__);
+			snd_soc_component_write(component, 0x15, 0x1F);
+#if 0
+		if(es8326_init_reg == 1) {
+			snd_soc_component_write(component, 0x15, 0x1F);
+			snd_soc_component_write(component, 0x27, 0x00);
+			snd_soc_component_write(component, 0x25, 0x11);
+			snd_soc_component_write(component, 0x00, 0x00);
+			snd_soc_component_write(component, 0x17, 0x78);//RESSET ADC
+			snd_soc_component_write(component, 0x16, 0x20);//PDN_ADCVREFGEN
+			snd_soc_component_write(component, 0x18, 0x02);
+			snd_soc_component_write(component, 0x24, 0x8f);
+			snd_soc_component_write(component, 0x57, 0x00);
+			snd_soc_component_write(component, 0x5A, 0x00);
+			snd_soc_component_write(component, 0x5B, 0x00);
+			snd_soc_component_write(component, 0x00, 0x82);
+			snd_soc_component_write(component, 0x01, 0x00);
+		}
+#endif
 		break;
 	case SND_SOC_BIAS_OFF:
-		dev_dbg(component->dev, "%s SND_SOC_BIAS_OFF\n", __func__);
-		snd_soc_component_write(component, 0x15, 0x1F);
-		snd_soc_component_write(component, 0x27, 0x00);
-		snd_soc_component_write(component, 0x25, 0x11);
-		snd_soc_component_write(component, 0x00, 0x00);
-		snd_soc_component_write(component, 0x17, 0xF8);
-		snd_soc_component_write(component, 0x16, 0xFB);
-		snd_soc_component_write(component, 0x18, 0x02);
-		snd_soc_component_write(component, 0x24, 0x8F);
-		snd_soc_component_write(component, 0x03, 0x05);
-		snd_soc_component_write(component, 0x57, 0x00);
-		snd_soc_component_write(component, 0x59, 0x0E);
-		snd_soc_component_write(component, 0x5A, 0x00);
-		snd_soc_component_write(component, 0x5B, 0x00);
-		snd_soc_component_write(component, 0x00, 0x8F);
-		snd_soc_component_write(component, 0x01, 0x00);
+		printk("[ES8326] %s SND_SOC_BIAS_OFF\n", __func__);
+		reg1b = snd_soc_component_read(es8326->component, 0x1b);
+		printk("reg1b=%#04x\n",  reg1b);
 		break;
 	}
 	return 0;
@@ -681,17 +848,118 @@ static struct snd_soc_dai_driver es8326_dai = {
 	.ops = &es8326_ops,
 };
 
+
+static int es8326_init_regs(struct snd_soc_component *component)
+{
+	struct es8326_priv *es8326 = snd_soc_component_get_drvdata(component);
+
+	es8326->Codec_Initialized = true;
+	printk("[es8326] %s %d \n", __func__, __LINE__);
+
+	/* reset ES8326 Module */
+	snd_soc_component_write(component, 0xF9, 0x02);
+	snd_soc_component_write(component, 0x00, 0x17);
+	snd_soc_component_write(component, 0x01, 0x7F);
+	/* set clk ratio */
+	snd_soc_component_write(component, 0x02, 0x00);
+	snd_soc_component_write(component, 0x03, 0x05);
+	snd_soc_component_write(component, 0x04, 0x00);
+	snd_soc_component_write(component, 0x05, 0x00);
+	snd_soc_component_write(component, 0x06, 0x30);
+	snd_soc_component_write(component, 0x07, 0x2B);
+	snd_soc_component_write(component, 0x08, 0x1A);
+	snd_soc_component_write(component, 0x09, 0x0A);
+	snd_soc_component_write(component, 0x0A, 0x4F);
+	snd_soc_component_write(component, 0x0B, 0x1F);
+	/* set charge pump clock */
+	snd_soc_component_write(component, 0x0C, 0x04);
+	/* set vmid power up time */
+	snd_soc_component_write(component, 0x10, 0xC8);
+	snd_soc_component_write(component, 0x11, 0x88);
+	snd_soc_component_write(component, 0x12, 0x20);
+	/* serial data port format */
+	snd_soc_component_write(component, 0x13, 0x00);
+	snd_soc_component_write(component, 0x14, 0x00);
+	/* analog power set */
+	snd_soc_component_write(component, 0x18, 0x02); /*add by will 11-21 */
+	snd_soc_component_write(component, 0x19, 0xF0);
+
+	es8326->hp_inserted = es8326_mode;
+
+	if (es8326->hp_inserted){
+		snd_soc_component_write(component,0x1b,0x7c); /* pull up resistor 2.2k */
+	}else{
+		snd_soc_component_write(component,0x1b,0x78); //close micbias
+	}
+
+	snd_soc_component_write(component, 0x1D, 0x08);
+	snd_soc_component_write(component, 0x22, 0x0f);
+	snd_soc_component_write(component, 0x23, 0x95);
+	snd_soc_component_write(component, 0x24, 0x00);
+	snd_soc_component_write(component, 0x25, 0x99);
+	snd_soc_component_write(component, 0x28, 0x83);
+	snd_soc_component_write(component, 0x29, 0x00);
+	snd_soc_component_write(component, 0x2A, es8326->mic1_src);
+	snd_soc_component_write(component, 0x2B, es8326->mic2_src);
+	snd_soc_component_write(component, 0x2C, 0xDF);
+	snd_soc_component_write(component, 0x2D, 0xDF);
+	snd_soc_component_write(component, 0x2E, 0x01);
+	snd_soc_component_write(component, 0x34, 0x2c);
+	snd_soc_component_write(component, 0x35, 0x0a);
+	snd_soc_component_write(component, 0x4A, 0x73);
+	snd_soc_component_write(component, 0x4D, 0x08);
+	snd_soc_component_write(component, 0x4E, 0x20);
+	snd_soc_component_write(component, 0x4F, 0x13);
+	snd_soc_component_write(component, 0x56, 0x00);
+	snd_soc_component_write(component, 0x57, 0x06);
+	snd_soc_component_write(component, 0x58, 0x08);
+	snd_soc_component_write(component, 0x59, 0x0E); /* disable hpdetect */
+	snd_soc_component_write(component, 0x5A, 0x90);
+	snd_soc_component_write(component, 0x5B, 0x00);
+	snd_soc_component_write(component, 0x15, 0x1F);
+	snd_soc_component_write(component, 0x00, 0x80);
+	snd_soc_component_write(component, 0x4e, 0xe1);
+	snd_soc_component_write(component, 0x51, 0x1a);
+
+	return 0;
+}
 static int es8326_suspend(struct snd_soc_component *component)
 {
-	/* TBD */
-	/* snd_soc_component_write(component, 0x19, 0x06); */
+	struct es8326_priv *es8326 = snd_soc_component_get_drvdata(component);
+	printk("[es8326] %s %d \n", __func__, __LINE__);
+	if((es8326->Codec_Initialized==true) && (es8326_init_reg ==0)){
+		snd_soc_component_write(component, 0x27, 0x00);
+		snd_soc_component_write(component, 0x4e, 0x20);
+		snd_soc_component_write(component, 0x15, 0x1F);
+		snd_soc_component_write(component, 0x25, 0x11);
+		snd_soc_component_write(component, 0x00, 0x20);
+		snd_soc_component_write(component, 0x17, 0xF8);
+		snd_soc_component_write(component, 0x16, 0xFB);
+		snd_soc_component_write(component, 0x18, 0x00);
+		snd_soc_component_write(component, 0x24, 0x0F);
+		snd_soc_component_write(component, 0x58, 0x08);
+		snd_soc_component_write(component, 0x5A, 0x00);
+		snd_soc_component_write(component, 0x5B, 0x00);
+		snd_soc_component_write(component, 0x00, 0x2F);
+		snd_soc_component_write(component, 0x01, 0x00);
+	}
+	//dio4480_pm_suspend();
+	es8326_init_reg=0;
+	initial_done = 0;
+	es8326_resume_done = 0;
+	es8326_capture_done = 0;
+	es8326->Codec_Initialized = false;
 	return 0;
 }
 
 static int es8326_resume(struct snd_soc_component *component)
 {
-	/* TBD */
-	/* snd_soc_component_write(component, 0x2b, 0x80); */
+	struct es8326_priv *es8326 = snd_soc_component_get_drvdata(component);
+	printk("[es8326] %s %d \n", __func__, __LINE__);
+	//es8326_init_regs(component);
+	//initial_done = 1;
+	es8326->Codec_Initialized = false;
+	es8326_resume_done = 1;
 	return 0;
 }
 
@@ -705,7 +973,7 @@ static int es8326_probe(struct snd_soc_component *component)
 
 	es8326 = snd_soc_component_get_drvdata(component);
 	es8326->component = component;
-
+	g_component = component;
 	es8326->mclk = devm_clk_get_optional(component->dev, "mclk");
 	if (IS_ERR(es8326->mclk)) {
 		dev_err(component->dev, "%s,unable to get mclk\n", __func__);
@@ -719,62 +987,21 @@ static int es8326_probe(struct snd_soc_component *component)
 		dev_err(component->dev, "%s, unable to enable mclk\n", __func__);
 		return ret;
 	}
-
-	snd_soc_component_write(component, 0x04, 0x3C);
-	snd_soc_component_write(component, 0x01, 0x7F);
-	snd_soc_component_write(component, 0xF9, 0x02);
-	snd_soc_component_write(component, 0x02, 0x00);
-	snd_soc_component_write(component, 0x03, 0x05);
-	snd_soc_component_write(component, 0x04, 0x01);
-	snd_soc_component_write(component, 0x05, 0x00);
-	snd_soc_component_write(component, 0x06, 0x30);
-	snd_soc_component_write(component, 0x07, 0x2D);
-	snd_soc_component_write(component, 0x08, 0x26);
-	snd_soc_component_write(component, 0x09, 0x26);
-	snd_soc_component_write(component, 0x0A, 0x1F);
-	snd_soc_component_write(component, 0x0B, 0x1F);
-	snd_soc_component_write(component, 0x0C, 0x1F);
-	snd_soc_component_write(component, 0x10, 0xC8);
-	snd_soc_component_write(component, 0x11, 0x88);
-	snd_soc_component_write(component, 0x12, 0x20);
-	snd_soc_component_write(component, 0x13, 0x00);
-	snd_soc_component_write(component, 0x14, 0x00);
-	snd_soc_component_write(component, 0x19, 0xF0);
-	snd_soc_component_write(component, 0x1D, 0x08);
-	snd_soc_component_write(component, 0x23, 0x10);
-	snd_soc_component_write(component, 0x25, 0x22);
-	snd_soc_component_write(component, 0x29, 0x00);
-	/* snd_soc_component_write(component,0x2A,0x00); */
-	/* snd_soc_component_write(component,0x2B,0x44); */
-	snd_soc_component_write(component, 0x2A, es8326->mic1_src);
-	snd_soc_component_write(component, 0x2B, es8326->mic2_src);
-	snd_soc_component_write(component, 0x2C, 0xBF);
-	snd_soc_component_write(component, 0x2D, 0xBF);
-	snd_soc_component_write(component, 0x2E, 0x00);
-	snd_soc_component_write(component, 0x4A, 0x00);
-	snd_soc_component_write(component, 0x4D, 0x08);
-	snd_soc_component_write(component, 0x4E, 0x20);
-	snd_soc_component_write(component, 0x4F, 0x15);
-	snd_soc_component_write(component, 0x50, 0xBF);
-	snd_soc_component_write(component, 0x56, 0x88);
-	snd_soc_component_write(component, 0x57, 0x10 | es8326->jack_pol);
-	/* snd_soc_component_write(component,0x57,0x1f); */
-	snd_soc_component_write(component, 0x58, 0x08);
-	snd_soc_component_write(component, 0x59, 0x45);
-	snd_soc_component_write(component, 0x5A, 0x90);
-	snd_soc_component_write(component, 0x5B, 0x00);
-	snd_soc_component_write(component, 0x15, 0x00);
-	snd_soc_component_write(component, 0x00, 0x80);
-	snd_soc_component_write(component, 0x27, 0x77);
-	snd_soc_component_write(component, 0x1b, 0x70);
-
-	es8326_set_bias_level(component, SND_SOC_BIAS_STANDBY);
+	//es8326_init_regs(component);
+	//es8326_set_bias_level(component, SND_SOC_BIAS_STANDBY);
+	es8326_init_reg = 0;
+	initial_done = 0;
+	es8326_resume_done = 0;
+	es8326->streamflag = 0;
+	INIT_DELAYED_WORK(&es8326->pcm_pop_work, pcm_pop_work_events);
 	return 0;
 }
 
 static void es8326_remove(struct snd_soc_component *component)
 {
+	printk("[es8326] %s %d \n", __func__, __LINE__);
 	es8326_set_bias_level(component, SND_SOC_BIAS_OFF);
+	initial_done = 0;
 }
 
 static void es8326_enable_jack_detect(struct snd_soc_component *component,
@@ -797,7 +1024,7 @@ static void es8326_enable_jack_detect(struct snd_soc_component *component,
 static void es8326_disable_jack_detect(struct snd_soc_component *component)
 {
 	struct es8326_priv *es8326 = snd_soc_component_get_drvdata(component);
-
+	printk("[ES8326] Enter into %s\n", __func__);
 	if (!es8326->jack)
 		return;
 
@@ -814,7 +1041,7 @@ static void es8326_disable_jack_detect(struct snd_soc_component *component)
 static int es8326_set_jack(struct snd_soc_component *component,
 			   struct snd_soc_jack *jack, void *data)
 {
-	dev_info(component->dev, "Enter into %s jack:%p\n", __func__, jack);
+	printk("[ES8326] Enter into %s jack:%p\n", __func__, jack);
 	if (jack)
 		es8326_enable_jack_detect(component, jack);
 	else
@@ -855,12 +1082,13 @@ static int es8326_i2c_probe(struct i2c_client *i2c,
 	es8326 = devm_kzalloc(&i2c->dev, sizeof(struct es8326_priv), GFP_KERNEL);
 	if (es8326 == NULL)
 		return -ENOMEM;
-
+	g_es8326 = es8326;
 	i2c_set_clientdata(i2c, es8326);
 	es8326->i2c = i2c;
 	es8326->hp_inserted = 0;
-
+	es8326->Codec_Initialized = false;
 	mutex_init(&es8326->lock);
+	mutex_init(&es8326->pop_lock);
 	es8326->regmap = devm_regmap_init_i2c(i2c, &es8326_regmap_config);
 	if (IS_ERR(es8326->regmap)) {
 		ret = PTR_ERR(es8326->regmap);
@@ -944,6 +1172,49 @@ static int es8326_i2c_probe(struct i2c_client *i2c,
 					  &es8326_dai, 1);
 }
 
+void es8326_i2c_shutdown(struct i2c_client *i2c)
+{
+	struct es8326_priv *es8326 = i2c_get_clientdata(i2c);;
+	printk("[es8326] %s %d \n", __func__, __LINE__);
+	//msleep(300);
+	if(es8326 != NULL) {
+#if 0
+		regmap_write(es8326->regmap, 0x15, 0x1F);
+		regmap_write(es8326->regmap, 0x27, 0x00);
+		regmap_write(es8326->regmap, 0x25, 0x11);
+		regmap_write(es8326->regmap, 0x00, 0x00);
+		regmap_write(es8326->regmap, 0x17, 0x78);//RESSET ADC
+		regmap_write(es8326->regmap, 0x16, 0x20);//PDN_ADCVREFGEN
+		regmap_write(es8326->regmap, 0x18, 0x02);
+		regmap_write(es8326->regmap, 0x24, 0x20);
+		regmap_write(es8326->regmap, 0x57, 0x00);
+		regmap_write(es8326->regmap, 0x5A, 0x00);
+		regmap_write(es8326->regmap, 0x5B, 0x00);
+		regmap_write(es8326->regmap, 0x00, 0x82);
+		regmap_write(es8326->regmap, 0x01, 0x00);
+#else
+		regmap_write(es8326->regmap, 0x27, 0x00);
+		regmap_write(es8326->regmap, 0x4e, 0x20);
+		regmap_write(es8326->regmap, 0x15, 0x1F);
+		regmap_write(es8326->regmap, 0x25, 0x11);
+		regmap_write(es8326->regmap, 0x00, 0x20);
+		regmap_write(es8326->regmap, 0x17, 0xF8);
+		regmap_write(es8326->regmap, 0x16, 0xFB);
+		regmap_write(es8326->regmap, 0x18, 0x00);
+		regmap_write(es8326->regmap, 0x24, 0x0F);
+		regmap_write(es8326->regmap, 0x58, 0x08);
+		regmap_write(es8326->regmap, 0x5A, 0x00);
+		regmap_write(es8326->regmap, 0x5B, 0x00);
+		regmap_write(es8326->regmap, 0x00, 0x2F);
+		regmap_write(es8326->regmap, 0x01, 0x00);
+
+		es8326_init_reg=0;
+		initial_done = 0;
+#endif
+
+	}
+}
+
 #ifdef CONFIG_OF
 static const struct i2c_device_id es8326_i2c_id[] = {
 	{"es8326", 0},
@@ -979,6 +1250,7 @@ static struct i2c_driver es8326_i2c_driver = {
 		   },
 	.probe = es8326_i2c_probe,
 	.id_table = es8326_i2c_id,
+	.shutdown = es8326_i2c_shutdown,
 };
 module_i2c_driver(es8326_i2c_driver);
 

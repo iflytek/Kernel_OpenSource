@@ -191,6 +191,8 @@ bool h2d_phase = 0;
  */
 bool force_trap_bad_h2d_phase = 0;
 
+void    __iomem *pcie_addr;
+
 int dhd_dongle_ramsize;
 struct dhd_bus *g_dhd_bus = NULL;
 #ifdef DNGL_AXI_ERROR_LOGGING
@@ -1305,6 +1307,9 @@ dhdpcie_bus_intstatus(dhd_bus_t *bus)
 			DHD_ERROR(("%s: Device is removed or Link is down.\n", __FUNCTION__));
 			DHD_ERROR(("%s: INTSTAT : 0x%x INTMASK : 0x%x.\n",
 			    __FUNCTION__, intstatus, intmask));
+			if(pcie_addr)
+				printk("=====zzc: %s 0x%x\n", __func__, readl(pcie_addr));
+			printk("wifi read pcie status complete\n");
 			bus->is_linkdown = TRUE;
 			dhd_pcie_debug_info_dump(bus->dhd);
 #ifdef CUSTOMER_HW4_DEBUG
@@ -1320,6 +1325,10 @@ dhdpcie_bus_intstatus(dhd_bus_t *bus)
 #endif /* WL_CFGVENDOR_SEND_HANG_EVENT */
 			dhd_os_send_hang_message(bus->dhd);
 #endif /* OEM_ANDROID */
+#else
+                       printk("send hang message for pcie error %s,%d\n",__func__,__LINE__);
+                       bus->dhd->hang_reason = HANG_REASON_PCIE_LINK_DOWN_EP_DETECT;
+                       dhd_os_send_hang_message(bus->dhd);
 #endif /* CUSTOMER_HW4_DEBUG */
 			return intstatus;
 		}
@@ -7490,6 +7499,10 @@ dhd_bus_devreset(dhd_pub_t *dhdp, uint8 flag)
 	unsigned long flags;
 	int retry = POWERUP_MAX_RETRY;
 
+	if(pcie_addr == NULL) {
+		printk("=======zzc: pcie_addr");
+		pcie_addr = ioremap(0xfe190300, 4);
+	}
 	if (flag == TRUE) { /* Turn off WLAN */
 		/* Removing Power */
 		DHD_ERROR(("%s: == Power OFF ==\n", __FUNCTION__));

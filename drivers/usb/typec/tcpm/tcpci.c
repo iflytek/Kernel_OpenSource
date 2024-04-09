@@ -666,6 +666,9 @@ irqreturn_t tcpci_irq(struct tcpci *tcpci)
 
 	tcpci_read16(tcpci, TCPC_ALERT, &status);
 
+	if (tcpm_is_vdebug(tcpci->port))
+		pr_info("tcpci-%s: ALERT:%x", dev_name(tcpci->dev), status);
+
 	/*
 	 * Clear alert status for everything except RX_STATUS, which shouldn't
 	 * be cleared until we have successfully retrieved message.

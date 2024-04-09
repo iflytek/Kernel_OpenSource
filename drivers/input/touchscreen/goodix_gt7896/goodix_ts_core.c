@@ -28,9 +28,15 @@
 
 #include "goodix_ts_core.h"
 
+// add by zhaosheng Low power report event
+#define LOW_POER_ADDR 0x10278
+// add end
+
 #define GOODIX_DEFAULT_CFG_NAME		"goodix_cfg_group.cfg"
 #define GOOIDX_INPUT_PHYS		"goodix_ts/input0"
 struct kobject *goodix_tp_suspend_node_obj;
+struct kobject *tp_chipid_node_obj = NULL;
+
 static int goodix_ts_suspend(struct goodix_ts_core *core_data);
 static int goodix_ts_resume(struct goodix_ts_core *core_data);
 
@@ -881,9 +887,38 @@ static ssize_t goodix_suspend_node_store(struct kobject *kobj,
 	return count;
 }
 
+static ssize_t goodix_chip_id_node_show(struct kobject *kobj,
+					struct kobj_attribute *attr, char *buf)
+{
+	struct goodix_ts_core *core_data = goodix_modules.core_data;
+	int ret;
+
+	pr_info("goodix_chip_id_node_show start \n");
+
+	ret = core_data->hw_ops->dev_confirm(core_data);
+
+	pr_info("goodix_chip_id_node_show =%d end \n",ret);
+	return 0;
+}
+
+static struct kobj_attribute dev_attr_tp_test_id_node =
+	__ATTR(tp_test_id_node, 0644, goodix_chip_id_node_show, NULL);
+
 
 static struct kobj_attribute dev_attr_suspend_node =
 	__ATTR(suspend_node, 0644, goodix_suspend_node_show, goodix_suspend_node_store);
+
+
+
+static struct attribute *tp_test_id_node_attrs[] = {
+	&dev_attr_tp_test_id_node.attr,
+	NULL,
+};
+
+static struct attribute_group tp_test_id_node_attr_group = {
+	.attrs = tp_test_id_node_attrs,
+};
+
 
 static struct attribute *tp_suspend_node_attrs[] = {
 	&dev_attr_suspend_node.attr,
@@ -1214,24 +1249,41 @@ static int goodix_parse_dt(struct device_node *node,
 #endif
 
 static void goodix_ts_report_pen(struct input_dev *dev,
-		struct goodix_pen_data *pen_data)
+		struct goodix_pen_data *pen_data,
+		struct goodix_ts_core *core_data)
 {
 	int i;
+	int pen_battery_flag = 0;
+	struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
 
 	mutex_lock(&report_lock);
 
 	if (pen_data->coords.status == TS_TOUCH) {
+		hw_ops->read(core_data, LOW_POER_ADDR, (unsigned char*)&pen_battery_flag, 1); // add by zhaosheng for pen low power report event
 		input_report_key(dev, BTN_TOUCH, 1);
 		input_report_key(dev, pen_data->coords.tool_type, 1);
 	} else if (pen_data->coords.status == TS_RELEASE) {
+		hw_ops->read(core_data, LOW_POER_ADDR, (unsigned char*)&pen_battery_flag, 1); // add by zhaosheng for pen low power report event
 		input_report_key(dev, BTN_TOUCH, 0);
 		input_report_key(dev, pen_data->coords.tool_type, 0);
 	}
 	if (pen_data->coords.status) {
-		input_report_abs(dev, ABS_X, pen_data->coords.x);
-		input_report_abs(dev, ABS_Y, pen_data->coords.y);
+		// modified by zhaosheng for pen begin
+		input_report_abs(dev, ABS_X, 1600 - pen_data->coords.y);
+		input_report_abs(dev, ABS_Y, pen_data->coords.x);
 		input_report_abs(dev, ABS_PRESSURE, pen_data->coords.p);
+		// modified by zhaosheng for pen end
 	}
+
+	// add by zhaosheng for pen low power report event
+	if(1 == pen_battery_flag){
+		char *envp[2];
+		envp[0] = "battery=low";
+		envp[1] = NULL;
+		kobject_uevent_env(&core_data->bus->dev->kobj, KOBJ_CHANGE, envp);
+	}
+	// add end
+
 	/* report pen button */
 	for (i = 0; i < GOODIX_MAX_PEN_KEY; i++) {
 		if (!pen_data->keys[i].status)
@@ -1349,7 +1401,7 @@ static irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
 		if (core_data->board_data.pen_enable &&
 				ts_event->event_type == EVENT_PEN) {
 			goodix_ts_report_pen(core_data->pen_dev,
-					&ts_event->pen_data);
+					&ts_event->pen_data, core_data);
 		}
 		if (ts_event->event_type == EVENT_REQUEST)
 			goodix_ts_request_handle(core_data, ts_event);
@@ -1385,10 +1437,12 @@ static int goodix_ts_irq_setup(struct goodix_ts_core *core_data)
 				      ts_bdata->irq_flags | IRQF_ONESHOT,
 				      GOODIX_CORE_DRIVER_NAME,
 				      core_data);
-	if (ret < 0)
+	if (ret < 0) {
 		ts_err("Failed to request threaded irq:%d", ret);
-	else
+	} else {
 		atomic_set(&core_data->irq_enabled, 1);
+		enable_irq_wake(core_data->irq);
+	}
 
 	return ret;
 }
@@ -1551,9 +1605,9 @@ static int goodix_ts_input_dev_config(struct goodix_ts_core *core_data)
 
 	input_dev->name = GOODIX_CORE_DRIVER_NAME;
 	input_dev->phys = GOOIDX_INPUT_PHYS;
-	input_dev->id.product = 0xDEAD;
-	input_dev->id.vendor = 0xBEEF;
-	input_dev->id.version = 10427;
+	input_dev->id.product = 0x0416;
+	input_dev->id.vendor  = 0x0001;
+	input_dev->id.version = 0x0100;
 
 	__set_bit(EV_SYN, input_dev->evbit);
 	__set_bit(EV_KEY, input_dev->evbit);
@@ -1608,9 +1662,9 @@ static int goodix_ts_pen_dev_config(struct goodix_ts_core *core_data)
 	input_set_drvdata(pen_dev, core_data);
 
 	pen_dev->name = GOODIX_PEN_DRIVER_NAME;
-	pen_dev->id.product = 0xDEAD;
-	pen_dev->id.vendor = 0xBEEF;
-	pen_dev->id.version = 10427;
+	pen_dev->id.product = 0x0416;
+	pen_dev->id.vendor = 0x0002;
+	pen_dev->id.version = 0x0100;
 
 	pen_dev->evbit[0] |= BIT_MASK(EV_KEY) | BIT_MASK(EV_ABS);
 	__set_bit(ABS_X, pen_dev->absbit);
@@ -2226,6 +2280,7 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	struct goodix_ts_core *core_data = NULL;
 	struct goodix_bus_interface *bus_interface;
 	int ret;
+	struct kobject *sys_kobj=NULL;
 
 	ts_info("IN");
 
@@ -2288,10 +2343,11 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	}
 
 	/* confirm it's goodix touch dev or not */
+
 	ret = core_data->hw_ops->dev_confirm(core_data);
 	if (ret) {
 		ts_err("goodix device confirm failed");
-		goto err_out;
+	//	goto err_out;
 	}
 
 	/* generic notifier callback */
@@ -2303,6 +2359,9 @@ static int goodix_ts_probe(struct platform_device *pdev)
 		if (ret < 0)
 			ts_err("failur to tp_suspend_nodet obj");
 	//end
+	tp_chipid_node_obj = kobject_create_and_add("tp_test", sys_kobj);
+	sysfs_create_group(tp_chipid_node_obj, &tp_test_id_node_attr_group);
+
 
 	INIT_WORK(&core_data->wakeup_work, goodix_ts_resume_work);
 
@@ -2421,7 +2480,8 @@ static void __exit goodix_ts_core_exit(void)
 	goodix_bus_exit();
 }
 
-module_init(goodix_ts_core_init);
+//module_init(goodix_ts_core_init);
+late_initcall(goodix_ts_core_init);
 module_exit(goodix_ts_core_exit);
 
 MODULE_DESCRIPTION("Goodix Touchscreen Core Module");

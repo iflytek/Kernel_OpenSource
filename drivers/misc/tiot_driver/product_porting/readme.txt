@@ -1,0 +1,1 @@
+# 拷贝到AP侧时，此目录下内容从bsxx_kernel移动到product_porting目录

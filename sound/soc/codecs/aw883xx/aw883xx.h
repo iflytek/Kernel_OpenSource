@@ -1,15 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0
- * aw883xx.h   aw883xx codec driver
- *
- * Copyright (c) 2020 AWINIC Technology CO., LTD
- *
- *  Author: Bruce zhao <zhaolei@awinic.com>
- *
- * This program is free software; you can redistribute  it and/or modify it
- * under  the terms of  the GNU General  Public License as published by the
- * Free Software Foundation;  either version 2 of the  License, or (at your
- * option) any later version.
- */
+/* SPDX-License-Identifier: GPL-2.0+ */
 
 #ifndef __AW883XX_H__
 #define __AW883XX_H__
@@ -17,33 +6,26 @@
 #include <linux/version.h>
 #include <sound/control.h>
 #include <sound/soc.h>
-#include "aw883xx_device.h"
+#include "aw_device.h"
 
 /*#define AW_QCOM_PLATFORM*/
-/*#define AW_MTK_PLATFORM*/
-#define AW_SPRD_PLATFORM
-
+#define AW_MTK_PLATFORM
+/*#define AW_SPRD_PLATFORM*/
 
 #define AW883XX_CHIP_ID_REG	(0x00)
 
-#if KERNEL_VERSION(4, 19, 1) <= LINUX_VERSION_CODE
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 1)
 #define AW_KERNEL_VER_OVER_4_19_1
 #endif
 
-#if KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
 #define AW_KERNEL_VER_OVER_5_4_0
 MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
-#endif
-#if KERNEL_VERSION(5, 10, 0) <= LINUX_VERSION_CODE
-#define AW_KERNEL_VER_OVER_5_10_0
-#endif
-#if KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE
-#define AW_KERNEL_VER_OVER_6_1_0
 #endif
 
 /* i2c transaction on Linux limited to 64k
  * (See Linux kernel documentation: Documentation/i2c/writing-clients)
- */
+*/
 #define MAX_I2C_BUFFER_SIZE		(65536)
 #define AW883XX_READ_MSG_NUM		(2)
 
@@ -68,14 +50,8 @@ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 #define AW883XX_DSP_16_DATA_MASK	(0x0000ffff)
 
 #define AW_GET_IV_CNT_MAX		(6)
-#define AW_KCONTROL_NUM			(4)
-#define AW_DSP_MONITOR_DELAY		(1000)
-
-enum aw883xx_id {
-	AW883XX_PID_2049 = 0x2049,
-	AW883XX_PID_2066 = 0x2066,
-	AW883XX_PID_2183 = 0x2183,
-};
+#define AW_KCONTROL_NUM			(3)
+#define AW_HW_MONITOR_DELAY		(1000)
 
 enum {
 	AWRW_I2C_ST_NONE = 0,
@@ -112,7 +88,7 @@ enum {
 	AWRW_HDR_MAX,
 };
 
-struct aw883xx_i2c_packet {
+struct aw883xx_i2c_packet{
 	unsigned char i2c_status;
 	unsigned char dsp_status;
 	unsigned int reg_num;
@@ -139,10 +115,6 @@ enum aw_re_range {
 	AW_RE_MAX = 40000,
 };
 
-enum {
-	AW_RENAME_DISABLE = 0,
-	AW_RENAME_ENABLE,
-};
 
 /********************************************
  *
@@ -151,10 +123,10 @@ enum {
  *******************************************/
 #ifdef AW_KERNEL_VER_OVER_4_19_1
 typedef struct snd_soc_component aw_snd_soc_codec_t;
-typedef const struct snd_soc_component_driver aw_snd_soc_codec_driver_t;
+typedef struct snd_soc_component_driver aw_snd_soc_codec_driver_t;
 #else
 typedef struct snd_soc_codec aw_snd_soc_codec_t;
-typedef const struct snd_soc_codec_driver aw_snd_soc_codec_driver_t;
+typedef struct snd_soc_codec_driver aw_snd_soc_codec_driver_t;
 #endif
 
 struct aw_componet_codec_ops {
@@ -172,6 +144,7 @@ struct aw_componet_codec_ops {
 struct aw883xx {
 	struct i2c_client *i2c;
 	struct device *dev;
+	struct clk *mclk;
 	struct mutex lock;
 	struct mutex i2c_lock;
 	aw_snd_soc_codec_t *codec;
@@ -184,8 +157,6 @@ struct aw883xx {
 
 	unsigned char phase_sync;	/*phase sync*/
 	uint32_t allow_pw;
-	uint32_t rename_flag;
-	unsigned char sync_load;	/*sync load fw*/
 	uint8_t pstream;
 	unsigned char fw_retry_cnt;
 
@@ -208,23 +179,20 @@ struct aw883xx {
 };
 
 int aw883xx_init(struct aw883xx *aw883xx);
-int aw883xx_init_check_chipid(struct aw883xx *aw883xx, uint16_t chipid);
-int aw883xx_pid_2049_dev_init(struct aw_device *aw_pa);
-int aw883xx_pid_2066_dev_init(struct aw_device *aw_pa);
-int aw883xx_pid_2183_dev_init(struct aw_device *aw_pa);
-
+int aw883xx_i2c_writes(struct aw883xx *aw883xx,
+		uint8_t reg_addr, uint8_t *buf, uint16_t len);
+int aw883xx_i2c_write(struct aw883xx *aw883xx,
+		uint8_t reg_addr, uint16_t reg_data);
 int aw883xx_reg_write(struct aw883xx *aw883xx,
 		uint8_t reg_addr, uint16_t reg_data);
+int aw883xx_i2c_read(struct aw883xx *aw883xx,
+			uint8_t reg_addr, uint16_t *reg_data);
 int aw883xx_reg_read(struct aw883xx *aw883xx,
 		uint8_t reg_addr, uint16_t *reg_data);
 int aw883xx_reg_write_bits(struct aw883xx *aw883xx,
 		uint8_t reg_addr, uint16_t mask, uint16_t reg_data);
-int aw883xx_dsp_write_bits(struct aw883xx *aw883xx, uint16_t dsp_addr,
-		uint32_t dsp_mask, uint32_t dsp_data, uint8_t data_type);
 int aw883xx_dsp_write(struct aw883xx *aw883xx,
 		uint16_t dsp_addr, uint32_t dsp_data, uint8_t data_type);
-int aw883xx_dsp_writes(struct aw883xx *aw883xx,
-		uint8_t *data, uint32_t len, uint16_t base);
 int aw883xx_dsp_read(struct aw883xx *aw883xx,
 		uint16_t dsp_addr, uint32_t *dsp_data, uint8_t data_type);
 int aw883xx_get_dev_num(void);

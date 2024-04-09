@@ -26,7 +26,9 @@ obj-$(CONFIG_CHARGER_AXP20X)	+= axp20x_ac_power.o
 obj-$(CONFIG_BATTERY_CPCAP)	+= cpcap-battery.o
 obj-$(CONFIG_BATTERY_CW2015)	+= cw2015_battery.o
 obj-$(CONFIG_BATTERY_CW2017)	+= cw2017_battery.o
+# modified by lifeizhu begin
 obj-$(CONFIG_BATTERY_CW221X)	+= cw221x_battery.o
+# modified by lifeizhu end
 obj-$(CONFIG_BATTERY_DS2760)	+= ds2760_battery.o
 obj-$(CONFIG_BATTERY_DS2780)	+= ds2780_battery.o
 obj-$(CONFIG_BATTERY_DS2781)	+= ds2781_battery.o
@@ -111,3 +113,7 @@ obj-$(CONFIG_CHARGER_RK817)	+= rk817_charger.o
 obj-$(CONFIG_BATTERY_RK818)	+= rk818_battery.o
 obj-$(CONFIG_CHARGER_RK818)	+= rk818_charger.o
 obj-$(CONFIG_CHARGER_SGM41542)	+= sgm41542_charger.o
+#ifdef VENDOR_EDIT
+#Add by zqlin4@iflytek.com
+obj-$(CONFIG_WL_CHARGER_CPS8601)+= cps8601/
+#endif VENDOR_EDIT

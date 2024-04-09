@@ -575,12 +575,12 @@ static int bluetooth_platdata_parse_dt(struct device *dev,
 		data->wake_host_irq.gpio.io = -1;
 	}
 
-	data->ext_clk = devm_clk_get(dev, "ext_clock");
-	if (IS_ERR(data->ext_clk)) {
-		LOG("%s: clk_get failed!!!.\n", __func__);
-	} else {
-		clk_prepare_enable(data->ext_clk);
-	}
+	//data->ext_clk = devm_clk_get(dev, "ext_clock");
+	//if (IS_ERR(data->ext_clk)) {
+	//	LOG("%s: clk_get failed!!!.\n", __func__);
+	//} else {
+	//	clk_prepare_enable(data->ext_clk);
+	//}
 	return 0;
 }
 #endif //CONFIG_OF
@@ -769,7 +769,7 @@ static int rfkill_rk_remove(struct platform_device *pdev)
 
 	if (gpio_is_valid(rfkill->pdata->poweron_gpio.io))
 		gpio_free(rfkill->pdata->poweron_gpio.io);
-	clk_disable_unprepare(rfkill->pdata->ext_clk);
+	//clk_disable_unprepare(rfkill->pdata->ext_clk);
 	wake_lock_destroy(&rfkill->bt_irq_wl);
 	g_rfkill = NULL;
 

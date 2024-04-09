@@ -112,6 +112,7 @@ MODULE_DEVICE_TABLE(of, sh3201_of_match);
 
 static struct i2c_driver sh3201_i2c_driver = {
 	.driver = {
+		.owner = THIS_MODULE,
 		.name = "sh3201_i2c",
 		.pm = &sh3201_pm_ops,
 		.acpi_match_table = ACPI_PTR(sh3201_acpi_match),
@@ -121,7 +122,20 @@ static struct i2c_driver sh3201_i2c_driver = {
 	.id_table = sh3201_i2c_id,
 };
 
-module_i2c_driver(sh3201_i2c_driver);
+static int32_t __init sh3201_driver_init(void)
+{
+	return i2c_add_driver(&sh3201_i2c_driver);
+}
+
+static void __exit sh3201_driver_exit(void)
+{
+	i2c_del_driver(&sh3201_i2c_driver);
+}
+
+late_initcall(sh3201_driver_init);
+//module_init(sh3201_driver_init);
+module_exit(sh3201_driver_exit);
+//module_i2c_driver(sh3201_i2c_driver);
 
 MODULE_AUTHOR("Jason Zhang <jason.zhang@rock-chips.com");
 MODULE_DESCRIPTION("Senodia SH3201 I2C driver");

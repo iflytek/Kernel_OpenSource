@@ -953,6 +953,8 @@ static int rk3x_i2c_v1_calc_timings(unsigned long clk_rate,
 	stp_sto_cfg = DIV_ROUND_UP(clk_rate_khz * min_setup_stop_ns
 			   - 1000000, 8 * 1000000 * (t_calc->div_high));
 
+	sda_update_cfg = 1;
+
 	t_calc->tuning = REG_CON_SDA_CFG(--sda_update_cfg) |
 			 REG_CON_STA_CFG(--stp_sta_cfg) |
 			 REG_CON_STO_CFG(--stp_sto_cfg);

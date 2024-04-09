@@ -869,4 +869,8 @@ config INPUT_STPMIC1_ONKEY
 	  To compile this driver as a module, choose M here: the
 	  module will be called stpmic1_onkey.
 
+# modified by wbw begin
+source "drivers/input/misc/ak09973/Kconfig"
+# modified by wbw end
+
 endif

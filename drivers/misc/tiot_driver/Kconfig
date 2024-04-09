@@ -1,0 +1,4 @@
+config TIOT_BS21
+    tristate "hisi tiot bs21 support"
+    help
+      Config hisi tiot bs21.

@@ -138,6 +138,7 @@ config BATTERY_CW2017
 	  This driver can also be built as a module. If so, the module will be
 	  called cw2017_battery.
 
+# modified by lifeizhu begin
 config BATTERY_CW221X
 	tristate "CW221x Battery driver"
 	depends on I2C
@@ -147,6 +148,7 @@ config BATTERY_CW221X
 	  battery fuel gauge (used in the Pinebook Pro & others)
 	  This driver can also be built as a module. If so, the module will be
 	  called cw221x_battery.
+# modified by lifeizhu end
 
 config BATTERY_DS2760
 	tristate "DS2760 battery driver (HP iPAQ & others)"
@@ -872,5 +874,10 @@ config CHARGER_SGM41542
 	select REGMAP_I2C
 	help
 	  Say Y to enable support for the SGM41542 battery charger.
+
+#ifdef VENDOR_EDIT
+#Add by zqlin4@iflytek.com
+source "drivers/power/supply/cps8601/Kconfig"
+#endif VENDOR_EDIT
 
 endif # POWER_SUPPLY

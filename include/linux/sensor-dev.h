@@ -251,6 +251,7 @@ struct akm_platform_data {
 	int gpio_RST;
 };
 
+/* modified by lifeizhu begin */
 #define SENSOR_CALIBRATION_LEN 128
 
 struct sensor_calibration_data {
@@ -262,18 +263,19 @@ struct sensor_calibration_data {
 	u32 color_average[4];
 	u8 is_color_calibrated[4];
 	s32 part_to_part_offset;
-	u8 vhv_settings;
-	u8 phase_cal;
-	u8 is_aperture_spads;
-	u32 spad_count;
-	u32 xtalk_rate;
-	u8 xtalk_enable;
+        u8 vhv_settings;
+        u8 phase_cal;
+        u8 is_aperture_spads;
+        u32 spad_count;
+        u32 xtalk_rate;
+        u8 xtalk_enable;
 	u8 is_distance_calibrated;
 } __attribute__((packed));
 
 extern int sensor_calibration_data_write(struct sensor_calibration_data *calibration_data);
 extern int sensor_calibration_data_read(struct sensor_calibration_data *calibration_data);
-
+/* modified by lifeizhu end */
+ 
 extern int sensor_register_device(struct i2c_client *client,
 			struct sensor_platform_data *slave_pdata,
 			const struct i2c_device_id *devid,

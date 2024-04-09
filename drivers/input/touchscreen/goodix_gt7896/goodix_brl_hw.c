@@ -56,8 +56,11 @@ static int brl_power_on(struct goodix_ts_core *cd, bool on)
 				gpio_direction_output(avdd, 1);
 				usleep_range(15000, 15100);
 			}
+			gpio_direction_output(reset, 0);
+			msleep(20);
 			gpio_direction_output(reset, 1);
 			msleep(GOODIX_NORMAL_RESET_DELAY_MS);
+			msleep(20);
 		} else {
 			gpio_direction_output(reset, 0);
 			if (avdd > 0 && iovdd > 0) {
@@ -137,37 +140,6 @@ static int brl_gesture(struct goodix_ts_core *cd, int gesture_type)
 	return 0;
 }
 
-static int brl_dev_confirm(struct goodix_ts_core *cd)
-{
-	struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
-	int ret = 0;
-	int retry = GOODIX_RETRY_3;
-	u8 tx_buf[8] = {0};
-	u8 rx_buf[8] = {0};
-
-	memset(tx_buf, DEV_CONFIRM_VAL, sizeof(tx_buf));
-	while (retry--) {
-		ret = hw_ops->write(cd, BOOTOPTION_ADDR,
-			tx_buf, sizeof(tx_buf));
-		if (ret < 0)
-			return ret;
-		ret = hw_ops->read(cd, BOOTOPTION_ADDR,
-			rx_buf, sizeof(rx_buf));
-		if (ret < 0)
-			return ret;
-		if (!memcmp(tx_buf, rx_buf, sizeof(tx_buf)))
-			break;
-		usleep_range(5000, 5100);
-	}
-
-	if (retry < 0) {
-		ret = -EINVAL;
-		ts_err("device confirm failed");
-	}
-
-	return ret;
-}
-
 static int brl_reset(struct goodix_ts_core *cd, int delay)
 {
 	ts_info("chip_reset");
@@ -183,16 +155,61 @@ static int brl_reset(struct goodix_ts_core *cd, int delay)
 	return 0;
 }
 
+
+static int brl_dev_confirm(struct goodix_ts_core *cd)
+{
+	struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
+	int ret = 0;
+	int retry = GOODIX_RETRY_10;
+	u8 tx_buf[8] = {0};
+	u8 rx_buf[8] = {0};
+	u8 buf[sizeof(struct goodix_fw_version)] = {0};
+
+	memset(tx_buf, DEV_CONFIRM_VAL, sizeof(tx_buf));
+	while (retry--) {
+
+		ret = hw_ops->read(cd, FW_VERSION_INFO_ADDR, buf, sizeof(buf));
+		pr_err("%d ret=%d fw version:%*ph",__LINE__,ret, (int)sizeof(buf), buf);
+		ret = hw_ops->write(cd, BOOTOPTION_ADDR,
+			tx_buf, sizeof(tx_buf));
+		pr_err("%d ret=%d tx_buf:%*ph",__LINE__,ret, (int)sizeof(tx_buf), tx_buf);
+		//if (ret < 0)
+		//	return ret;
+		ret = hw_ops->read(cd, BOOTOPTION_ADDR,
+			rx_buf, sizeof(rx_buf));
+		pr_err("%d ret=%d rx_buf:%*ph",__LINE__,ret, (int)sizeof(rx_buf), rx_buf);
+		//if (ret < 0)
+		//	return ret;
+		if (!memcmp(tx_buf, rx_buf, sizeof(tx_buf)))
+			break;
+		usleep_range(5000, 5100);
+		brl_power_on(cd, false);
+		usleep_range(5000, 5100);
+		brl_power_on(cd, true);
+		usleep_range(50000, 51000);
+		brl_reset(cd, 50);
+
+	}
+	pr_err("%d ret=%d retry=%d ",__LINE__,ret,retry);
+
+	if (retry < 0) {
+		ret = -EINVAL;
+		ts_err("device confirm failed");
+	}
+
+	return ret;
+}
+
 static int brl_irq_enable(struct goodix_ts_core *cd, bool enable)
 {
 	if (enable && !atomic_cmpxchg(&cd->irq_enabled, 0, 1)) {
-		enable_irq(cd->irq);
+		enable_irq_wake(cd->irq);
 		ts_debug("Irq enabled");
 		return 0;
 	}
 
 	if (!enable && atomic_cmpxchg(&cd->irq_enabled, 1, 0)) {
-		disable_irq(cd->irq);
+		disable_irq_wake(cd->irq);
 		ts_debug("Irq disabled");
 		return 0;
 	}

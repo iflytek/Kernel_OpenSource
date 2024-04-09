@@ -470,7 +470,13 @@ static int panel_simple_unprepare(struct drm_panel *panel)
 			panel_simple_xfer_dsi_cmd_seq(p, p->desc->exit_seq);
 
 	gpiod_direction_output(p->reset_gpio, 1);
+
+#ifdef CONFIG_LCM_ENABLE_IN_SCREENOFF
+	gpiod_direction_output(p->enable_gpio, 1);
+	dev_dbg(panel->dev, "keep lcd enable\n");
+#else
 	gpiod_direction_output(p->enable_gpio, 0);
+#endif
 
 	panel_simple_regulator_disable(p);
 

@@ -47,6 +47,7 @@ enum iio_chan_type {
 	IIO_POSITIONRELATIVE,
 	IIO_PHASE,
 	IIO_MASSCONCENTRATION,
+/* modified by lifeizhu begin */
 #ifdef CONFIG_NO_GKI
 	IIO_SIGN_MOTION,
 	IIO_STEP_DETECTOR,
@@ -57,6 +58,7 @@ enum iio_chan_type {
 	IIO_WRIST_TILT_GESTURE,
 	IIO_GESTURE,
 #endif
+/* modified by lifeizhu end */
 };
 
 enum iio_modifier {
@@ -114,20 +116,24 @@ enum iio_event_type {
 	IIO_EV_TYPE_THRESH_ADAPTIVE,
 	IIO_EV_TYPE_MAG_ADAPTIVE,
 	IIO_EV_TYPE_CHANGE,
+/* modified by lifeizhu begin */
 #ifdef CONFIG_NO_GKI
 	IIO_EV_TYPE_FIFO_FLUSH,
 	IIO_EV_TYPE_CALIB,
 #endif
+/* modified by lifeizhu end */
 };
 
 enum iio_event_direction {
 	IIO_EV_DIR_EITHER,
 	IIO_EV_DIR_RISING,
 	IIO_EV_DIR_FALLING,
+/* modified by lifeizhu begin */
 #ifdef CONFIG_NO_GKI
 	IIO_EV_DIR_FIFO_EMPTY,
 	IIO_EV_DIR_FIFO_DATA,
 #endif
+/* modified by lifeizhu end */
 	IIO_EV_DIR_NONE,
 };
 

@@ -1,3 +1,3 @@
 #for AWINIC AW883XX Smart PA
-snd-soc-aw883xx-objs := aw883xx.o aw883xx_monitor.o aw883xx_bin_parse.o aw883xx_device.o aw883xx_init.o aw883xx_calib.o aw883xx_spin.o aw883xx_pid_2049_init.o aw883xx_pid_2066_init.o aw883xx_pid_2183_init.o
+snd-soc-aw883xx-objs := aw883xx.o aw_device.o aw_monitor.o aw_bin_parse.o aw_init.o aw_calib.o aw_spin.o
 obj-$(CONFIG_SND_SOC_AW883XX) += snd-soc-aw883xx.o

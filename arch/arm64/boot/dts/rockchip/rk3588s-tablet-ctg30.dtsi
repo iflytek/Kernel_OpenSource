@@ -10,6 +10,7 @@
 #include <dt-bindings/pinctrl/rockchip.h>
 #include <dt-bindings/input/rk-input.h>
 #include <dt-bindings/display/drm_mipi_dsi.h>
+#include <dt-bindings/display/media-bus-format.h>
 #include <dt-bindings/display/rockchip_vop.h>
 #include <dt-bindings/sensor-dev.h>
 #include "rk3588s.dtsi"
@@ -117,16 +118,15 @@
 
 	charge-animation {
 		compatible = "rockchip,uboot-charge";
+		/* modified by lifeizhu 20220808 begin */
 		rockchip,uboot-charge-on = <0>;
 		rockchip,android-charge-on = <1>;
-
 		rockchip,uboot-low-power-voltage = <3400>;
 		rockchip,screen-on-voltage = <3600>;
-
+		/* modified by lifeizhu 20220808 end */
 		rockchip,uboot-exit-charge-level = <0>;
 		rockchip,uboot-exit-charge-auto = <1>;
 		rockchip,uboot-exit-charge-voltage = <3500>;
-
 		rockchip,system-suspend = <0>;
 		regulator-on-in-mem = <&vdd_log_s0>, <&vcc_2v0_pldo_s3>,
 			<&vdd2_ddr_s3>, <&vcc_1v8_s3>, <&vcc_1v8_s0>,
@@ -143,6 +143,7 @@
 		status = "okay";
 	};
 
+	/* modified by lifeizhu 20220809 for rk bt hfp patch begin */
 	bt-sound {
 		compatible = "simple-audio-card";
 		simple-audio-card,format = "dsp_a";
@@ -162,6 +163,7 @@
 		#sound-dai-cells = <0>;
 		status = "okay";
 	};
+	/* modified by lifeizhu 20220809 for rk bt hfp patch end */
 
 	bat: battery {
 		compatible = "simple-battery";
@@ -193,6 +195,7 @@
 		cm-jeita-temp-charge-table = <0 15 2400000 4400000>, <15 45 10000000 4400000>, <45 60 6000000 4200000>;
 	};
 
+	/* modified by lifeizhu 20220825 for rk bt dp patch begin */
 	dp0_sound: dp0-sound {
 		status = "okay";
 		compatible = "rockchip,hdmi";
@@ -202,6 +205,7 @@
 		rockchip,codec = <&dp0 1>;
 		rockchip,jack-det;
 	};
+	/* modified by lifeizhu 20220825 for rk bt dp patch end */
 
 	es7202_sound_micarray: es7202-sound-micarray {
 		status = "disabled";
@@ -247,10 +251,14 @@
 
 	panel-edp {
 		compatible = "simple-panel";
+		enable-gpios = <&gpio3 RK_PC2 GPIO_ACTIVE_HIGH>;
+		bus-format = <MEDIA_BUS_FMT_RGB101010_1X30>;
+		bpc = <10>;
 		backlight = <&backlight>;
 		power-supply = <&vcc3v3_lcd_edp>;
-		prepare-delay-ms = <30>;
-		unprepare-delay-ms = <10>;
+		prepare-delay-ms = <10>;
+		unprepare-delay-ms = <200>;
+		init-delay-ms = <90>;
 		width-mm = <254>;
 		height-mm = <169>;
 
@@ -316,15 +324,15 @@
 		compatible = "regulator-fixed";
 		regulator-name = "vcc3v3_lcd_edp";
 		regulator-boot-on;
-		gpio = <&gpio3 RK_PC2 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
+	//	gpio = <&gpio3 RK_PC2 GPIO_ACTIVE_HIGH>;
+	//	enable-active-high;
 		vin-supply = <&vcc_3v3_s3>;
 	};
 
 	wireless_bluetooth: wireless-bluetooth {
 		compatible = "bluetooth-platdata";
-		clocks = <&hym8563>;
-		clock-names = "ext_clock";
+		//clocks = <&hym8563>;
+		//clock-names = "ext_clock";
 		uart_rts_gpios = <&gpio3 RK_PD2 GPIO_ACTIVE_LOW>;
 		pinctrl-names = "default", "rts_gpio";
 		pinctrl-0 = <&uart9m2_rtsn>,  <&bt_reset_gpio>, <&bt_wake_gpio>, <&bt_irq_gpio>;
@@ -409,6 +417,7 @@
 
 &hdptxphy0 {
 	/* Single Vdiff Training Table for power reduction (optional) */
+	/* modified by lifeizhu 20220812 for rk bt hfp patch begin */
 	training-table = /bits/ 8 <
 		/* voltage swing 0, pre-emphasis 0->3 */
 		0x0d 0x05 0x00 0x00 0x00 0x00
@@ -425,6 +434,7 @@
 		/* voltage swing 3, pre-emphasis 0 */
 		0x0d 0x05 0x00 0x00 0x00 0x00
 	>;
+	/* modified by lifeizhu 20220812 for rk bt hfp patch end */
 	status = "okay";
 };
 
@@ -598,6 +608,7 @@
 
 	cw221X@64 { 
 		compatible = "cellwise,cw221X";
+		io-channels = <&saradc 2>;
 		reg = <0x64>;
 	};
 
@@ -778,6 +789,8 @@
 		sound-channel = <0>;
 		re-min = <1000>;
 		re-max= <40000>;
+		spin-mode = "reg_spin";
+		spin-data = "r l l r";
 		status = "okay";
 	};
 
@@ -791,6 +804,8 @@
 		sound-channel = <1>;
 		re-min = <1000>;
 		re-max= <40000>;
+		spin-mode = "reg_spin";
+		spin-data = "l l r r";
 		status = "okay";
 	};
 
@@ -834,6 +849,8 @@
 		sound-channel = <2>;
 		re-min = <1000>;
 		re-max= <40000>;
+		spin-mode = "reg_spin";
+		spin-data = "r r l l";
 		status = "okay";
 	};
 
@@ -847,6 +864,8 @@
 		sound-channel = <3>;
 		re-min = <1000>;
 		re-max= <40000>;
+		spin-mode = "reg_spin";
+		spin-data = "l r r l";
 		status = "okay";
 	};
 };
@@ -855,6 +874,7 @@
 	status = "okay";
 	rockchip,i2s-tx-route = <0 3 2 1>;
 	rockchip,digital-loopback;
+	rockchip,always-on;
 	rockchip,no-dmaengine;
 	pinctrl-0 = <&i2s0_lrck
 		&i2s0_sclk
@@ -873,9 +893,12 @@
 		&i2s1m0_sdi2
 		&i2s1m0_sdo1>;
 };
+
+/* modified by lifeizhu 20220809 for rk bt hfp patch begin */
 &i2s2_2ch {
 	status = "okay";
 };
+/* modified by lifeizhu 20220809 for rk bt hfp patch end */
 
 &iep {
 	status = "okay";
@@ -996,7 +1019,7 @@
 		};
 
 		vl6180_irq: vl6180-irq {
-			rockchip,pins = <3 RK_PA4 RK_FUNC_GPIO &pcfg_pull_none>;
+			rockchip,pins = <3 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 
 		vl53l0x_irq: vl53l0x-irq {
@@ -1014,7 +1037,7 @@
 		};
 
 		goodix_touch_irq: goodix-touch-irq {
-			rockchip,pins = <0 RK_PD3 RK_FUNC_GPIO &pcfg_pull_none>;
+			rockchip,pins = <0 RK_PD3 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 	};
 
@@ -1094,9 +1117,11 @@
 	status = "okay";
 };
 
+/* added by lifeizhu 20220808 for power on time begin */
 &rk806single {
 	pwron-on-time-500ms;
 };
+/* added by lifeizhu 20220808 for power on time end */
 
 &rknpu {
 	rknpu-supply = <&vdd_npu_s0>;
@@ -1173,9 +1198,11 @@
 	status = "okay";
 };
 
+/* modified by lifeizhu 20220825 for rk bt dp patch begin */
 &spdif_tx2 {
 	status = "okay";
 };
+/* modified by lifeizhu 20220825 for rk bt dp patch end */
 
 &tsadc {
 	status = "okay";
@@ -1283,4 +1310,8 @@
 &vp3 {
 	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER3 | 1 << ROCKCHIP_VOP2_ESMART3)>;
 	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART3>;
+};
+
+&wdt {
+	status = "okay";
 };

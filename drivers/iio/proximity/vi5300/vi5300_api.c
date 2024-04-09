@@ -255,6 +255,7 @@ void VI5300_Config_Xtalk_Ratio(VI5300_DEV dev, uint8_t ratio)
 void VI5300_Get_Xtalk_Ratio(VI5300_DEV dev)
 {
 	uint8_t ratio;
+	dump_stack();
 	VI5300_Wait_For_RCO_Stable(dev);
 	vi5300_write_reg_offset(dev, VI5300_REG_SCRATCH_PAD_BASE, 0, 0x00);
 	vi5300_write_reg_offset(dev, VI5300_REG_SCRATCH_PAD_BASE, 0x01, 0x01);
@@ -470,6 +471,7 @@ VI5300_Error VI5300_Chip_Init(VI5300_DEV dev)
 	VI5300_Error Status = VI5300_ERROR_NONE;
 	uint32_t integral;
 	uint8_t frame;
+	return 0;
 
 	VI5300_Chip_Register_Init(dev);
 
