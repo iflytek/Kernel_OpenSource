@@ -941,7 +941,7 @@
 			native-mode = <&dsi0_timing0>;
 			dsi0_timing0: timing0 {
 				/* 3024x2016@60  */
-				clock-frequency = <593872000>;
+				clock-frequency = <1187744000>;
 				hactive = <3024>;
 				vactive = <2016>;
 				hfront-porch = <1392>;
