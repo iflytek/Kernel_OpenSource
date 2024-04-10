@@ -101,7 +101,7 @@
 		};
 
 		minidump_mem: minidump-mem@c000000 {
-			reg = <0x0 0x0c000000 0x0 0x2000000>;	/* changing according to your project */
+			reg = <0x0 0x0d000000 0x0 0x2000000>;	/* changing according to your project */
 			no-map;
 			status = "okay";
 		};
