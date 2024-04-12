@@ -2266,6 +2266,10 @@ static int rockchip_display_probe(struct udevice *dev)
 		ret = ofnode_read_string_index(node, "logo,mode", 0, &name);
 		if (!strcmp(name, "fullscreen"))
 			s->logo_mode = ROCKCHIP_DISPLAY_FULLSCREEN;
+#ifdef CONFIG_ROCKCHIP_DISPLAY_IN_VIDCONSOLE
+		else if (video_console_enable())
+			s->logo_mode = ROCKCHIP_DISPLAY_FULLSCREEN;
+#endif
 		else
 			s->logo_mode = ROCKCHIP_DISPLAY_CENTER;
 		ret = ofnode_read_string_index(node, "charge_logo,mode", 0, &name);

@@ -425,8 +425,21 @@ static bool cpu_init_finish[CPU_NUM_MAX];
 static bool cpu_test_finish[CPU_NUM_MAX];
 static bool pattern_page_init_finish;
 
+#define MAX_PRINT_LEN 1024
 static bool print_info_on_screen;
-static char print_buf[128];
+static char print_buf[MAX_PRINT_LEN];
+
+void print_uart_screen(const char *fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(print_buf, MAX_PRINT_LEN, fmt, args);
+	va_end(args);
+
+	printf(print_buf);
+	if (print_info_on_screen)
+		lcd_print_line(print_buf, true);
+}
 
 #if (CPU_NUM_MAX > 1)
 static ulong test_count = 0;
@@ -687,68 +700,28 @@ static u32 block_mis_search(void *dst_addr, struct pattern *src_pattern, char *i
 			lock_byte_mutex(&print_mutex);
 #endif
 			print_time_stamp();
-			printf("%s Hardware Error: miscompare on CPU %d at 0x%lx:\n",
+			print_uart_screen("%s Hardware Error: miscompare on CPU %d at 0x%lx:\n",
 			       item, cpu_id, (ulong)&dst_mem[i]);
-			printf("	read:    0x%08x\n", read);
-			printf("	reread:  0x%08x(reread^read:0x%08x)\n",
+			print_uart_screen("	read:    0x%08x\n", read);
+			print_uart_screen("	reread:  0x%08x(reread^read:0x%08x)\n",
 			       reread, reread ^ read);
-			printf("	expected:0x%08x(expected^read:0x%08x)\n",
+			print_uart_screen("	expected:0x%08x(expected^read:0x%08x)\n",
 			       expected, expected ^ read);
-			printf("	\'%s%s%d\'", src_pattern->pat->name,
+			print_uart_screen("	\'%s%s%d\'", src_pattern->pat->name,
 							  src_pattern->inv ? "~" : "",
 							  32 << src_pattern->repeat);
 			if (reread == expected)
-				printf(" read error");
+				print_uart_screen(" read error");
 			printf("\n");
-			if (print_info_on_screen) {
-				memset(print_buf, 0, 128);
-				snprintf(print_buf, 128, "%s Hardware Error: miscompare on CPU %d at 0x%lx:\n",
-						 item, cpu_id, (ulong)&dst_mem[i]);
-				lcd_print_line(print_buf, true);
-
-				memset(print_buf, 0, 128);
-				snprintf(print_buf, 128, "	read:    0x%08x\n", read);
-				lcd_print_line(print_buf, true);
-
-				memset(print_buf, 0, 128);
-				snprintf(print_buf, 128, "	reread:  0x%08x(reread^read:0x%08x)\n",
-						 reread, reread ^ read);
-				lcd_print_line(print_buf, true);
-
-				memset(print_buf, 0, 128);
-				snprintf(print_buf, 128, "	expected:0x%08x(expected^read:0x%08x)\n",
-						 expected, expected ^ read);
-				lcd_print_line(print_buf, true);
-
-				memset(print_buf, 0, 128);
-				snprintf(print_buf, 128, "	\'%s%s%d\'", src_pattern->pat->name,
-						 src_pattern->inv ? "~" : "",
-						 32 << src_pattern->repeat);
-				lcd_print_line(print_buf, true);
-
-				memset(print_buf, 0, 128);
-				snprintf(print_buf, 128, " read error");
-				lcd_print_line(print_buf, true);
-			}
 			/* Dump data around the error address */
 			print_addr = &dst_mem[i] - 64;
 			for (j = 0; j < 128; j += 8) {
-				printf("  [0x%010lx] 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x\n",
+				print_uart_screen("  [0x%010lx] 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x\n",
 				       (ulong)(print_addr + j),
 				       *(print_addr + j), *(print_addr + j + 1),
 				       *(print_addr + j + 2), *(print_addr + j + 3),
 				       *(print_addr + j + 4), *(print_addr + j + 5),
 				       *(print_addr + j + 6), *(print_addr + j + 7));
-				if (print_info_on_screen) {
-					memset(print_buf, 0, 128);
-					snprintf(print_buf, 128, "  [0x%010lx] 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x\n",
-							 (ulong)(print_addr + j),
-							 *(print_addr + j), *(print_addr + j + 1),
-							 *(print_addr + j + 2), *(print_addr + j + 3),
-							 *(print_addr + j + 4), *(print_addr + j + 5),
-							 *(print_addr + j + 6), *(print_addr + j + 7));
-					lcd_print_line(print_buf, true);
-				}
 			}
 
 #ifndef CONFIG_SYS_DCACHE_OFF
@@ -1203,23 +1176,17 @@ static int doing_stressapptest(void)
 		all_inv_err += cpu_inv_err[i];
 	}
 	print_time_stamp();
-	printf("StressAppTest Result: ");
-	if (print_info_on_screen)
-		lcd_print_line("StressAppTest Result: ", true);
+	print_uart_screen("StressAppTest Result: ");
 	if (all_copy_err == 0 && all_inv_err == 0 && cpu_no_response_err == 0) {
-		printf("Pass.\n");
+		print_uart_screen("Pass.\n");
 		if (print_info_on_screen) {
-			lcd_print_line("Pass.", true);
 			mdelay(3000);
 			do_reset(NULL, 0, 0, NULL);
 		}
 	} else {
-		printf("FAIL!\nStressAppTest detects %d copy errors, %d inv errors.\n",
+		print_uart_screen("FAIL!\nStressAppTest detects %d copy errors, %d inv errors.\n",
 		       all_copy_err, all_inv_err);
 		if (print_info_on_screen) {
-			memset(print_buf, 0, 128);
-			snprintf(print_buf, 128, "FAIL! StressAppTest detects %d copy errors, %d inv errors.", all_copy_err, all_inv_err);
-			lcd_print_line(print_buf, true);
 			while(1);
 		}
 	}
@@ -1268,20 +1235,22 @@ static int do_stressapptest(cmd_tbl_t *cmdtp, int flag, int argc, char *const ar
 
 	if (BOOT_MODE_DDRTEST == rockchip_get_boot_mode()) {
 		static char *stressapptest_str[] = {
-			"=====================================================",
-			"                    DDR TEST MODE                    ",
-			"=====================================================",
-			"Device is doing stressapptest, will hang if test error",
-			"and reboot if test successful",
+			"=====================================================\n",
+			"                    DDR TEST MODE                    \n",
+			"=====================================================\n",
+			"Device is doing stressapptest, will hang if test error\n",
+			"and reboot if test successful\n",
 		};
 		int len = ARRAY_SIZE(stressapptest_str);
 		int row;
 
-		for (row = 0; row < len; row++)
-			lcd_print_line(stressapptest_str[row], true);
-
 		print_info_on_screen = true;
-		test_time_sec = 120;
+		for (row = 0; row < len; row++)
+			print_uart_screen(stressapptest_str[row]);
+
+		//if test time is default value, change it to 600 seconds
+		if (test_time_sec <= 20)
+			test_time_sec = 600;
 	}
 
 	sat.page_size_byte = page_size_kb << 10;

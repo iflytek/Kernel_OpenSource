@@ -398,7 +398,7 @@ int board_late_init(void)
 #ifdef CONFIG_DRM_ROCKCHIP
 #ifdef CONFIG_CMD_STRESSAPPTEST
 	if (BOOT_MODE_DDRTEST == rockchip_get_boot_mode())
-		run_command("stressapptest", 0);
+		run_command("stressapptest 600", 0);
 	else
 #endif
 		rockchip_show_logo();
