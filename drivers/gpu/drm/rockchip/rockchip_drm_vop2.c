@@ -6528,7 +6528,16 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 
 	for_each_new_plane_in_state(state, plane, pstate, i) {
 		int act_w, act_h, bpp, afbc_fac;
-		int fps = drm_mode_vrefresh(adjusted_mode);
+		int fps;
+		struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc_state);
+
+		if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE &&
+			vcstate->request_refresh_rate >= vcstate->min_refresh_rate &&
+			vcstate->request_refresh_rate <= vcstate->max_refresh_rate &&
+			vcstate->request_refresh_rate != 0)
+			fps = vcstate->request_refresh_rate;
+		else
+			fps = drm_mode_vrefresh(adjusted_mode);
 
 		if (!pstate || pstate->crtc != crtc || !pstate->fb)
 			continue;
