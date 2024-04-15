@@ -877,10 +877,10 @@
 
 			23 00 02 9D 01
 			//23 00 02 b2 91
-			//23 00 02 B3 00 //120Hz table,ÇÐ120hzÓÃ´Ëtable
+			//23 00 02 B3 00 //120Hz table,ï¿½ï¿½120hzï¿½Ã´ï¿½table
 
 			//23 00 02 B2 00
-			//23 00 02 B3 40 //60Hz table,ÇÐ60hzÓÃ´Ëtable
+			//23 00 02 B3 40 //60Hz table,ï¿½ï¿½60hzï¿½Ã´ï¿½table
 
 			23 00 02 ff 2a
 			23 00 02 fb 01
@@ -1361,10 +1361,12 @@
 		SYS_STATUS_LOW_POWER	DMC_FREQ_LEVEL_LOW
 	>;
 
-	vop-frame-bw-dmc-freq = <
+	vop-bw-dmc-freq = <
 		/* min_bw(MB/s) max_bw(MB/s) freq(KHz) */
 		0       1200    528000
-		1201    99999   1068000
+		1201    4500   1068000
+		4501	6000  1560000
+		6001	99999	2112000
 	>;
 	auto-freq-en = <1>;
 	status = "okay";
