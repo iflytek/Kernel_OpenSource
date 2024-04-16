@@ -277,6 +277,41 @@ static void panel_simple_prepare(struct rockchip_panel *panel)
 	if (priv->prepared)
 		return;
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dm_gpio_is_valid(&priv->enable_gpio))
+		dm_gpio_set_value(&priv->enable_gpio, 1);
+	mdelay(5);
+
+	if (priv->power_supply)
+		regulator_set_enable(priv->power_supply, !plat->power_invert);
+	mdelay(3);
+
+	if (priv->bias_supply[0])
+		regulator_set_enable(priv->bias_supply[0], 1);
+	mdelay(3);
+
+	if (priv->bias_supply[1])
+		regulator_set_enable(priv->bias_supply[1], 1);
+	mdelay(3);
+
+	if (priv->bias_supply[2])
+		regulator_set_enable(priv->bias_supply[2], 1);
+	mdelay(3);
+
+	if (priv->bias_supply[3])
+		regulator_set_enable(priv->bias_supply[3], 1);
+	mdelay(3);
+
+	if (plat->delay.prepare)
+		mdelay(plat->delay.prepare);
+
+	if (dm_gpio_is_valid(&priv->reset_gpio))
+		dm_gpio_set_value(&priv->reset_gpio, 0);
+	mdelay(10);
+
+	if (dm_gpio_is_valid(&priv->reset_gpio))
+		dm_gpio_set_value(&priv->reset_gpio, 1);
+#else
 	if (priv->power_supply)
 		regulator_set_enable(priv->power_supply, !plat->power_invert);
 
@@ -300,6 +335,7 @@ static void panel_simple_prepare(struct rockchip_panel *panel)
 
 	if (dm_gpio_is_valid(&priv->reset_gpio))
 		dm_gpio_set_value(&priv->reset_gpio, 1);
+#endif
 
 	if (plat->delay.reset)
 		mdelay(plat->delay.reset);
@@ -476,6 +512,9 @@ static int rockchip_panel_probe(struct udevice *dev)
 		printf("%s: Cannot get enable GPIO: %d\n", __func__, ret);
 		return ret;
 	}
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	dm_gpio_set_value(&priv->enable_gpio, 0);
+#endif
 
 	ret = gpio_request_by_name(dev, "reset-gpios", 0,
 				   &priv->reset_gpio, GPIOD_IS_OUT);
@@ -483,6 +522,9 @@ static int rockchip_panel_probe(struct udevice *dev)
 		printf("%s: Cannot get reset GPIO: %d\n", __func__, ret);
 		return ret;
 	}
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	dm_gpio_set_value(&priv->reset_gpio, 1);
+#endif
 
 	ret = uclass_get_device_by_phandle(UCLASS_PANEL_BACKLIGHT, dev,
 					   "backlight", &priv->backlight);
@@ -557,7 +599,11 @@ static int rockchip_panel_probe(struct udevice *dev)
 		dm_gpio_set_value(&priv->spi_sdi_gpio, 1);
 		dm_gpio_set_value(&priv->spi_scl_gpio, 1);
 		dm_gpio_set_value(&priv->spi_cs_gpio, 1);
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+		dm_gpio_set_value(&priv->reset_gpio, 1);
+#else
 		dm_gpio_set_value(&priv->reset_gpio, 0);
+#endif
 	}
 
 	panel = calloc(1, sizeof(*panel));
