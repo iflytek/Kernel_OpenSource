@@ -62,26 +62,13 @@ static int sh3201_i2c_probe(struct i2c_client *client,
 
 static int sh3201_suspend(struct device *dev)
 {
-	struct sh3201_data *data = dev_get_drvdata(dev);
-
-	if (data->irq > 0)
-		disable_irq(data->irq);
-
+	/* no used */
 	return 0;
 }
 
 static int sh3201_resume(struct device *dev)
 {
-	struct sh3201_data *data = dev_get_drvdata(dev);
-	int ret;
-
-	ret = sh3201_chip_init(data, false);
-	if (ret)
-		return ret;
-
-	if (data->irq > 0)
-		enable_irq(data->irq);
-
+	/* no used */
 	return 0;
 }
 

@@ -11,14 +11,19 @@
  *
  * IIO core driver for SH3201, with support for I2C/SPI busses
  */
-
+#include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/init.h>
 #include <linux/bitops.h>
+#include <linux/interrupt.h>
+#include <linux/irq.h>
 #include <linux/i2c.h>
+#include <linux/gpio.h>
 #include <linux/regmap.h>
 #include <linux/delay.h>
 #include <linux/acpi.h>
+#include <linux/of_gpio.h>
+#include <linux/of_irq.h>
 #include <linux/iio/iio.h>
 #include <linux/iio/buffer.h>
 #include <linux/iio/trigger.h>
@@ -119,6 +124,24 @@ static struct sh3201_power_table sh3201_power_down[] = {
 	{ SH3201_REG_RESV_DD, 0xe0 },
 };
 
+static void sh3201_irq_switch(struct sh3201_data *data, bool onoff)
+{
+	struct irq_desc *desc;
+
+	if (data->irq > 0) {
+		desc = irq_to_desc(data->irq);
+		if (data->irq_enable == false && onoff == true) {
+			enable_irq(data->irq);
+			data->irq_enable = true;
+		} else if (data->irq_enable == true && onoff == false) {
+			disable_irq(data->irq);
+			data->irq_enable = false;
+		} else {
+			dev_err(data->dev, "onoff=%d, depth=%d\n", onoff, desc->depth);
+		}
+	}
+}
+
 static int sh3201_get_data(struct sh3201_data *data, unsigned long address,
 			   int *val)
 {
@@ -186,14 +209,16 @@ static void sh3201_chip_reset(struct sh3201_data *data)
 	regmap_write(data->regmap, SH3201_REG_RESV_BB, 0x04);
 }
 
-static int sh3201_set_power_mode(struct sh3201_data *data, int mode)
+int sh3201_set_power_mode(struct sh3201_data *data, int mode)
 {
 	struct sh3201_power_table *table;
 	size_t size;
 	int i;
 
-	if (mode == data->mode)
+	if (mode == data->mode) {
 		return 0;
+	}
+	sh3201_irq_switch(data, false);
 
 	switch (mode) {
 	case SH3201_POWER_NORMAL:
@@ -214,19 +239,20 @@ static int sh3201_set_power_mode(struct sh3201_data *data, int mode)
 		break;
 	}
 
-	if (!table)
+	if (!table) {
 		return -EINVAL;
-
-	if (mode == SH3201_POWER_NORMAL) {
-		sh3201_chip_reset(data);
 	}
-
-	for (i = 0; i < size; i++)
+	if (mode == SH3201_POWER_NORMAL) {
+		//sh3201_chip_reset(data);
+	}
+	for (i = 0; i < size; i++) {
 		regmap_write(data->regmap, table[i].reg, table[i].val);
-
+	}
+	if (mode == SH3201_POWER_ACC_HP || mode == SH3201_POWER_NORMAL) {
+		sh3201_irq_switch(data, true);
+	}
 	data->mode = mode;
-	dev_info(data->dev, "mode=%d\n", mode);
-
+	dev_info(data->dev, "set mode=%d\n", mode);
 	return 0;
 }
 
@@ -678,11 +704,17 @@ static int sh3201_setup_irq(struct sh3201_data *data, int irq)
 	}
 
 	irq_type = irqd_get_trigger_type(desc);
+/* it must be IRQ_TYPE_EDGE_FALLING for enhancing signals */
+	irq_type = IRQ_TYPE_EDGE_FALLING;
 
-	if (irq_type == IRQ_TYPE_LEVEL_HIGH)
-		val = SH3201_INT0_LEVEL_HIGH | SH3201_INT1_LEVEL_HIGH;
-	else
+	if (irq_type == IRQ_TYPE_EDGE_FALLING) {
 		val = SH3201_INT0_LEVEL_LOW | SH3201_INT1_LEVEL_LOW;
+	} else if (irq_type == IRQ_TYPE_LEVEL_HIGH) {
+		val = SH3201_INT0_LEVEL_HIGH | SH3201_INT1_LEVEL_HIGH;
+	} else {
+		dev_err(data->dev, "unknow irq type\n");
+		return -EINVAL;
+	}
 
 	val |= SH3201_INT_NO_LATCH | SH3201_INT_CLEAR_STATUS |
 	       SH3201_INT1_NORMAL | SH3201_INT0_NORMAL;
@@ -696,7 +728,7 @@ static int sh3201_setup_irq(struct sh3201_data *data, int irq)
 					sh3201_interrupt_handler,
 					irq_type | IRQF_ONESHOT,
 					"sh3201_irq", data);
-	dev_info(data->dev, "irq setup success\n");
+	dev_info(data->dev, "irq setup success, irq=%d, type=%d\n", irq, irq_type);
 	return ret;
 }
 
@@ -741,9 +773,7 @@ int sh3201_chip_init(struct sh3201_data *data, bool use_spi)
 		     SH3201_ACC_CONF2_BIT7 | SH3201_ACC_ODRX025);
 	regmap_write(data->regmap, SH3201_REG_ACC_CONF3, SH3201_ACC_RANGE_16G);
 
-	sh3201_set_power_mode(data, SH3201_POWER_DOWN);
 	dev_info(data->dev, "chip init success\n");
-
 	return 0;
 }
 EXPORT_SYMBOL_GPL(sh3201_chip_init);
@@ -792,8 +822,12 @@ int sh3201_core_probe(struct device *dev, struct regmap *regmap, int irq,
 			dev_err(data->dev, "Failed to setup IRQ %d\n", irq);
 			return ret;
 		}
+		/* default irq enabled */
+		data->irq_enable = true;
+	} else {
+		dev_err(data->dev, "no irq pin\n");
 	}
-
+	sh3201_set_power_mode(data, SH3201_POWER_DOWN);
 	sh3201_irq_counter = 0;
 	dev_info(data->dev, "probe end\n");
 	return 0;

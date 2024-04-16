@@ -877,10 +877,10 @@
 
 			23 00 02 9D 01
 			//23 00 02 b2 91
-			//23 00 02 B3 00 //120Hz table,ï¿½ï¿½120hzï¿½Ã´ï¿½table
+			//23 00 02 B3 00 //120Hz table,ÇÐ120hzÓÃ´Ëtable
 
 			//23 00 02 B2 00
-			//23 00 02 B3 40 //60Hz table,ï¿½ï¿½60hzï¿½Ã´ï¿½table
+			//23 00 02 B3 40 //60Hz table,ÇÐ60hzÓÃ´Ëtable
 
 			23 00 02 ff 2a
 			23 00 02 fb 01
@@ -1732,7 +1732,7 @@
 		};
 
 		sh3201_irq: sh3201-irq {
-			rockchip,pins = <3 RK_PB7 RK_FUNC_GPIO &pcfg_pull_down>;
+			rockchip,pins = <3 RK_PB7 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 	};
 

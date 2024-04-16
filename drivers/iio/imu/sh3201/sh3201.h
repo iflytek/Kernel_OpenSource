@@ -187,6 +187,7 @@ struct sh3201_data {
 	struct mutex power_lock;
 	int irq;
 	int mode;
+	bool irq_enable;
 };
 
 struct sh3201_sensor {
@@ -205,5 +206,5 @@ struct sh3201_sensor {
 int sh3201_chip_init(struct sh3201_data *data, bool use_spi);
 int sh3201_core_probe(struct device *dev, struct regmap *regmap, int irq,
 		      bool use_spi);
-
+int sh3201_set_power_mode(struct sh3201_data *data, int mode);
 #endif
