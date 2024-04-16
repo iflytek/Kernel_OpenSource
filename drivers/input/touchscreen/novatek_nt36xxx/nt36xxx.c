@@ -93,6 +93,11 @@ static int nvt_mtk_drm_notifier_callback(struct notifier_block *nb,
 		unsigned long event, void *data);
 #endif
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+extern bool lcd_power_off(void);
+extern bool if_panel_simple_prepared(void);
+#endif
+
 uint32_t ENG_RST_ADDR  = 0x7FFF80;
 uint32_t SPI_RD_FAST_ADDR = 0;	//read from dtsi
 
@@ -2474,6 +2479,15 @@ static void nvt_ts_shutdown(struct spi_device *client)
 #if WAKEUP_GESTURE
 	device_init_wakeup(&ts->client->dev, 0);
 #endif
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	//lcd power off while shutdown
+	if(!lcd_power_off()) {
+		NVT_LOG("lcd_power_off failed\n");
+	} else {
+		NVT_LOG("lcd_power_off succeed\n");
+	}
+#endif
 }
 
 /*******************************************************
@@ -2584,6 +2598,11 @@ static int32_t nvt_ts_resume(struct device *dev)
 	mutex_lock(&ts->lock);
 
 	NVT_LOG("start\n");
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	while(false == if_panel_simple_prepared()) msleep(5);
+	NVT_LOG("wait for lcd power on\n");
+#endif
 
 	// please make sure display reset(RESX) sequence and mipi dsi cmds sent before this
 #if NVT_TOUCH_SUPPORT_HW_RST
