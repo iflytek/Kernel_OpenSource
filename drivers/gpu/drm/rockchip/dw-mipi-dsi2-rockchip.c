@@ -1741,6 +1741,65 @@ static const struct mipi_dsi_host_ops dw_mipi_dsi2_host_ops = {
 	.transfer = dw_mipi_dsi2_host_transfer,
 };
 
+static void dw_mipi_dsi2_mode_switch(struct dw_mipi_dsi2 *dsi2, char* mode)
+{
+	if (!strcmp(mode, "COMMAND\n") || !strcmp(mode, "command\n"))
+		dw_mipi_dsi2_set_cmd_mode(dsi2);
+	else if (!strcmp(mode, "VIDEO\n") || !strcmp(mode, "video\n"))
+		dw_mipi_dsi2_set_vid_mode(dsi2);
+	else if (!strcmp(mode, "DATA_STREAM\n") || !strcmp(mode, "data_stream\n"))
+		dw_mipi_dsi2_set_data_stream_mode(dsi2);
+}
+
+static ssize_t dsi_debug_store(struct device *dev,
+				  struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct dw_mipi_dsi2 *dsi2 = dev_get_drvdata(dev);
+	char *type, *data;
+
+	data = devm_kzalloc(dev, strlen(buf) + 1, GFP_KERNEL);
+	if (!data)
+		goto out;
+
+	strcpy(data, buf);
+	type = strsep(&data, " ");
+
+	if (!strcmp(type, "mode"))
+		dw_mipi_dsi2_mode_switch(dsi2, data);
+	else
+		dev_info(dev, "%s: the input parameters are incorrect!\n",
+			 __func__);
+
+	devm_kfree(dev, type);
+out:
+	return count;
+}
+static DEVICE_ATTR_WO(dsi_debug);
+
+static struct attribute *dsi_debug_attrs[] = {
+	&dev_attr_dsi_debug.attr,
+	NULL
+};
+
+static const struct attribute_group dsi_debug_attr_group = {
+	.attrs = dsi_debug_attrs,
+};
+
+static int dsi_debug_sysfs_node_add(struct dw_mipi_dsi2 *dsi2)
+{
+	struct device *dev = dsi2->dev;
+	int ret;
+
+	ret = sysfs_create_group(&dev->kobj, &dsi_debug_attr_group);
+	if (ret) {
+		dev_err(dev, "failed to register sysfs. err: %d\n", ret);
+		return ret;
+	};
+
+	return 0;
+}
+
 static int dw_mipi_dsi2_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -1865,6 +1924,8 @@ static int dw_mipi_dsi2_probe(struct platform_device *pdev)
 		DRM_DEV_ERROR(dev, "Failed to register MIPI host: %d\n", ret);
 		return ret;
 	}
+
+	dsi_debug_sysfs_node_add(dsi2);
 
 	return component_add(&pdev->dev, &dw_mipi_dsi2_ops);
 }

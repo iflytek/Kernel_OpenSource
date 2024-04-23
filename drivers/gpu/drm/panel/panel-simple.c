@@ -284,13 +284,14 @@ static int panel_simple_xfer_dsi_cmd_seq(struct panel_simple *panel,
 							payload_len,
 							rx_data, rx_len);
 
-			printk(KERN_CONT "===> read:  %02X,", cmd->header.data_type);
-			for (j = 0; j < payload_len; j++) {
+			printk(KERN_CONT "ap ==> panel: %02X,", cmd->header.data_type);
+			for (j = 0; j < payload_len; j++)
 				printk(KERN_CONT " %02X", cmd->payload[j]);
-			}
-			for (j = 0; j < rx_len; j++) {
+			printk(KERN_CONT "\n");
+
+			printk(KERN_CONT "panel ==> ap:");
+			for (j = 0; j < rx_len; j++)
 				printk(KERN_CONT " %02X", rx_data[j]);
-			}
 			printk(KERN_CONT "\n");
 
 			break;
@@ -304,6 +305,119 @@ static int panel_simple_xfer_dsi_cmd_seq(struct panel_simple *panel,
 		if (cmd->header.delay)
 			msleep(cmd->header.delay);
 	}
+
+	return 0;
+}
+
+static void panel_simple_modify_cmd_xfer_mode(struct panel_simple *panel,
+					      char* mode)
+{
+	struct mipi_dsi_device *dsi = panel->dsi;
+
+	if (!strcmp(mode, "HS\n") || !strcmp(mode, "hs\n"))
+		dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+	else if (!strcmp(mode, "LP\n") || !strcmp(mode, "lp\n"))
+		dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+}
+
+static void panel_simple_parse_cmd_str_and_xfer(struct panel_simple *panel,
+						const char *buf, size_t count)
+{
+	struct device *dev = panel->base.dev;
+	char *ptr, *u8_array;
+	int err = 0, u8_count = 0, i = 0;
+	struct panel_cmd_seq *xfer_seq;
+
+	ptr = (char *)buf;
+	while (*ptr && ptr - buf < count) {
+		if (*ptr == ' ')
+			++u8_count;
+		++ptr;
+	}
+	++u8_count;
+
+	u8_array = devm_kzalloc(dev, u8_count * sizeof(u8), GFP_KERNEL);
+	if (!u8_array)
+		goto out;
+
+	xfer_seq = devm_kzalloc(dev, sizeof(struct panel_cmd_seq),
+				GFP_KERNEL);
+	if (!xfer_seq)
+		goto out;
+
+	ptr = (char *)buf;
+	while (ptr && *ptr && ptr - buf < count) {
+		sscanf(ptr, "%hhx", &u8_array[i++]);
+		ptr = strchr(ptr, ' ');
+		if (ptr)
+			++ptr;
+	}
+
+	err = panel_simple_parse_cmd_seq(dev, u8_array, u8_count,
+					 xfer_seq);
+	if (err) {
+		dev_err(dev, "failed to parse xfer sequence\n");
+		goto out;
+	}
+
+	err = panel_simple_xfer_dsi_cmd_seq(panel, xfer_seq);
+	if (err) {
+		dev_err(dev, "failed to send dsi cmds seq\n");
+		goto out;
+	}
+out:
+	devm_kfree(dev, xfer_seq);
+	devm_kfree(dev, u8_array);
+}
+
+static ssize_t xfer_dsi_cmd_store(struct device *dev,
+				  struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct panel_simple *panel = dev_get_drvdata(dev);
+	char *type, *data;
+
+	data = devm_kzalloc(dev, strlen(buf) + 1, GFP_KERNEL);
+	if (!data)
+		goto out;
+
+	strcpy(data, buf);
+	type = strsep(&data, " ");
+
+	if (!strcmp(type, "mode"))
+		panel_simple_modify_cmd_xfer_mode(panel, data);
+	else if (!strcmp(type, "cmd"))
+		panel_simple_parse_cmd_str_and_xfer(panel, data,
+						    count - strlen(type) - 1);
+	else
+		dev_info(dev, "%s: the input parameters are incorrect!\n",
+			 __func__);
+
+	devm_kfree(dev, type);
+out:
+	return count;
+}
+static DEVICE_ATTR_WO(xfer_dsi_cmd);
+
+static struct attribute *xfer_dsi_cmd_attrs[] = {
+	&dev_attr_xfer_dsi_cmd.attr,
+	NULL
+};
+
+static const struct attribute_group xfer_dsi_cmd_attr_group = {
+	.attrs = xfer_dsi_cmd_attrs,
+};
+
+static int xfer_dsi_cmd_sysfs_node_add(struct panel_simple *p)
+{
+	struct device *dev = p->base.dev;
+	int ret;
+
+	ret = sysfs_create_group(&dev->kobj, &xfer_dsi_cmd_attr_group);
+	if (ret) {
+		dev_err(dev, "failed to register sysfs. err: %d\n", ret);
+		return ret;
+	};
 
 	return 0;
 }
@@ -5106,6 +5220,8 @@ static int panel_simple_dsi_probe(struct mipi_dsi_device *dsi)
 
 	panel = dev_get_drvdata(dev);
 	panel->dsi = dsi;
+
+	xfer_dsi_cmd_sysfs_node_add(panel);
 
 	if (!panel->base.backlight) {
 		struct backlight_properties props;
