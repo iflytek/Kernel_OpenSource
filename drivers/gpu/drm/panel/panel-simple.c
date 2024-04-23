@@ -219,7 +219,10 @@ static int panel_simple_xfer_dsi_cmd_seq(struct panel_simple *panel,
 {
 	struct device *dev = panel->base.dev;
 	struct mipi_dsi_device *dsi = panel->dsi;
-	unsigned int i;
+	unsigned int i, j;
+	size_t rx_len, payload_len;
+	u8 rx_data[256] = {0};
+	static u8 max_return_packet_size = 0;
 	int err;
 
 	if (!IS_ENABLED(CONFIG_DRM_MIPI_DSI))
@@ -258,6 +261,38 @@ static int panel_simple_xfer_dsi_cmd_seq(struct panel_simple *panel,
 			}
 
 			err = mipi_dsi_picture_parameter_set(dsi, panel->pps);
+			break;
+		case MIPI_DSI_GENERIC_READ_REQUEST_0_PARAM:
+		case MIPI_DSI_GENERIC_READ_REQUEST_1_PARAM:
+		case MIPI_DSI_GENERIC_READ_REQUEST_2_PARAM:
+		case MIPI_DSI_DCS_READ:
+			rx_len = cmd->payload[cmd->header.payload_length - 1];
+			payload_len = cmd->header.payload_length - 1;
+
+			if (max_return_packet_size < rx_len) {
+				err = mipi_dsi_set_maximum_return_packet_size(dsi, rx_len);
+				if (err)
+					break;
+				max_return_packet_size = rx_len;
+			}
+
+			if (cmd->header.data_type == MIPI_DSI_DCS_READ)
+				err = mipi_dsi_dcs_read(dsi, cmd->payload[0],
+							rx_data, rx_len);
+			else
+				err = mipi_dsi_generic_read(dsi, cmd->payload,
+							payload_len,
+							rx_data, rx_len);
+
+			printk(KERN_CONT "===> read:  %02X,", cmd->header.data_type);
+			for (j = 0; j < payload_len; j++) {
+				printk(KERN_CONT " %02X", cmd->payload[j]);
+			}
+			for (j = 0; j < rx_len; j++) {
+				printk(KERN_CONT " %02X", rx_data[j]);
+			}
+			printk(KERN_CONT "\n");
+
 			break;
 		default:
 			return -EINVAL;
