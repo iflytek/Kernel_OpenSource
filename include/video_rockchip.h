@@ -33,4 +33,7 @@ inline void lcd_print_line(char *line, bool is_mid_align)
 int rockchip_show_bmp(const char *bmp);
 int rockchip_show_logo(void);
 void rockchip_display_fixup(void *blob);
+#ifdef CONFIG_DISPLAY_LOGO_CHARGE
+void rockchip_set_logo_charge(void);
+#endif
 #endif

@@ -1720,6 +1720,15 @@ int rockchip_show_bmp(const char *bmp)
 	return ret;
 }
 
+#ifdef CONFIG_DISPLAY_LOGO_CHARGE
+static bool display_chg_logo;
+void rockchip_set_logo_charge(void)
+{
+	printf("set logo to charge logo\n");
+	display_chg_logo = true;
+}
+#endif
+
 int rockchip_show_logo(void)
 {
 	struct display_state *s;
@@ -1729,8 +1738,15 @@ int rockchip_show_logo(void)
 
 	list_for_each_entry(s, &rockchip_display_list, head) {
 		s->logo.mode = s->logo_mode;
+#ifdef CONFIG_DISPLAY_LOGO_CHARGE
+		if (display_chg_logo && s->ulogo_chg_name[0] != 0 && s->klogo_chg_name[0] !=0) {
+			printf("Change the logo because it's android charge mode\n");
+			memcpy(s->ulogo_name, s->ulogo_chg_name, strlen(s->ulogo_chg_name));
+			memcpy(s->klogo_name, s->klogo_chg_name, strlen(s->klogo_chg_name));
+		}
+#endif
 		if (load_bmp_logo(&s->logo, s->ulogo_name)) {
-			printf("failed to display uboot logo\n");
+			printf("failed to display uboot logo[%s]\n", s->ulogo_name);
 		} else {
 			ret = display_logo(s);
 			if (ret == -EAGAIN)
@@ -2263,6 +2279,17 @@ static int rockchip_display_probe(struct udevice *dev)
 		ret = ofnode_read_string_index(node, "logo,kernel", 0, &name);
 		if (!ret)
 			memcpy(s->klogo_name, name, strlen(name));
+
+#ifdef CONFIG_DISPLAY_LOGO_CHARGE
+		ret = ofnode_read_string_index(node, "logo,uboot-charge", 0, &name);
+		if (!ret)
+			memcpy(s->ulogo_chg_name, name, strlen(name));
+		ret = ofnode_read_string_index(node, "logo,kernel-charge", 0, &name);
+		if (!ret)
+			memcpy(s->klogo_chg_name, name, strlen(name));
+		printf("s->ulogo_chg_name=%s, s->klogo_chg_name=%s\n", s->ulogo_chg_name, s->klogo_chg_name);
+#endif
+
 		ret = ofnode_read_string_index(node, "logo,mode", 0, &name);
 		if (!strcmp(name, "fullscreen"))
 			s->logo_mode = ROCKCHIP_DISPLAY_FULLSCREEN;

@@ -270,7 +270,10 @@ struct display_state {
 
 	char ulogo_name[30];
 	char klogo_name[30];
-
+#ifdef CONFIG_DISPLAY_LOGO_CHARGE
+	char ulogo_chg_name[30];
+	char klogo_chg_name[30];
+#endif
 	struct logo_info logo;
 	int logo_mode;
 	int charge_logo_mode;

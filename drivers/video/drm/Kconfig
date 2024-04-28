@@ -225,3 +225,9 @@ config ROCKCHIP_DISPLAY_IN_VIDCONSOLE
 	  Used to enable display in video console mode.
 	  This mode can be used to print text info on screen.
 
+config DISPLAY_LOGO_CHARGE
+	bool "Rockchip display the uboot/kernel charge logo in android charge mode"
+	depends on DRM_ROCKCHIP
+	default n
+	help
+	  Used to enable different uboot/kernel logo in android charge mode with normal boot mode.

@@ -755,6 +755,9 @@ static int charge_animation_show(struct udevice *dev)
 	if (pdata->android_charge) {
 		env_update("bootargs", "androidboot.mode=charger");
 		printf("Android charge mode\n");
+	#ifdef CONFIG_DISPLAY_LOGO_CHARGE
+		rockchip_set_logo_charge();
+	#endif
 	}
 
 	/* Not enable U-Boot charge, exit */
