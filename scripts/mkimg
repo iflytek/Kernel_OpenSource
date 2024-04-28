@@ -45,8 +45,15 @@ if [ "${ARCH}" == "" ]; then
 	fi
 fi
 
+LOGO_CHG_PATH=${srctree}/logo_charge.bmp
+[ -f ${LOGO_CHG_PATH} ] && LOGO_CHG=logo_charge.bmp
+
 LOGO_PATH=${srctree}/logo.bmp
 [ -f ${LOGO_PATH} ] && LOGO=logo.bmp
+
+
+LOGO_CHG_KERNEL_PATH=${srctree}/logo_kernel_charge.bmp
+[ -f ${LOGO_CHG_KERNEL_PATH} ] && LOGO_CHG_KERNEL=logo_kernel_charge.bmp
 
 LOGO_KERNEL_PATH=${srctree}/logo_kernel.bmp
 [ -f ${LOGO_KERNEL_PATH} ] && LOGO_KERNEL=logo_kernel.bmp
@@ -233,6 +240,12 @@ if [ -x ${srctree}/scripts/bmpconvert ]; then
 	if [ -f ${LOGO_KERNEL_PATH} ]; then
 		${srctree}/scripts/bmpconvert ${LOGO_KERNEL_PATH};
 	fi
+	if [ -f ${LOGO_CHG_PATH} ]; then
+		${srctree}/scripts/bmpconvert ${LOGO_CHG_PATH};
+	fi
+	if [ -f ${LOGO_CHG_KERNEL_PATH} ]; then
+		${srctree}/scripts/bmpconvert ${LOGO_CHG_KERNEL_PATH};
+	fi
 fi
 
 if [ "${srctree}" != "${objtree}" ]; then
@@ -242,9 +255,15 @@ if [ "${srctree}" != "${objtree}" ]; then
 	if [ -f ${LOGO_KERNEL_PATH} ]; then
 		cp -a ${LOGO_KERNEL_PATH} ${objtree}/;
 	fi
+	if [ -f ${LOGO_CHG_PATH} ]; then
+		cp -a ${LOGO_CHG_PATH} ${objtree}/;
+	fi
+	if [ -f ${LOGO_CHG_KERNEL_PATH} ]; then
+		cp -a ${LOGO_CHG_KERNEL_PATH} ${objtree}/;
+	fi
 fi
-scripts/resource_tool ${DTB_PATH} ${LOGO} ${LOGO_KERNEL} >/dev/null
-echo "  Image:  resource.img (with ${DTB} ${LOGO} ${LOGO_KERNEL}) is ready"
+scripts/resource_tool ${DTB_PATH} ${LOGO} ${LOGO_KERNEL} ${LOGO_CHG} ${LOGO_CHG_KERNEL} >/dev/null
+echo "  Image:  resource.img (with ${DTB} ${LOGO} ${LOGO_KERNEL} ${LOGO_CHG} ${LOGO_CHG_KERNEL}) is ready"
 
 if [ -f "${BOOT_IMG}" ]; then
 	if file -L -p -b ${BOOT_IMG} | grep -q 'Device Tree Blob' ; then

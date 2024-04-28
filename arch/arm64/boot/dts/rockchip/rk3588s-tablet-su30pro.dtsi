@@ -1006,6 +1006,8 @@
 
 &route_dsi0 {
 	connect = <&vp2_out_dsi0>;
+	logo,uboot-charge = "logo_charge.bmp";
+	logo,kernel-charge = "logo_kernel_charge.bmp";
 	status = "okay";
 };
 
