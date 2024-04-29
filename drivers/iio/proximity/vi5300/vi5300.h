@@ -128,6 +128,8 @@ struct vi5300_data {
 	uint32_t integral_counts;
 	uint8_t frame_counts;
 	struct mutex work_mutex;
+	struct work_struct enable_work;
+	struct work_struct disable_work;
 };
 
 union inte_data {

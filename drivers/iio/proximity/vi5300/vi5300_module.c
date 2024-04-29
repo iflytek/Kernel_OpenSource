@@ -1530,9 +1530,10 @@ static const struct iio_info vi5300_info = {
 	.write_raw = vi5300_write_raw,
 };
 
-static int vi5300_buffer_postenable(struct iio_dev *indio_dev)
+static void vi5300_enable_work(struct work_struct *work)
 {
-	struct vi5300_data *data = iio_device_get_drvdata(indio_dev);
+	struct vi5300_data *data = container_of(work, struct vi5300_data,
+						enable_work);
 	int ret;
 
 	mutex_lock(&data->work_mutex);
@@ -1541,14 +1542,14 @@ static int vi5300_buffer_postenable(struct iio_dev *indio_dev)
 	if (ret != VI5300_ERROR_NONE) {
 		vi5300_errmsg("%d, CHIP POWER ON FAILED\n", __LINE__);
 		mutex_unlock(&data->work_mutex);
-		return -EIO;
+		return;
 	}
 
 	ret = vi5300_func_tbl->Chip_Init(data);
 	if (ret != VI5300_ERROR_NONE) {
 		vi5300_errmsg("%d, CHIP INIT FAILED\n", __LINE__);
 		mutex_unlock(&data->work_mutex);
-		return -EIO;
+		return;
 	}
 	data->fwdl_status = 1;
 
@@ -1556,16 +1557,15 @@ static int vi5300_buffer_postenable(struct iio_dev *indio_dev)
 	if (ret != VI5300_ERROR_NONE) {
 		vi5300_errmsg("%d, CHIP START RANGE FAILED\n", __LINE__);
 		mutex_unlock(&data->work_mutex);
-		return -EIO;
+		return;
 	}
 	mutex_unlock(&data->work_mutex);
-
-	return 0;
 }
 
-static int vi5300_buffer_predisable(struct iio_dev *indio_dev)
+static void vi5300_disable_work(struct work_struct *work)
 {
-	struct vi5300_data *data = iio_device_get_drvdata(indio_dev);
+	struct vi5300_data *data = container_of(work, struct vi5300_data,
+						disable_work);
 	int ret;
 
 	mutex_lock(&data->work_mutex);
@@ -1573,7 +1573,7 @@ static int vi5300_buffer_predisable(struct iio_dev *indio_dev)
 	if (ret != VI5300_ERROR_NONE) {
 		vi5300_errmsg("%d, CHIP STOP RANGE FAILED\n", __LINE__);
 		mutex_unlock(&data->work_mutex);
-		return -EIO;
+		return;
 	}
 
 	vi5300_disable_irq(data);
@@ -1582,9 +1582,25 @@ static int vi5300_buffer_predisable(struct iio_dev *indio_dev)
 	if (ret != VI5300_ERROR_NONE) {
 		vi5300_errmsg("%d, CHIP POWER OFF FAILED\n", __LINE__);
 		mutex_unlock(&data->work_mutex);
-		return -EIO;
+		return;
 	}
 	mutex_unlock(&data->work_mutex);
+}
+
+static int vi5300_buffer_postenable(struct iio_dev *indio_dev)
+{
+	struct vi5300_data *data = iio_device_get_drvdata(indio_dev);
+
+	schedule_work(&data->enable_work);
+
+	return 0;
+}
+
+static int vi5300_buffer_predisable(struct iio_dev *indio_dev)
+{
+	struct vi5300_data *data = iio_device_get_drvdata(indio_dev);
+
+	schedule_work(&data->disable_work);
 
 	return 0;
 }
@@ -1735,6 +1751,9 @@ static int vi5300_setup(struct  vi5300_data *data)
 		vi5300_errmsg("Failed to register indio dev.");
 		goto iio_reg_err;
 	}
+
+	INIT_WORK(&data->enable_work, vi5300_enable_work);
+	INIT_WORK(&data->disable_work, vi5300_disable_work);
 #endif
 
 	rc = sysfs_create_group(&data->client->dev.kobj, &vi5300_attr_group);
