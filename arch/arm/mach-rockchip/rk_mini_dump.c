@@ -496,11 +496,16 @@ void rk_minidump_init(void)
 	mdg_toc->md_revision = 1;
 	mdg_toc->md_enable_status = 0;
 
-	if (md_ss_toc->md_ss_enable_status == MD_SS_ENABLED) {
+	if (md_is_uboot_addr((void *)md_ss_toc) &&
+		md_ss_toc->md_ss_enable_status == MD_SS_ENABLED) {
 		/* linux would set it 1, so we set it 0 here */
 		md_ss_toc->md_ss_enable_status = 0;
 		flush_cache((unsigned long)md_ss_toc, 8);
 		mdreg = (struct md_ss_region *)md_ss_toc->md_ss_smem_regions_baseptr;
+
+		if(!md_is_uboot_addr((void *)mdreg))
+			return;
+
 		minidump_table = (struct md_table *)md_ss_toc->minidump_table;
 #ifdef CONFIG_ARM64
 		md_ss_toc->elf_size = rk_dump_elf64_image_phdr((void *)md_ss_toc->elf_header,
