@@ -91,6 +91,10 @@ static ssize_t misc_dev_read(struct file *filp, char __user *buf, size_t count, 
     }
     read_count = tiot_service_read(dev->handle, g_misc_rx_data,
                                    sizeof(g_misc_rx_data), READ_TIMEOUT);
+
+	if (read_count < 0)
+		return -EIO;
+
     if (copy_to_user(buf, g_misc_rx_data, read_count)) {
         return -ERANGE;
     }
