@@ -22,7 +22,7 @@
 
 #define DW9714_MAX_CURRENT		120U
 #define DW9714_MAX_REG			1023U
-#define DW9714_GRADUAL_MOVELENS_STEPS	32
+#define DW9714_GRADUAL_MOVELENS_STEPS	128
 
 #define DW9714_DEFAULT_START_CURRENT	0
 #define DW9714_DEFAULT_RATED_CURRENT	100
@@ -731,6 +731,8 @@ static int dw9714_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 	int dac = 0;
 	int rval;
 
+	dev_info(&client->dev, "%s: start.\n", __func__);
+
 	rval = pm_runtime_get_sync(sd->dev);
 	if (rval < 0) {
 		pm_runtime_put_noidle(sd->dev);
@@ -743,6 +745,8 @@ static int dw9714_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 		dev_dbg(&client->dev, "%s: current_lens_pos %d, current_related_pos %d\n",
 			__func__, dev_vcm->current_lens_pos, dev_vcm->current_related_pos);
 		move_time = 1000 * dw9714_move_time(dev_vcm, DW9714_GRADUAL_MOVELENS_STEPS);
+
+		dev_info(&client->dev, "%s: move_time(%d).\n", __func__, move_time);
 		while (dac <= dev_vcm->current_lens_pos) {
 			dw9714_set_dac(dev_vcm, dac);
 			usleep_range(move_time, move_time + 1000);
@@ -756,7 +760,7 @@ static int dw9714_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 			dw9714_set_dac(dev_vcm, dac);
 		}
 	}
-
+	dev_info(&client->dev, "%s: end.\n", __func__);
 	return 0;
 }
 
@@ -766,6 +770,8 @@ static int dw9714_close(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 	struct i2c_client *client = v4l2_get_subdevdata(sd);
 	int dac = dev_vcm->current_lens_pos;
 	unsigned int move_time;
+
+	dev_info(&client->dev, "%s: start.\n", __func__);
 
 	if (dev_vcm->power_on && atomic_dec_return(&dev_vcm->open_cnt) == 0) {
 		dev_dbg(&client->dev, "%s: current_lens_pos %d, current_related_pos %d\n",
@@ -786,6 +792,7 @@ static int dw9714_close(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 	}
 
 	pm_runtime_put(sd->dev);
+	dev_info(&client->dev, "%s: end.\n", __func__);
 
 	return 0;
 }
