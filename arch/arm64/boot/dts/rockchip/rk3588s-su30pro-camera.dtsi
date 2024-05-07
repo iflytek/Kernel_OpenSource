@@ -278,7 +278,7 @@
 		avdd-supply = <&avdd2v8_8m_16m>;
 		dovdd-supply = <&camio1v8>;
 		dvdd-supply = <&dvdd1v2_8m_16m>;
-		rockchip,camera-module-index = <0>;
+		rockchip,camera-module-index = <1>;
 		rockchip,camera-module-facing = "back";
 		rockchip,camera-module-name = "TV8F1387";
 		rockchip,camera-module-lens-name = "3895A-400";
@@ -304,7 +304,7 @@
 		pwdn-gpios = <&aw95016 4 GPIO_ACTIVE_LOW>;
 		avdd-supply = <&avdd2v8_2m>;
 		dovdd-supply = <&camio1v8>;
-		rockchip,camera-module-index = <1>;
+		rockchip,camera-module-index = <2>;
 		rockchip,camera-module-facing = "back";
 		rockchip,camera-module-name = "default";
 		rockchip,camera-module-lens-name = "default";
@@ -350,11 +350,10 @@
 		avdd-supply = <&avdd2v8_16m1>;
 		dovdd-supply = <&camio1v8>;
 		dvdd-supply = <&dvdd1v2_16m1>;
-		rockchip,camera-module-index = <1>;
+		rockchip,camera-module-index = <3>;
 		rockchip,camera-module-facing = "back";
 		rockchip,camera-module-name = "default";
 		rockchip,camera-module-lens-name = "default0";
-
 		port {
 			ov16885_out_dcphy0: endpoint {
 				remote-endpoint = <&mipi_ov16885_in_dcphy0>;
