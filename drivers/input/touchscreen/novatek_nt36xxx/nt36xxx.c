@@ -2891,10 +2891,6 @@ static int32_t __init nvt_driver_init(void)
 {
 	int32_t ret = 0;
 
-	if(strstr(saved_command_line,"androidboot.mode=charger")) {
-		printk("skip init nova touchscreen driver in charging mode\n");
-		return ret;
-	}
 	NVT_LOG("start\n");
 
 	//---add spi driver---
