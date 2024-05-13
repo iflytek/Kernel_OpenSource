@@ -6483,6 +6483,7 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 {
 	struct drm_display_mode *adjusted_mode = &crtc->state->adjusted_mode;
 	uint16_t htotal = adjusted_mode->crtc_htotal;
+	uint16_t vtotal = adjusted_mode->crtc_vtotal;
 	uint16_t vdisplay = adjusted_mode->crtc_vdisplay;
 	int clock = adjusted_mode->crtc_clock;
 	struct drm_atomic_state *state = crtc_state->state;
@@ -6532,13 +6533,12 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 		struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc_state);
 
 		if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE &&
-			vcstate->request_refresh_rate >= vcstate->min_refresh_rate &&
-			vcstate->request_refresh_rate <= vcstate->max_refresh_rate &&
-			vcstate->request_refresh_rate != 0)
+			vcstate->request_refresh_rate != 0) {
 			fps = vcstate->request_refresh_rate;
-		else
+			clock = fps * htotal * vtotal / 1000;
+		} else {
 			fps = drm_mode_vrefresh(adjusted_mode);
-
+		}
 		if (!pstate || pstate->crtc != crtc || !pstate->fb)
 			continue;
 
