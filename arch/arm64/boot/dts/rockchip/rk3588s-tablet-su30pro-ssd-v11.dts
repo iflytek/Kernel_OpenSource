@@ -6,7 +6,7 @@
 
 /dts-v1/;
 
-#include "rk3588s-tablet-su30pro.dtsi"
+#include "rk3588s-tablet-su30pro-v11.dtsi"
 #include "rk3588s-su30pro-camera.dtsi"
 
 / {

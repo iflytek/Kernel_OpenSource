@@ -26,12 +26,14 @@ DTBS['RK3308-EVB'] = OrderedDict([('rk3308-evb-dmic-i2s-v10', '#_saradc_ch3=288'
 				  ('rk3308-evb-dmic-pdm-v10', '#_saradc_ch3=1024'),
 				  ('rk3308-evb-amic-v10', '#_saradc_ch3=407')])
 
-DTBS['RK3588S-TABLET'] = OrderedDict([('rk3588s-tablet-ctg30-ssd-v10', '#_saradc_ch5=24'),
+DTBS['RK3588S-CTG30'] = OrderedDict([('rk3588s-tablet-ctg30-ssd-v10', '#_saradc_ch5=24'),
                                     ('rk3588s-tablet-ctg30-ssd-v11', '#_saradc_ch5=694')])
+DTBS['RK3588S-SU30PRO'] = OrderedDict([('rk3588s-tablet-su30pro-ssd-v11', '#_saradc_ch5=682'),
+                                    ('rk3588s-tablet-su30pro-ssd-v12', '#_saradc_ch5=1365')])
 
 def main():
     if (len(sys.argv) < 2) or (sys.argv[1] == '-h'):
-        print __doc__
+        print (__doc__)
         sys.exit(2)
 
     BOARD = sys.argv[1]
@@ -50,7 +52,7 @@ def main():
         shutil.copyfile(ori_file, new_file)
         target_dtb_list += ' ' + new_file
 
-    print target_dtb_list
+    print (target_dtb_list)
     os.system('scripts/resource_tool logo.bmp logo_kernel.bmp ' + target_dtb_list)
     os.system('rm ' + target_dtb_list)
 

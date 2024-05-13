@@ -1508,7 +1508,7 @@
 		outn0: outn@11 {
 			regulator-name = "LCD_VSN";
 			vin-supply = <&vcc5v0_sys>;
-			enable-gpios = <&gpio1 RK_PC2 GPIO_ACTIVE_HIGH>;
+			enable-gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_HIGH>;
 		};
 	};
 
@@ -1679,7 +1679,7 @@
 			/* LEDVSP_EN */
 			<0 RK_PC3 RK_FUNC_GPIO &pcfg_pull_none>,
 			/* LEDVSN_EN */
-			<1 RK_PC2 RK_FUNC_GPIO &pcfg_pull_none>;
+			<3 RK_PC6 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 	};
 
