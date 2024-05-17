@@ -270,6 +270,7 @@ struct rockchip_crtc_state {
 	struct drm_property_blob *post_csc_data;
 
 	int request_refresh_rate;
+	int last_refresh_rate;
 	int max_refresh_rate;
 	int min_refresh_rate;
 	int vrr_type;

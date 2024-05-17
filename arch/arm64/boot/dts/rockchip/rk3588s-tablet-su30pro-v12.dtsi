@@ -1982,6 +1982,7 @@
 &vop {
 	assigned-clocks = <&cru ACLK_VOP>, <&cru PLL_V0PLL>;
 	assigned-clock-rates = <800000000>, <1187744000>;
+	skip-dmc-bw-tbl-when-60fps;
 	status = "okay";
 };
 

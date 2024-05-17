@@ -825,6 +825,9 @@ struct vop2 {
 	 */
 	bool skip_ref_fb;
 
+	/* skip ddr frequency change according to vop bindwidth */
+	bool skip_dmc_bw_tbl_when_60fps;
+
 	bool loader_protect;
 
 	bool aclk_rate_reset;
@@ -6491,13 +6494,16 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 	struct drm_plane_state *pstate;
 	struct vop2_bandwidth *pbandwidth;
 	struct drm_plane *plane;
-	u64 line_bw_mbyte = 0;
+	u64 line_bw_mbyte = 0, frame_bw_mbyte = 0;
 	int8_t cnt = 0, plane_num = 0;
 	int i = 0;
 #if defined(CONFIG_ROCKCHIP_DRM_DEBUG)
 	struct vop_dump_list *pos, *n;
-	struct vop2_video_port *vp = to_vop2_video_port(crtc);
 #endif
+	struct vop2_video_port *vp = to_vop2_video_port(crtc);
+	struct vop2 *vop2 = vp->vop2;
+	int fps = drm_mode_vrefresh(adjusted_mode);
+	static int last_fps = 0;
 
 	if (!htotal || !vdisplay)
 		return 0;
@@ -6529,16 +6535,15 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 
 	for_each_new_plane_in_state(state, plane, pstate, i) {
 		int act_w, act_h, bpp, afbc_fac;
-		int fps;
+
 		struct rockchip_crtc_state *vcstate = to_rockchip_crtc_state(crtc_state);
 
 		if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE &&
 			vcstate->request_refresh_rate != 0) {
 			fps = vcstate->request_refresh_rate;
 			clock = fps * htotal * vtotal / 1000;
-		} else {
-			fps = drm_mode_vrefresh(adjusted_mode);
 		}
+
 		if (!pstate || pstate->crtc != crtc || !pstate->fb)
 			continue;
 
@@ -6557,7 +6562,7 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 
 		bpp = rockchip_drm_get_bpp(pstate->fb->format);
 
-		vop_bw_info->frame_bw_mbyte += act_w * act_h / 1000 * bpp / 8 * fps / 1000 / afbc_fac;
+		frame_bw_mbyte += act_w * act_h / 1000 * bpp / 8 * fps / 1000 / afbc_fac;
 	}
 
 	sort(pbandwidth, cnt, sizeof(pbandwidth[0]), vop2_bandwidth_cmp, NULL);
@@ -6572,7 +6577,26 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 	line_bw_mbyte *= clock;
 	do_div(line_bw_mbyte, htotal * 1000);
 	vop_bw_info->line_bw_mbyte = line_bw_mbyte;
+	vop_bw_info->frame_bw_mbyte = frame_bw_mbyte;
 
+	if (vp->refresh_rate_change && (fps > last_fps)) {
+		/*
+		* When increasing refresh rate, we should make sure the ddr bandwidth is enough
+		* after change(such as change refresh rate from 60 to 120hz), so we need to
+		* increase the ddr frequence before refresh rate changed.
+		* Note: vp->refresh_rate_change will be set to false after refresh rate change done.
+		*/
+		vop_bw_info->line_bw_mbyte = 9999;
+		vop_bw_info->frame_bw_mbyte = 9999;
+	} else if (fps == 60 && vop2->skip_dmc_bw_tbl_when_60fps) {
+		/*
+		 * In order to save power when fps is 60hz, we Skip ddr freqency change
+		 * according to vop bindwidth if fps is 60hz.
+		 */
+		vop_bw_info->line_bw_mbyte = 1;
+		vop_bw_info->frame_bw_mbyte = 1;
+	}
+	last_fps = fps;
 	return 0;
 }
 
@@ -9172,8 +9196,13 @@ static void vop2_crtc_dclk_seamless_switch(struct drm_crtc *crtc)
 	snprintf(clk_name, sizeof(clk_name), "dclk%d", vp->id);
 	dclk = vop2_clk_get(vop2, clk_name);
 	vrefresh = drm_mode_vrefresh(adjust_mode);
-	DRM_DEV_INFO(vop2->dev, "origin fresh rate:%u, request fresh rate:%u\n",
-		     vrefresh, vcstate->request_refresh_rate);
+
+	if (vcstate->last_refresh_rate == 0) {
+		vcstate->last_refresh_rate = vrefresh;
+	}
+	DRM_DEV_INFO(vop2->dev, "last fresh rate:%u, request new fresh rate:%u\n",
+		     vcstate->last_refresh_rate, vcstate->request_refresh_rate);
+	vcstate->last_refresh_rate = vcstate->request_refresh_rate;
 
 	if (vp->loader_protect && !dclk->rate) {
 		dclk->rate = clk_get_rate(vp->dclk);
@@ -11755,6 +11784,7 @@ static int vop2_bind(struct device *dev, struct device *master, void *data)
 	vop2->disable_afbc_win = of_property_read_bool(dev->of_node, "disable-afbc-win");
 	vop2->disable_win_move = of_property_read_bool(dev->of_node, "disable-win-move");
 	vop2->skip_ref_fb = of_property_read_bool(dev->of_node, "skip-ref-fb");
+	vop2->skip_dmc_bw_tbl_when_60fps = of_property_read_bool(dev->of_node, "skip-dmc-bw-tbl-when-60fps");
 
 	ret = vop2_pd_data_init(vop2);
 	if (ret)
