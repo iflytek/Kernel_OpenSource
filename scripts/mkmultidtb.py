@@ -53,7 +53,11 @@ def main():
         target_dtb_list += ' ' + new_file
 
     print (target_dtb_list)
-    os.system('scripts/resource_tool logo.bmp logo_kernel.bmp ' + target_dtb_list)
+    if os.path.exists("logo_charge.bmp") and os.path.exists("logo_kernel_charge.bmp"):
+        os.system('scripts/resource_tool logo.bmp logo_kernel.bmp logo_charge.bmp logo_kernel_charge.bmp ' + target_dtb_list)
+    else:
+        os.system('scripts/resource_tool logo.bmp logo_kernel.bmp ' + target_dtb_list)
+
     os.system('rm ' + target_dtb_list)
 
 if __name__ == '__main__':
