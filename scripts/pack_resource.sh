@@ -11,6 +11,8 @@ RSCE_NEW=resource.img
 BOOT_OLD=$1
 BOOT_NEW=boot.img
 
+RM_LOGO=$2
+
 TOOL=../rkbin/tools/resource_tool
 IMAGES=./tools/images/
 TMP_DIR=.resource_tmp
@@ -19,7 +21,10 @@ TMP_DIR2=.boot_tmp
 usage()
 {
 	echo "Usage:"
+	echo "pack charge uboot logo images to resource.img"
 	echo "  ./pack_resource <input resource.img>"
+	echo "remove all logo images in resource.img and repack"
+	echo "  ./pack_resource <input resource.img> --remove-logo"
 }
 
 prepare()
@@ -38,6 +43,43 @@ prepare()
 		echo "ERROR: No ${RSCE_OLD}"
 		exit 1
 	fi
+}
+
+remove_logo_image_in_resource()
+{
+	rm -rf ${TMP_DIR} && mkdir -p ${TMP_DIR}
+
+	echo "Pack ${IMAGES} & ${RSCE_OLD} to ${RSCE_NEW} ..."
+	if [ -f "${RSCE_OLD}" ];then
+		echo "Unpacking old image(${RSCE_OLD}):"
+		${TOOL} --unpack --verbose --image=${RSCE_OLD} ${TMP_DIR} 2>&1 | grep entry | sed "s/^.*://" | xargs echo
+	fi
+
+	rm -rf ${TMP_DIR}/*.bmp
+
+	default_dtb=""
+	bmp_file=""
+	dtb_file=""
+	find ${TMP_DIR} -type f|sort > .resource_file
+	while read line
+	do
+		echo $line
+		case $line in
+			*"rk-kernel.dtb"*) default_dtb=$line;;
+			*".dtb"*) dtb_file=$dtb_file' '$line;;
+		esac
+	done < .resource_file
+	package_file=$bmp_file$default_dtb$dtb_file
+
+	${TOOL} --pack --root=${TMP_DIR} --image=${RSCE_NEW} $package_file
+
+	echo
+	echo "Packed resources:"
+	${TOOL} --unpack --verbose --image=${RSCE_NEW} ${TMP_DIR} 2>&1 | grep entry | sed "s/^.*://" | xargs echo
+	rm -rf .resource_file
+	rm -rf ${TMP_DIR}
+	echo
+	echo "./resource.img remove logo images is ready"
 }
 
 append_images_to_resource()
@@ -104,10 +146,15 @@ append_images_to_fit_img()
 
 prepare
 if file ${RSCE_OLD} | grep 'Android bootimg' >/dev/null 2>&1 ; then
-	append_images_to_android_img
+		append_images_to_android_img
 elif file ${RSCE_OLD} | grep 'Device Tree Blob' >/dev/null 2>&1 ; then
 	append_images_to_fit_img
 elif strings ${RSCE_OLD} | grep "RSCE" >/dev/null 2>&1 ; then
-	append_images_to_resource
+	if [ "${RM_LOGO}" = "--remove-logo" ];then
+		remove_logo_image_in_resource
+	else
+		append_images_to_resource
+	fi
+	
 fi
 
