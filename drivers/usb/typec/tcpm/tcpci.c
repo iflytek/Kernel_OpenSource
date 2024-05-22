@@ -547,6 +547,10 @@ static int tcpci_pd_transmit(struct tcpc_dev *tcpc, enum tcpm_transmit_type type
 	unsigned int reg, cnt;
 	int ret;
 
+	ret = regmap_write(tcpci->regmap, TCPC_COMMAND, TCPC_CMD_RESETTXBUFFER);
+	if (ret < 0)
+		return ret;
+
 	cnt = msg ? pd_header_cnt(header) * 4 : 0;
 	/**
 	 * TCPCI spec forbids direct access of TCPC_TX_DATA.
