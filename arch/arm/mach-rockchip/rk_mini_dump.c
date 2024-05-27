@@ -31,6 +31,7 @@
 /* Bootloader has 16 byte support, 4 bytes reserved for itself */
 #define MAX_REGION_NAME_LENGTH	16
 #define MAX_STRTBL_SIZE		(MAX_NUM_ENTRIES * MAX_REGION_NAME_LENGTH)
+#define MD_PANIC_FLAG		0x43474244
 
 /**
  * md_table : Local Minidump toc holder
@@ -58,6 +59,7 @@ struct md_table {
  * @encryption_status: Encryption status for this subsystem
  * @encryption_required : Decides to encrypt the SS regions or not
  * @ss_region_count : Number of regions added in this SS toc
+ * @panic_flag : linux panics, and saving all the sections
  * @md_ss_smem_regions_baseptr : regions base pointer of the Subsystem
  * @elf_header : base pointer of the minidump elf header
  * @minidump_table : base pointer of the minidump_table
@@ -68,6 +70,7 @@ struct md_ss_toc {
 	u32			encryption_status;
 	u32			encryption_required;
 	u32			ss_region_count;
+	u32			panic_flag;
 	u64			md_ss_smem_regions_baseptr;
 	u64			elf_header;
 	u64			elf_size;
@@ -183,7 +186,7 @@ struct md_region *md_get_region(char *name)
 }
 
 #ifdef CONFIG_ARM64
-static Elf64_Xword rk_dump_elf64_image_phdr(void *ram_image,
+static Elf64_Xword rk_dump_elf64_image_phdr(bool panic, void *ram_image,
 					    Elf64_Addr ehaddr, Elf64_Xword ehsize)
 {
 	Elf64_Ehdr *ehdr = (Elf64_Ehdr *)ehaddr;
@@ -433,8 +436,10 @@ static Elf64_Xword rk_dump_elf64_image_phdr(void *ram_image,
 			printf("Minidump error dst 0x%p-0x%p\n", dst, dst + size - 1);
 			goto donot_cpy;
 		}
-		if (size)
-			memcpy(dst, src, size);
+		if (size > 0) {
+			if (panic == true || size < 0x80000)  /* If it is not panic, don't save KDATABSS and KROAIDATA */
+				memcpy(dst, src, size);
+		}
 donot_cpy:
 		phdr++;
 		shdr++;
@@ -490,6 +495,7 @@ void rk_minidump_init(void)
 	struct md_global_toc *mdg_toc = (struct md_global_toc *)SMEM_BASE;
 	struct md_ss_toc *md_ss_toc = &mdg_toc->md_ss_toc[0];
 	struct md_ss_region *mdreg;
+	bool panic = false;
 
 	printf("Minidump: init...\n");
 	mdg_toc->md_toc_init = 1;
@@ -508,7 +514,10 @@ void rk_minidump_init(void)
 
 		minidump_table = (struct md_table *)md_ss_toc->minidump_table;
 #ifdef CONFIG_ARM64
-		md_ss_toc->elf_size = rk_dump_elf64_image_phdr((void *)md_ss_toc->elf_header,
+
+		if (md_ss_toc->panic_flag == MD_PANIC_FLAG)
+			panic = true;
+		md_ss_toc->elf_size = rk_dump_elf64_image_phdr(panic, (void *)md_ss_toc->elf_header,
 					 (Elf64_Addr)mdreg->region_base_address,
 					 (Elf64_Xword)mdreg->region_size);
 #else
