@@ -52,6 +52,7 @@ struct md_ss_region {
  * @encryption_status: Encryption status for this subsystem
  * @encryption_required : Decides to encrypt the SS regions or not
  * @ss_region_count : Number of regions added in this SS toc
+ * @panic_flag : linux panics, and saving all the sections
  * @md_ss_smem_regions_baseptr : regions base pointer of the Subsystem
  * @elf_header : base pointer of the minidump elf header
  * @minidump_table : base pointer of the minidump_table
@@ -62,6 +63,7 @@ struct md_ss_toc {
 	u32			encryption_status;
 	u32			encryption_required;
 	u32			ss_region_count;
+	u32			panic_flag;
 	u64			md_ss_smem_regions_baseptr;
 	u64			elf_header;
 	u64			elf_size;
@@ -87,4 +89,5 @@ extern void rk_minidump_flush_elfheader(void);
 extern void dump_stack_minidump(u64 sp);
 extern struct md_region *md_get_region(char *name);
 int md_is_in_the_region(u64 addr);
+void md_set_panic_status(void);
 #endif

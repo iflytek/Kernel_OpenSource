@@ -28,6 +28,7 @@
 
 #define MAX_NUM_ENTRIES         (CONFIG_ROCKCHIP_MINIDUMP_MAX_ENTRIES + 1)
 #define MAX_STRTBL_SIZE		(MAX_NUM_ENTRIES * MAX_REGION_NAME_LENGTH)
+#define MD_PANIC_FLAG		0x43474244
 
 /**
  * md_table : Local Minidump toc holder
@@ -639,6 +640,11 @@ static bool md_is_ddr_address_default(u64 phys_addr)
 	return true;
 }
 
+void md_set_panic_status(void)
+{
+	minidump_table.md_ss_toc->panic_flag = MD_PANIC_FLAG;
+}
+
 static int rk_minidump_driver_probe(struct platform_device *pdev)
 {
 	unsigned int i;
@@ -742,6 +748,7 @@ static int rk_minidump_driver_probe(struct platform_device *pdev)
 	spin_lock_irqsave(&mdt_lock, flags);
 	md_ss_toc->md_ss_toc_init = 1;
 	md_ss_toc->md_ss_enable_status = MD_SS_ENABLED;
+	md_ss_toc->panic_flag = 0;
 	for (i = 0; i < pendings; i++) {
 		mdr = &minidump_table.entry[i];
 		md_update_ss_toc(mdr);

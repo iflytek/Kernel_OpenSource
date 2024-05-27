@@ -1267,6 +1267,8 @@ static int md_panic_handler(struct notifier_block *this,
 	if (md_in_oops_handler)
 		return NOTIFY_DONE;
 	md_in_oops_handler = true;
+
+	md_set_panic_status();
 #ifdef CONFIG_ROCKCHIP_MINIDUMP_PANIC_CPU_CONTEXT
 	if (!md_cntxt_seq_buf)
 		goto dump_rq;
