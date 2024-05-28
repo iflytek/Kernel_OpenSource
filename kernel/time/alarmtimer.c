@@ -63,6 +63,10 @@ static struct rtc_timer		rtctimer;
 static struct rtc_device	*rtcdev;
 static DEFINE_SPINLOCK(rtcdev_lock);
 
+static bool current_test_mode;
+module_param(current_test_mode, bool, S_IRUGO | S_IWUSR);
+MODULE_PARM_DESC(debug, "It's current test mode, make device enter deepsleep more faster");
+
 /**
  * alarmtimer_get_rtcdev - Return selected rtcdevice
  *
@@ -282,9 +286,13 @@ static int alarmtimer_suspend(struct device *dev)
 
 	//#ifdef VENDOR_EDIT
 	//xhmeng2 add for rk patch for zaowanting alarm not exact 20230331
-	if (ktime_to_ns(min) < 60 * NSEC_PER_SEC) {
-		pm_wakeup_event(dev, (ktime_to_ns(min) / 1000000) + 2000);
-		return -EBUSY;
+	if (unlikely(current_test_mode)) {
+		printk("It's current test mode, skip alarm and dont wake up device!\n");
+	} else {
+		if (ktime_to_ns(min) < 60 * NSEC_PER_SEC) {
+			pm_wakeup_event(dev, (ktime_to_ns(min) / 1000000) + 2000);
+			return -EBUSY;
+		}
 	}
 	//#else
 	/*
