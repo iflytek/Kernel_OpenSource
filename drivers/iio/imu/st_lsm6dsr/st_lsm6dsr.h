@@ -241,6 +241,14 @@ enum st_lsm6dsr_suspend_resume_register {
 	ST_LSM6DSR_SUSPEND_RESUME_REGS,
 };
 
+enum imu_position_id {
+	IMU_P_D_0	= 0,
+	IMU_P_D_90	= 1,
+	IMU_P_D_180	= 2,
+	IMU_P_D_270	= 3,
+	IMU_D_MAX
+};
+
 struct st_lsm6dsr_suspend_resume_entry {
 	u8 addr;
 	u8 val;
@@ -481,6 +489,7 @@ struct st_lsm6dsr_sensor {
 struct st_lsm6dsr_hw {
 	struct device *dev;
 	int irq;
+	int position;
 
 	struct mutex lock;
 	struct mutex fifo_lock;
@@ -516,6 +525,17 @@ struct st_lsm6dsr_hw {
 	struct st_lsm6dsr_transfer_buffer tb;
 
 	struct work_struct wakeup_work;
+};
+
+struct st_fifo_sample_union {
+	union {
+		u8 raw_buff[ST_LSM6DSR_SAMPLE_SIZE];
+		struct {
+			s16 x;
+			s16 y;
+			s16 z;
+		} raw_axis;
+	};
 };
 
 /**

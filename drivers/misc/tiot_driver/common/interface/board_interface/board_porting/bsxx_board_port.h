@@ -49,6 +49,7 @@ typedef struct {
 typedef struct {
     const char *cfg_path;            /*!< cfg file path, NULL for file array. */
     bsxx_board_hw_info *hw_infos;    /*!< Pointer to array of BSXX hardware infos. */
+    const char *at_cfg_path;         /*!< at cfg file path, NULL for file array. */
 } bsxx_board_info;
 
 /**

@@ -256,8 +256,8 @@ struct goodix_ts_data {
 #define GTP_GPIO_FREE(pin)              gpio_free(pin)
 
 /* STEP_3(optional): Specify your special config info if needed */
-#define GTP_DEFAULT_MAX_X	 720    /* default coordinate max values */
-#define GTP_DEFAULT_MAX_Y	 1080
+#define GTP_DEFAULT_MAX_X	 1200    /* default coordinate max values */
+#define GTP_DEFAULT_MAX_Y	 1920
 #define GTP_DEFAULT_MAX_WIDTH	 1024
 #define GTP_DEFAULT_MAX_PRESSURE 1024
 #define GTP_DEFAULT_INT_TRIGGER	 1 /* 1 rising, 2 falling */

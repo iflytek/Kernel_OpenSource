@@ -84,7 +84,7 @@
 		compatible = "rockchip,dummy-codec";
 		#sound-dai-cells = <0>;
 	};
-
+/*
 	backlight: backlight {
 		compatible = "pwm-backlight";
 		pwms = <&pwm6 0 25000 0>;
@@ -126,8 +126,8 @@
 		enable-gpios = <&gpio1 RK_PA1 GPIO_ACTIVE_HIGH>;
 		power-supply = <&vcc_lcd_bl_boost>;
 	};
-
-	backlight_lcm: backlight_lcm {
+*/
+	backlight: backlight {
 		compatible = "pwm-backlight";
 		pwms = <&pwm14 0 25000 0>;
 		brightness-levels = <
@@ -581,7 +581,7 @@
 		irq-flags = <2>;
 
 		touchscreen-max-id = <11>;
-		touchscreen-size-x = <1080>;
+		touchscreen-size-x = <1200>;
 		touchscreen-size-y = <1920>;
 		touchscreen-max-w = <512>;
 		touchscreen-max-p = <512>;
@@ -1269,7 +1269,7 @@
 		compatible = "simple-panel-dsi";
 		reg = <0>;
 		power-supply = <&vcc3v3_lcm_mipi>;
-		backlight = <&backlight_lcm>;
+		backlight = <&backlight>;
 		//reset-gpios = <&aw9110 8 GPIO_ACTIVE_HIGH>;
 		reset-delay-ms = <10>;
 		enable-delay-ms = <10>;

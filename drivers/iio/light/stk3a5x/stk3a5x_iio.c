@@ -89,8 +89,8 @@ static const struct iio_event_spec stk3a5x_events[] = {
 	.scan_index = 0, \
 	.scan_type = { \
 		.sign = 'u', \
-		.realbits = 16, \
-		.storagebits = 16, \
+		.realbits = 32, \
+		.storagebits = 32, \
 		.endianness = IIO_LE, \
 	}, \
 	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW) | \
@@ -105,8 +105,8 @@ static const struct iio_event_spec stk3a5x_events[] = {
 	.scan_index = 0, \
 	.scan_type = { \
 		.sign = 'u', \
-		.realbits = 16, \
-		.storagebits = 16, \
+		.realbits = 32, \
+		.storagebits = 32, \
 		.endianness = IIO_LE, \
 	}, \
 	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW) | \
@@ -787,7 +787,7 @@ static irqreturn_t stk3a5x_trigger_handler(int irq, void *private)
 	struct stk3a5x_data *priv = &wrapper->alps_data;
 	/* Ensure timestamp is naturally aligned */
 	struct {
-		__le16 chan;
+		__le32 chan;
 		s64 timestamp __aligned(8);
 	} scan;
 

@@ -1979,3 +1979,8 @@ source "arch/arm64/kvm/Kconfig"
 if CRYPTO
 source "arch/arm64/crypto/Kconfig"
 endif
+
+config IFLYTEK_HW_SU30PRO
+	bool "iFLYTEK hardware-su30pro"
+	help
+	  This is iFLYTEK hardware-su30pro.

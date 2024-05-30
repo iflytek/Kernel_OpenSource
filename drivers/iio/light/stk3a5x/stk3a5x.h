@@ -73,7 +73,6 @@
     //#define STK_PS_MULTI_PERSIST
 #endif
 //#define STK_PERIOD_REFRESH
-#define STK_DUMP_REG
 
 #ifdef STK_TUNE0
     #include "stk_dynamicK.h"
@@ -276,8 +275,6 @@
 #define STK3A5X_PS_CALI_MAX_CROSSTALK   3000
 #define STK3A5X_PS_CALI_DIFF            40
 
-#define STK3A5X_WATCH_DOG_LIMIT         10
-
 typedef enum
 {
     STK3A5X_NONE        = 0x0,
@@ -451,8 +448,7 @@ struct stk3a5x_data
     stk3a5x_als_info        als_info;
     stk_timer_info          alps_timer_info;
     bool                    first_init;
-    bool                    is_watchdog_now;
-    uint8_t                 wtd_count;
+    uint16_t                dbg_cnt;
 };
 
 /**

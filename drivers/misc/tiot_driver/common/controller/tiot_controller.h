@@ -74,6 +74,7 @@ typedef struct _tiot_controller {
     tiot_controller_ops ops;           /*!< Controller ops, open, close, write, read. */
     volatile uint32_t open_count;      /*!< open count. */
     osal_mutex open_mutex;             /*!< open state mutex. */
+    volatile bool if_downloading;
 } tiot_controller;
 
 /**

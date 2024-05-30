@@ -600,3 +600,40 @@ int download_fw(struct i2c_client *client)
 	printk("CPS8601 download HEX File finish.\n");
 	return 0;
 }
+
+int enable_32bit_register(struct i2c_client *client, bool enable)
+{
+	u32 value;
+	u32 register_data = 0;
+
+	i2c_client = client;
+
+	value = enable ? ENABLE_32BIT_ADD_ACCESS : DISABLE_32BIT_ADD_ACCESS;
+
+	write_register(ACCESS_32BIT_REG_ADD, value);
+	mdelay(110);
+	read_register(ACCESS_32BIT_REG_ADD, &register_data);
+	if (register_data != value)
+	{
+		printk("%s check fail %08x", __func__, register_data);
+		return READ_DATA_FAIL | CHECK_IC_FAIL;
+	}
+
+	return CPS_SUCCESS;
+}
+
+int read_calibrate_data(struct i2c_client *client, u32 *data)
+{
+	int ret;
+
+	if (enable_32bit_register(client, true)) {
+		printk("cps8601 enable 32bit register error.\n");
+		return -1;
+	}
+
+	ret = read_register(CALIBRATE_DATA_ADD, data);
+
+	enable_32bit_register(client, false);
+
+	return ret;
+}

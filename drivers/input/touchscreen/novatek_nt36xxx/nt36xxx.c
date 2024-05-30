@@ -124,6 +124,7 @@ const uint16_t gesture_key_array[] = {
 	KEY_POWER,  //GESTURE_SLIDE_DOWN
 	KEY_POWER,  //GESTURE_SLIDE_LEFT
 	KEY_POWER,  //GESTURE_SLIDE_RIGHT
+	KEY_POWER,  //GESTURE_PEN_DETECT
 };
 #endif
 
@@ -808,6 +809,67 @@ out:
 	return ret;
 }
 
+static int8_t nvt_cmd_store(uint8_t cmd)
+{
+	int32_t i, retry = 5;
+	uint8_t buf[4] = {0};
+
+	for (i = 0; i < retry; i++) {
+		if (buf[1] != cmd) {
+		  //---set cmd status---
+		  buf[0] = EVENT_MAP_HOST_CMD;
+		  buf[1] = cmd;
+		  CTP_SPI_WRITE(ts->client, buf, 2);
+		}
+
+		msleep(20);
+
+		//---read cmd status---
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = 0xFF;
+		CTP_SPI_READ(ts->client, buf, 2);
+
+		if (buf[1] == 0x00)
+			break;
+	}
+
+	if (i == retry) {
+		NVT_ERR("send Cmd 0x%02X failed, buf[1]=0x%02X\n", cmd, buf[1]);
+		return -1;
+	} else {
+		NVT_LOG("send Cmd 0x%02X success, tried %d times\n", cmd, i);
+	}
+
+	return 0;
+}
+
+int32_t nvt_charge_mode(bool plugin)
+{
+	int32_t ret = -1;
+
+	NVT_LOG("charger status = %d\n", plugin);
+
+	if (plugin) {
+		ret = nvt_cmd_store(CMD_ENTER_COMMON_USB_PLUGIN);
+	} else {
+		ret = nvt_cmd_store(CMD_ENTER_COMMON_USB_PLUGOUT);
+	}
+
+	return ret;
+}
+
+void __maybe_unused nvt_charge_notifier(bool plugin)
+{
+	mutex_lock(&ts->lock);
+	NVT_LOG("plugin = %d\n", plugin);
+	ts->charger_plugin = plugin;
+	nvt_charge_mode(ts->charger_plugin);
+	mutex_unlock(&ts->lock);
+
+	return;
+}
+EXPORT_SYMBOL(nvt_charge_notifier);
+
 /*******************************************************
   Create Device Node (Proc Entry)
 *******************************************************/
@@ -1034,11 +1096,38 @@ static void nvt_flash_proc_deinit(void)
 #define GESTURE_SLIDE_DOWN      22
 #define GESTURE_SLIDE_LEFT      23
 #define GESTURE_SLIDE_RIGHT     24
+#define GESTURE_PEN_DETECT      25
 /* customized gesture id */
 #define DATA_PROTOCOL           30
 
 /* function page definition */
 #define FUNCPAGE_GESTURE         1
+
+int32_t nvt_ts_pen_wakeup_gesture_report(uint8_t pen_gesture_id)
+{
+	uint32_t keycode = 0;
+
+	NVT_LOG("pen_gesture_id = %d\n", pen_gesture_id);
+
+	switch (pen_gesture_id) {
+		case GESTURE_PEN_DETECT:
+			NVT_LOG("Gesture : Pen Single Click.\n");
+			keycode = KEY_POWER;
+			break;
+		default:
+			break;
+	}
+
+	if (keycode > 0) {
+		input_report_key(ts->pen_input_dev, keycode, 1);
+		input_sync(ts->pen_input_dev);
+		input_report_key(ts->pen_input_dev, keycode, 0);
+		input_sync(ts->pen_input_dev);
+		return 0;
+	} else {
+		return -EINVAL;
+	}
+}
 
 /*******************************************************
 Description:
@@ -1052,12 +1141,19 @@ void nvt_ts_wakeup_gesture_report(uint8_t gesture_id, uint8_t *data)
 	uint32_t keycode = 0;
 	uint8_t func_type = data[2];
 	uint8_t func_id = data[3];
+	uint8_t pen_format_id = data[66];
+	int32_t ret = -EINVAL;
 
 	/* support fw specifal data protocol */
 	if ((gesture_id == DATA_PROTOCOL) && (func_type == FUNCPAGE_GESTURE)) {
 		gesture_id = func_id;
 	} else if (gesture_id > DATA_PROTOCOL) {
-		NVT_ERR("gesture_id %d is invalid, func_type=%d, func_id=%d\n", gesture_id, func_type, func_id);
+		if (ts->pen_support) {
+			ret = nvt_ts_pen_wakeup_gesture_report(pen_format_id);
+		}
+
+		if (ret)
+			NVT_ERR("gesture_id %d is invalid, func_type=%d, func_id=%d\n", gesture_id, func_type, func_id);
 		return;
 	}
 
@@ -1551,7 +1647,7 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 				input_x = (uint32_t)(point_data[position + 3] << 8) + (uint32_t) (point_data[position + 4]);
 				if ((input_x > TOUCH_MAX_WIDTH) || (input_y > TOUCH_MAX_HEIGHT))
 					continue;
-				input_w = (uint32_t)(point_data[position + 4]);
+				input_w = (uint32_t)(point_data[position + 5]);
 				if (input_w == 0)
 					input_w = 1;
 
@@ -2079,6 +2175,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		input_set_abs_params(ts->pen_input_dev, ABS_DISTANCE, 0, PEN_DISTANCE_MAX, 0, 0);
 		input_set_abs_params(ts->pen_input_dev, ABS_TILT_X, PEN_TILT_MIN, PEN_TILT_MAX, 0, 0);
 		input_set_abs_params(ts->pen_input_dev, ABS_TILT_Y, PEN_TILT_MIN, PEN_TILT_MAX, 0, 0);
+
+#if WAKEUP_GESTURE
+		input_set_capability(ts->pen_input_dev, EV_KEY, KEY_POWER);
+#endif
 
 		sprintf(ts->pen_phys, "input/pen");
 		ts->pen_input_dev->name = NVT_PEN_NAME;

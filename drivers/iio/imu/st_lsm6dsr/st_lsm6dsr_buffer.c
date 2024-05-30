@@ -315,6 +315,8 @@ static int st_lsm6dsr_read_fifo(struct st_lsm6dsr_hw *hw)
 	u16 fifo_depth;
 	s16 drdymask;
 	u32 val;
+	struct st_fifo_sample_union fifo_union;
+	struct st_fifo_sample_union fifo_union_remap;
 
 	ts_irq = hw->ts - hw->delta_ts;
 
@@ -404,7 +406,18 @@ static int st_lsm6dsr_read_fifo(struct st_lsm6dsr_hw *hw)
 					hw->tsample = st_lsm6dsr_get_time_ns();
 				}
 
-				memcpy(iio_buf, ptr, ST_LSM6DSR_SAMPLE_SIZE);
+				if (tag == ST_LSM6DSR_ACC_TAG || tag == ST_LSM6DSR_GYRO_TAG) {
+					memcpy(fifo_union.raw_buff, ptr, ST_LSM6DSR_SAMPLE_SIZE);
+					if (hw->position == IMU_P_D_90) {
+						fifo_union_remap.raw_axis.x = fifo_union.raw_axis.y;
+						fifo_union_remap.raw_axis.y = 0 - fifo_union.raw_axis.x;
+						fifo_union_remap.raw_axis.z = fifo_union.raw_axis.z;
+						memcpy(fifo_union.raw_buff, fifo_union_remap.raw_buff, ST_LSM6DSR_SAMPLE_SIZE);
+					}
+					memcpy(iio_buf, fifo_union.raw_buff, ST_LSM6DSR_SAMPLE_SIZE);
+				} else {
+					memcpy(iio_buf, ptr, ST_LSM6DSR_SAMPLE_SIZE);
+				}
 
 				sensor->last_fifo_timestamp = hw->tsample;
 

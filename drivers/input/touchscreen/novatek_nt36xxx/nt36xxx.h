@@ -116,6 +116,10 @@ extern const uint16_t gesture_key_array[];
 #define POINT_DATA_CHECKSUM_LEN 65
 #define NVT_PM_WAIT_BUS_RESUME_COMPLETE 1
 
+//---Customerized command.---
+#define	CMD_ENTER_COMMON_USB_PLUGOUT 0x51
+#define	CMD_ENTER_COMMON_USB_PLUGIN  0x53
+
 //---ESD Protect.---
 #define NVT_TOUCH_ESD_PROTECT 0
 #define NVT_TOUCH_ESD_CHECK_PERIOD 1500	/* ms */
@@ -213,6 +217,7 @@ struct nvt_ts_data {
 	bool dev_pm_suspend;
 	struct completion dev_pm_resume_completion;
 #endif
+	bool charger_plugin;
 };
 
 #if NVT_TOUCH_PROC
@@ -273,6 +278,7 @@ int32_t nvt_check_fw_status(void);
 int32_t nvt_set_page(uint32_t addr);
 int32_t nvt_wait_auto_copy(void);
 int32_t nvt_write_addr(uint32_t addr, uint8_t data);
+int32_t nvt_charge_mode(bool plugin);
 #if NVT_TOUCH_ESD_PROTECT
 extern void nvt_esd_check_enable(uint8_t enable);
 #endif /* #if NVT_TOUCH_ESD_PROTECT */

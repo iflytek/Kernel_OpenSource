@@ -20,8 +20,6 @@
 
 static int dbg_enable;
 
-static struct sgm4154x_device *sgm_gl; //add by zhaosheng
-
 module_param_named(dbg_level, dbg_enable, int, 0644);
 
 #define DBG(args...) \
@@ -187,9 +185,7 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 
 #define DEFAULT_INPUT_CURRENT		(500 * 1000)
 
-// add by zhaosheng
-#define SGM4154x_PFM_DIS_EN		BIT(7)
-// zhaosheng add end
+#define SGM4154x_PFM_DIS		BIT(7)
 
 struct sgm4154x_init_data {
 	int ichg;	/* charge current */
@@ -550,26 +546,23 @@ static int sgm4154x_disable_charger(struct sgm4154x_device *sgm)
 	return ret;
 }
 
-// add by zhaosheng for PFM
-int sgm4154x_set_pfm_dis(int value)
+int sgm4154x_set_pfm_dis(struct sgm4154x_device *sgm, int value)
 {
 	int ret;
 	int reg_value = 0;
 
 	if(value)
-	   reg_value = SGM4154x_PFM_DIS_EN;
+	   reg_value = SGM4154x_PFM_DIS;
 
-	ret = regmap_update_bits(sgm_gl->regmap,
+	ret = regmap_update_bits(sgm->regmap,
 				 SGM4154x_CHRG_CTRL_1,
-				 SGM4154x_PFM_DIS_EN,
+				 SGM4154x_PFM_DIS,
 				 reg_value);
 	if (ret)
-		dev_err(sgm_gl->dev, "set pfm error!\n");
+		dev_err(sgm->dev, "set pfm error!\n");
 
 	return ret;
 }
-EXPORT_SYMBOL_GPL(sgm4154x_set_pfm_dis);
-// add end
 
 static int sgm4154x_enable_shipmode(struct sgm4154x_device *sgm)
 {
@@ -1232,6 +1225,8 @@ static int sgm4154x_enable_vbus(struct regulator_dev *rdev)
 		return ret;
 	}
 
+	sgm4154x_set_pfm_dis(sgm, 1);
+
 	return ret;
 }
 
@@ -1248,6 +1243,8 @@ static int sgm4154x_disable_vbus(struct regulator_dev *rdev)
 		dev_err(sgm->dev, "set OTG disable error!\n");
 		return ret;
 	}
+
+	sgm4154x_set_pfm_dis(sgm, 0);
 
 	return ret;
 }
@@ -1382,7 +1379,6 @@ static int sgm4154x_probe(struct i2c_client *client,
 
 	sgm->client = client;
 	sgm->dev = dev;
-	sgm_gl = sgm; // add by zhaosheng
 
 	dev_info(dev, "driver versions-%d\n", 20220830);
 	mutex_init(&sgm->lock);

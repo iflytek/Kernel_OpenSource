@@ -147,20 +147,30 @@ void stk3a5x_dump_reg(struct stk3a5x_data *alps_data)
     uint8_t reg_data;
     int err = 0;
 
-    for (i = 0; i < n; i++)
-    {
-        err = STK_REG_READ(alps_data, stk3a5x_reg_map[i], &reg_data);
-
-        if (err < 0)
-        {
-            STK_ERR("fail, ret=%d", err);
-            return;
-        }
-        else
-        {
-            STK_ERR("Reg[0x%2X] = 0x%2X", stk3a5x_reg_map[i], reg_data);
-        }
+    if(alps_data->dbg_cnt > 10000){
+        alps_data->dbg_cnt = 0;
     }
+
+    i = alps_data->dbg_cnt % n;
+
+    err = STK_REG_READ(alps_data, stk3a5x_reg_map[i], &reg_data);
+
+    if(err < 0)
+    {
+        STK_ERR("fail, ret=%d", err);
+        return;
+    }
+    else
+    {
+        STK_ERR("Reg[0x%X] = 0x%X", stk3a5x_reg_map[i], reg_data);
+    }
+
+
+    if(i == 0){
+        STK_ERR("version=20240510");
+    }
+
+    alps_data->dbg_cnt++;
 }
 /****************************************************************************************************
 * System Setting
@@ -641,7 +651,8 @@ static int stk3a5x_als_gain_control_L(struct stk3a5x_data *alps_data)
     int ret = 0;
     uint16_t adjust_dgain = alps_data->als_info.als_cur_dgain;
 
-    //STK_LOG("ALS Channel = %d, C Channel = %d", alps_data->als_info.last_raw_data[0], alps_data->als_info.last_raw_data[4]);
+    STK_LOG("ALS = %d, C = %d", alps_data->als_info.last_raw_data[0], alps_data->als_info.last_raw_data[4]);
+
     if (((alps_data->als_info.last_raw_data[0] > STK3A5X_SW_AGC_ALS_IT_HTD) ||
          (alps_data->als_info.last_raw_data[4] > STK3A5X_SW_AGC_ALS_IT_HTD)) &&
         (alps_data->als_info.als_cur_dgain != STK3A5X_ALS_DX1))
@@ -684,8 +695,8 @@ static int stk3a5x_als_gain_control_L(struct stk3a5x_data *alps_data)
         return ret;
     }
 
-    STK_LOG("ALS Channel = %d, C Channel = %d", alps_data->als_info.last_raw_data[0], alps_data->als_info.last_raw_data[4]);
-    STK_LOG("Original dgain = %d, new dgain = %d", alps_data->als_info.als_cur_dgain, adjust_dgain);
+    STK_LOG("ALS = %d, C = %d", alps_data->als_info.last_raw_data[0], alps_data->als_info.last_raw_data[4]);
+    STK_LOG("Original dgain = %d, set new dgain = %d", alps_data->als_info.als_cur_dgain, adjust_dgain);
     ret = stk3a5x_als_set_gain(alps_data, false, 0, true, adjust_dgain);
 
     if (ret < 0)
@@ -693,6 +704,8 @@ static int stk3a5x_als_gain_control_L(struct stk3a5x_data *alps_data)
         STK_ERR("Adjust Gain failed");
         return ret;
     }
+
+    alps_data->als_info.als_skip = true;
 
     return ret;
 }
@@ -735,232 +748,6 @@ int32_t stk3a5x_ps_set_thd(struct stk3a5x_data *alps_data, uint16_t thd_h, uint1
     return ret;
 }
 #endif
-static int stk3a5x_watchdog(struct stk3a5x_data *alps_data)
-{
-    int ret = 0;
-    bool is_must_reset = false;
-    uint8_t i, check_loop, bit_select = 0;
-    uint8_t reg_value = 0, check_value = 0;
-
-    if ((++alps_data->wtd_count % STK3A5X_WATCH_DOG_LIMIT) != 0)
-    {
-        return ret;
-    }
-
-    alps_data->is_watchdog_now = true;
-    i = 0;
-    check_loop = sizeof(stk3a5x_default_register_table) / sizeof(stk3a5x_register_table);
-
-    do
-    {
-        ret = STK_REG_READ(alps_data, stk3a5x_default_register_table[i].address, &reg_value);
-
-        if (ret < 0)
-        {
-            STK_ERR("i2c transfer error");
-            return ret;
-        }
-
-        switch (stk3a5x_default_register_table[i].address)
-        {
-#if (defined(STK_ALS_ENABLE) && defined(STK_ALS_SW_AGC))
-
-            case STK3A5X_REG_ALSCTRL1:
-                check_value = stk3a5x_default_register_table[i].value & 0xCF;
-
-                switch (alps_data->als_info.als_cur_dgain)
-                {
-                    case STK3A5X_ALS_DX64:
-                        check_value |= STK3A5X_ALS_GAIN64;
-                        break;
-
-                    case STK3A5X_ALS_DX16:
-                        check_value |= STK3A5X_ALS_GAIN16;
-                        break;
-
-                    case STK3A5X_ALS_DX4:
-                        check_value |= STK3A5X_ALS_GAIN4;
-                        break;
-
-                    default: //STK3A5X_ALS_DX128 or STK3A5X_ALS_DX1
-                        break;
-                }
-
-                break;
-
-            case STK3A5X_REG_GAINCTRL:
-                check_value = stk3a5x_default_register_table[i].value & 0x01;
-
-                switch (alps_data->als_info.als_cur_dgain)
-                {
-                    case STK3A5X_ALS_DX128:
-                        check_value |= STK3A5X_ALSC_GAIN128 | STK3A5X_ALS_GAIN128;
-                        break;
-
-                    case STK3A5X_ALS_DX64:
-                        check_value |= STK3A5X_ALSC_GAIN64;
-                        break;
-
-                    case STK3A5X_ALS_DX16:
-                        check_value |= STK3A5X_ALSC_GAIN16;
-                        break;
-
-                    case STK3A5X_ALS_DX4:
-                        check_value |= STK3A5X_ALSC_GAIN4;
-                        break;
-
-                    default: //STK3A5X_ALS_DX1
-                        break;
-                }
-
-                break;
-#endif
-
-            default:
-                check_value = stk3a5x_default_register_table[i].value;
-                break;
-        }
-
-        reg_value &= stk3a5x_default_register_table[i].mask_bit;
-        check_value &= stk3a5x_default_register_table[i].mask_bit;
-
-        if (reg_value != check_value)
-        {
-            is_must_reset = true;
-            STK_ERR("reg[0x%x] reg_value = 0x%X, golden = 0x%X",
-                    stk3a5x_default_register_table[i].address,
-                    reg_value,
-                    check_value);
-            break;
-        }
-
-        i++;
-    }
-    while ((i < check_loop) && (is_must_reset == false));
-
-    if (is_must_reset)
-    {
-#ifdef STK_ALS_SW_AGC
-        ret = stk3a5x_init_all_reg(alps_data, false);
-
-        if (ret < 0)
-        {
-            goto err_out;
-        }
-
-        ret = stk3a5x_als_set_gain(alps_data, false, 0, true, alps_data->als_info.als_cur_dgain);
-#else
-        ret = stk3a5x_init_all_reg(alps_data, true);
-#endif
-
-        if (ret < 0)
-        {
-            goto err_out;
-        }
-
-#if defined(STK_ALS_ENABLE) || defined(STK_PS_ENABLE)
-
-        if ((alps_data->als_info.is_dri == true) || (alps_data->ps_info.is_dri == true))
-        {
-            ret = STK_REG_READ(alps_data, STK3A5X_REG_INTCTRL1, &reg_value);
-
-            if (ret < 0)
-            {
-                STK_ERR("i2c transfer error");
-                goto err_out;
-            }
-
-#ifdef STK_PS_ENABLE
-
-            if (alps_data->ps_info.is_dri)
-            {
-                ret = stk3a5x_ps_set_thd(alps_data, alps_data->ps_info.thd_near, alps_data->ps_info.thd_far);
-
-                if (ret < 0)
-                {
-                    goto err_out;
-                }
-
-                reg_value |= STK3A5X_INT_PS;
-            }
-
-#endif
-#ifdef STK_ALS_ENABLE
-
-            if (alps_data->als_info.is_dri)
-            {
-                ret = stk3a5x_als_set_thd(alps_data, alps_data->als_info.als_threshold_high, alps_data->als_info.als_threshold_low);
-
-                if (ret < 0)
-                {
-                    goto err_out;
-                }
-
-                reg_value |= STK3A5X_INT_ALS;
-            }
-
-#endif
-            ret = STK_REG_READ_MODIFY_WRITE(alps_data,
-                                            STK3A5X_REG_INTCTRL1,
-                                            reg_value,
-                                            0xFF);
-
-            if (ret < 0)
-            {
-                STK_ERR("PS set INT fail");
-                goto err_out;
-            }
-
-            bit_select |= (alps_data->als_info.enable == true ? 0x1 : 0x0);
-            bit_select |= (alps_data->ps_info.enable == true ? 0x2 : 0x0);
-            STK_LOG("als = %d, ps = %d, bit_select = %d",
-                    alps_data->als_info.enable == true ? 1 : 0,
-                    alps_data->ps_info.enable == true ? 1 : 0,
-                    bit_select);
-
-            switch (bit_select)
-            {
-                case 1:
-                    reg_value = STK3A5X_STATE_EN_ALS_MASK;
-                    break;
-
-                case 2:
-                    reg_value = (STK3A5X_STATE_EN_PS_MASK | STK3A5X_STATE_EN_WAIT_MASK);
-                    break;
-
-                case 3:
-                    reg_value = (STK3A5X_STATE_EN_PS_MASK | STK3A5X_STATE_EN_ALS_MASK);
-                    break;
-
-                default:
-                    reg_value = 0;
-                    STK_ERR("Reset state case is %d", bit_select);
-                    break;
-            }
-
-            ret = STK_REG_READ_MODIFY_WRITE(alps_data,
-                                            STK3A5X_REG_STATE,
-                                            reg_value,
-                                            0xFF);
-
-            if (ret < 0)
-            {
-                STK_ERR("i2c transfer error");
-                goto err_out;
-            }
-        }
-
-#endif
-    }
-
-    alps_data->wtd_count = 0;
-    alps_data->is_watchdog_now = false;
-    return ret;
-err_out:
-    alps_data->is_watchdog_now = false;
-    STK_ERR("fail");
-    return ret;
-}
 
 /****************************************************************************************************
 * ALS control API
@@ -983,10 +770,7 @@ int32_t stk3a5x_als_get_data(struct stk3a5x_data *alps_data)
     int      loop_count;
     int      err = 0;
 
-    if (alps_data->is_watchdog_now == false)
-    {
-        stk3a5x_watchdog(alps_data);
-    }
+    stk3a5x_dump_reg(alps_data);
 
     err = STK_REG_READ_BLOCK(alps_data, STK3A5X_REG_DATA1_ALS, 10, &raw_data[0]);
 
@@ -1025,7 +809,10 @@ int32_t stk3a5x_als_get_data(struct stk3a5x_data *alps_data)
 #else
     alps_data->als_info.last_lux = (int)als_raw_data[0] * alps_data->als_info.scale / 1000;
 #endif
-    STK_LOG("als_raw_data = %u", *als_raw_data);
+    STK_LOG("Lux = %d, ALS = %d, G = %d, C = %d", alps_data->als_info.last_lux, als_raw_data[0], als_raw_data[2], als_raw_data[4]);
+
+    STK_LOG("Dgain = %d, Scale = %d", alps_data->als_info.als_cur_dgain, alps_data->als_info.scale);
+
     STK3A5X_ALS_REPORT(alps_data, alps_data->als_info.last_lux);
     return err;
 }
@@ -1182,12 +969,6 @@ static int32_t stk3a5x_als_enable(struct stk3a5x_data *alps_data, bool en)
     }
 
     alps_data->als_info.enable = en;
-    alps_data->wtd_count = -1;
-
-    if (alps_data->is_watchdog_now == false)
-    {
-        stk3a5x_watchdog(alps_data);
-    }
 
 #ifdef STK_ALS_SKIP
     alps_data->als_info.als_skip = en;
@@ -1275,11 +1056,6 @@ int32_t stk3a5x_ps_get_data(struct stk3a5x_data *alps_data, uint8_t flag)
 {
     int32_t ret = 0;
     uint8_t reg_value[2];
-
-    if (alps_data->is_watchdog_now == false)
-    {
-        stk3a5x_watchdog(alps_data);
-    }
 
     if ((flag >> 6) & 0x1)
     {
@@ -1446,12 +1222,6 @@ static int32_t stk3a5x_ps_enable(struct stk3a5x_data *alps_data, bool en)
     }
 
     alps_data->ps_info.enable = en;
-    alps_data->wtd_count = -1;
-
-    if (alps_data->is_watchdog_now == false)
-    {
-        stk3a5x_watchdog(alps_data);
-    }
 
     return ret;
 }
@@ -1869,9 +1639,7 @@ int32_t stk3a5x_alps_set_config(struct stk3a5x_data *alps_data, stk3a5x_sensor_t
         stk3a5x_stop_timer(alps_data, STK3A5X_DATA_TIMER_ALPS);
     }
 
-#ifdef STK_DUMP_REG
     stk3a5x_dump_reg(alps_data);
-#endif
     return 0;
 }
 
@@ -1946,8 +1714,6 @@ int32_t stk3a5x_init_client(struct stk3a5x_data *alps_data)
     }
 
     alps_data->first_init = true;
-#ifdef STK_DUMP_REG
     stk3a5x_dump_reg(alps_data);
-#endif
     return 0;
 }

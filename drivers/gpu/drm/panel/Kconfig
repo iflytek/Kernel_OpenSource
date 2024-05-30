@@ -509,9 +509,9 @@ config DRM_PANEL_XINPENG_XPP055C272
 	  XPP055C272 controller for 720x1280 LCD panels with MIPI/RGB/SPI
 	  system interfaces.
 
-config LCM_ENABLE_IN_SCREENOFF
-	tristate "let lcd keeps enable in screen off status"
+config LCM_NT36532E_SU30PRO
+	bool "config su30pro lcd nt36532e resume/suspend sequence"
 	help
-	  Say Y here to enable
+	  Say Y here to enable su30pro lcd nt36532e sequence
 
 endmenu

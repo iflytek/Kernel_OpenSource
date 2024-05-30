@@ -252,6 +252,7 @@
 		rockchip,camera-module-lens-name = "default1";
 		lens-focus = <&dw9714>;
 		flash-leds = <&aw36518_led0>;
+		eeprom-ctrl = <&otp_eeprom_c>;
 		port {
 			ov16885_out_dphy0: endpoint {
 				remote-endpoint = <&mipi_ov16885_in_dphy0>;
@@ -282,7 +283,7 @@
 		rockchip,camera-module-facing = "back";
 		rockchip,camera-module-name = "TV8F1387";
 		rockchip,camera-module-lens-name = "3895A-400";
-		//eeprom-ctrl = <&otp_eeprom_b>;
+		eeprom-ctrl = <&otp_eeprom_b>;
 		port {
 			ov08d10_out_dphy0: endpoint {
 				remote-endpoint = <&mipi_ov08d10_in_dphy0>;
@@ -324,8 +325,14 @@
 
 	otp_eeprom_b: otp_eeprom_b@53 {
 		compatible = "rk,otp_eeprom";
-		status = "disabled";
+		status = "okay";
 		reg = <0x53>;
+	};
+
+	otp_eeprom_c: otp_eeprom_c@52 {
+		compatible = "rk,otp_eeprom";
+		status = "okay";
+		reg = <0x52>;
 	};
 };
 
@@ -354,12 +361,19 @@
 		rockchip,camera-module-facing = "back";
 		rockchip,camera-module-name = "default";
 		rockchip,camera-module-lens-name = "default0";
+		eeprom-ctrl = <&otp_eeprom_d>;
 		port {
 			ov16885_out_dcphy0: endpoint {
 				remote-endpoint = <&mipi_ov16885_in_dcphy0>;
 				data-lanes = <1 2 3 4>;
 			};
 		};
+	};
+
+	otp_eeprom_d: otp_eeprom_d@50 {
+		compatible = "rk,otp_eeprom";
+		status = "okay";
+		reg = <0x50>;
 	};
 };
 

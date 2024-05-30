@@ -143,6 +143,11 @@ struct cw_battery {
 	int online_discharge_count;
 	int batid_value;
 	struct iio_channel *channel;
+
+	/** debug temp, valid range is -100~100*/
+	int debug_temp;
+	/** record log flag */
+	int log_rec_flag;
 };
 
 /* CW221X iic read function */
@@ -517,6 +522,20 @@ static int cw_get_fw_version(struct cw_battery *cw_bat)
 	return 0;
 }
 
+__maybe_unused static void cw_dump_regs(struct cw_battery *cw_bat) {
+	int ret, i;
+        unsigned char reg_val;
+
+	cw_printk("%s, dump reg:\n", __func__);
+        for (i = 0; i <= 0xff; i++) {
+                ret  = cw_read(cw_bat->client, i, &reg_val);
+                if (ret < 0) {
+                        dev_err(cw_bat->dev, "%s, read reg 0x%02x failed\n", __func__, i);
+                }
+                cw_printk("[%02x]: %02x\n", i, reg_val);
+        }
+}
+
 static int cw_update_data(struct cw_battery *cw_bat)
 {
 	int ret = 0;
@@ -772,9 +791,27 @@ static void cw_bat_work(struct work_struct *work)
 
 	if (cw_bat->online_discharge_count >= 3)
 		power_supply_changed(cw_bat->cw_bat);
-	queue_delayed_work(cw_bat->cwfg_workqueue,
+
+	if (debug == 2) {
+		if (cw_bat->log_rec_flag != 1) {
+			dev_info(cw_bat->dev, "Enable log record, will print bat info per second\n");
+			cw_dump_regs(cw_bat);
+			cw_bat->log_rec_flag = 1;
+		}
+
+		queue_delayed_work(cw_bat->cwfg_workqueue,
+				   &cw_bat->battery_delay_work,
+				   msecs_to_jiffies(1000));
+	} else {
+		if (cw_bat->log_rec_flag == 1) {
+			dev_info(cw_bat->dev, "Disable log record\n");
+			cw_bat->log_rec_flag = 0;
+		}
+
+		queue_delayed_work(cw_bat->cwfg_workqueue,
 			   &cw_bat->battery_delay_work,
 			   msecs_to_jiffies(queue_delayed_work_time));
+	}
 }
 
 static int cw_battery_set_property(struct power_supply *psy,
@@ -852,6 +889,10 @@ static int cw_battery_get_property(struct power_supply *psy,
 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
 		break;
 	case POWER_SUPPLY_PROP_TEMP:
+		if (cw_bat->debug_temp >= -100 && cw_bat->debug_temp <= 100) {
+			dev_info(cw_bat->dev, "get valid debug_temp: %d\n", cw_bat->debug_temp);
+			val->intval = cw_bat->debug_temp * 10;
+		} else
 		val->intval = cw_bat->temp;
 		break;
 	// zhaosheng add begin
@@ -884,6 +925,109 @@ static enum power_supply_property cw_battery_properties[] = {
 	POWER_SUPPLY_PROP_SOH,
 	// zhaosheng add end
 };
+
+/**
+ * get temp of debug
+ **/
+static ssize_t debug_temp_show(struct device *dev,
+			    struct device_attribute *attr,
+			    char *buf) {
+	struct power_supply *cw_ps = container_of(dev, struct power_supply, dev);
+	struct cw_battery *cw_bat = power_supply_get_drvdata(cw_ps);
+
+	dev_info(cw_bat->dev, "%s, get debug temp: %d\n", __func__, cw_bat->debug_temp);
+
+	return snprintf(buf, PAGE_SIZE, "%d", cw_bat->debug_temp);
+}
+
+/**
+ * set temp of debug
+ **/
+static ssize_t debug_temp_store(struct device *dev,
+			       struct device_attribute *attr,
+			       const char *buf, size_t count) {
+
+	int ret = 0;
+	int temp = 0xff;
+	struct power_supply *cw_ps = container_of(dev, struct power_supply, dev);
+	struct cw_battery *cw_bat = power_supply_get_drvdata(cw_ps);
+
+	ret = sscanf(buf, "%d", &temp);
+	if (ret != 1) {
+		dev_err(cw_bat->dev, "%s, fail to convert debug temp val:%s\n", __func__, buf);
+		return -EINVAL;
+	}
+
+	if (temp < -100 || temp > 100) {
+		dev_info(cw_bat->dev, "%s, invalid temperature: %d, disable debug_temp!\n", __func__, temp);
+		temp = 0x455252;
+	}
+
+	cw_bat->debug_temp = temp;
+
+	return count;
+}
+
+static DEVICE_ATTR_RW(debug_temp);
+
+/**
+ * add register node for set or dump registers.
+ **/
+static ssize_t registers_show(struct device *dev,
+                              struct device_attribute *attr,
+                              char *buf) {
+	struct cw_battery *cw_bat = dev_get_drvdata(dev);
+	unsigned char tmpbuf[30];
+	unsigned char addr = 0, val = 0;
+	int idx = 0;
+	int len = 0;
+	int ret = 0;
+
+	for (addr = REG_CHIP_ID; addr <= REG_FW_VERSION; addr++) {
+		ret = cw_read(cw_bat->client, addr, &val);
+		if (ret >= 0) {
+			len = snprintf(tmpbuf, 30, "Reg[%.2X] = 0x%.2x\n",
+				       addr, val);
+			memcpy(&buf[idx], tmpbuf, len);
+			idx += len;
+		}
+	}
+
+	return idx;
+}
+
+static ssize_t registers_store(struct device *dev,
+                               struct device_attribute *attr,
+                               const char *buf,
+                               size_t count) {
+        struct cw_battery *cw_bat = dev_get_drvdata(dev);
+        unsigned char reg;
+        unsigned char val;
+        int ret;
+
+	ret = sscanf(buf, "%x %x", &reg, &val);
+	if ((ret == 2) && (reg >= REG_CHIP_ID) && (reg <= REG_FW_VERSION))
+		ret = cw_write(cw_bat->client, reg, &val);
+	else {
+		dev_err(cw_bat->dev, "invalid parameter written\n");
+		return -EINVAL;
+	}
+
+	return count;
+}
+
+static DEVICE_ATTR_RW(registers);
+
+static void cw221x_create_register_node(struct device *dev)
+{
+	int ret = 0;
+
+	ret = device_create_file(dev, &dev_attr_registers);
+	if (ret) {
+		dev_err(dev, "fail to create resigters sysfs\n");
+	}
+}
+
 
 static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *id)
 {
@@ -953,6 +1097,19 @@ static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *i
 	queue_delayed_work(cw_bat->cwfg_workqueue,
 			   &cw_bat->battery_delay_work,
 			   msecs_to_jiffies(queue_start_work_time));
+
+	cw_bat->debug_temp = 0x455252;		//ASCII to ERR
+	ret = device_create_file(&cw_bat->cw_bat->dev, &dev_attr_debug_temp);
+	if (ret) {
+		dev_err(cw_bat->dev, "fail to create debug_temp sysfs\n");
+	}
+
+	//create device/registers to set or dump resgister
+	cw221x_create_register_node(cw_bat->dev);
+
+	//init log_rec_flag
+	if (debug != 2)
+		cw_bat->log_rec_flag = 0;
 
 	cw_printk("cw221X driver probe success!\n");
 

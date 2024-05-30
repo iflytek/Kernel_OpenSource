@@ -1185,6 +1185,7 @@ st_lsm6dsr_sysfs_in_accel_calibrate_store(struct device *dev,
 {
 	struct iio_dev *iio_dev = dev_get_drvdata(dev);
 	struct st_lsm6dsr_sensor *sensor = iio_priv(iio_dev);
+	s32 x_offset, y_offset, z_offset;
 	bool value;
 	int average;
 	int ret;
@@ -1196,13 +1197,13 @@ st_lsm6dsr_sysfs_in_accel_calibrate_store(struct device *dev,
 				      &average);
 	if (ret < 0)
 		return ret;
-	sensor->accel_offset.x = ST_LSM6DSR_ACCEL_X_HORIZON_VAL - average;
+	x_offset = ST_LSM6DSR_ACCEL_X_HORIZON_VAL - average;
 
 	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTY_L_A_ADDR,
 				      &average);
 	if (ret < 0)
 		return ret;
-	sensor->accel_offset.y = ST_LSM6DSR_ACCEL_Y_HORIZON_VAL - average;
+	y_offset = ST_LSM6DSR_ACCEL_Y_HORIZON_VAL - average;
 
 	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTZ_L_A_ADDR,
 				      &average);
@@ -1212,7 +1213,19 @@ st_lsm6dsr_sysfs_in_accel_calibrate_store(struct device *dev,
 	 * NOTE: The z axis is always on the vertical direction, minus the
 	 * overflow value of the z axis to calculate the offset.
 	 */
-	sensor->accel_offset.z = ST_LSM6DSR_ACCEL_Z_HORIZON_VAL - average;
+	z_offset = ST_LSM6DSR_ACCEL_Z_HORIZON_VAL - average;
+
+/* remap axis */
+	if (hw_input->position == IMU_P_D_0) {
+		sensor->accel_offset.x = x_offset;
+		sensor->accel_offset.y = y_offset;
+		sensor->accel_offset.z = z_offset;
+	} else if (hw_input->position == IMU_P_D_90) {
+		sensor->accel_offset.x = y_offset;
+		sensor->accel_offset.y = 0 - x_offset;
+		sensor->accel_offset.z = z_offset;
+	} else {
+	}
 
 	sensor->calibrated = 1;
 	ret = st_lsm6dsr_write_cdata(sensor);
@@ -1245,6 +1258,7 @@ st_lsm6dsr_sysfs_in_anglvel_calibrate_store(struct device *dev,
 {
 	struct iio_dev *iio_dev = dev_get_drvdata(dev);
 	struct st_lsm6dsr_sensor *sensor = iio_priv(iio_dev);
+	s32 x_offset, y_offset, z_offset;
 	int average;
 	bool value;
 	int ret;
@@ -1256,19 +1270,31 @@ st_lsm6dsr_sysfs_in_anglvel_calibrate_store(struct device *dev,
 				      &average);
 	if (ret < 0)
 		return ret;
-	sensor->anglvel_offset.x = ST_LSM6DSR_GYRO_X_STATIC_VAL - average;
+	x_offset = ST_LSM6DSR_GYRO_X_STATIC_VAL - average;
 
 	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTY_L_G_ADDR,
 				      &average);
 	if (ret < 0)
 		return ret;
-	sensor->anglvel_offset.y = ST_LSM6DSR_GYRO_Y_STATIC_VAL - average;
+	y_offset = ST_LSM6DSR_GYRO_Y_STATIC_VAL - average;
 
 	ret = st_lsm6dsr_read_average(sensor, ST_LSM6DSR_REG_OUTZ_L_G_ADDR,
 				      &average);
 	if (ret < 0)
 		return ret;
-	sensor->anglvel_offset.z = ST_LSM6DSR_GYRO_Z_STATIC_VAL - average;
+	z_offset = ST_LSM6DSR_GYRO_Z_STATIC_VAL - average;
+
+/* remap axis */
+	if (hw_input->position == IMU_P_D_0) {
+		sensor->anglvel_offset.x = x_offset;
+		sensor->anglvel_offset.y = y_offset;
+		sensor->anglvel_offset.z = z_offset;
+	} else if (hw_input->position == IMU_P_D_90) {
+		sensor->anglvel_offset.x = y_offset;
+		sensor->anglvel_offset.y = 0 - x_offset;
+		sensor->anglvel_offset.z = z_offset;
+	} else {
+	}
 
 	sensor->calibrated = 1;
 	ret = st_lsm6dsr_write_cdata(sensor);
@@ -2046,6 +2072,7 @@ static void data_work_func(struct work_struct *work)
 {
 	int err;
 	unsigned char data[12];
+	int temp_out[3];
 	int acc_out[3];
 	int gyro_out[3];
 #ifdef ST_LSM6DSR_INPUT_TS
@@ -2059,12 +2086,33 @@ static void data_work_func(struct work_struct *work)
 #ifdef ST_LSM6DSR_INPUT_TS
 		ts = st_lsm6dsr_get_time_ns();
 #endif
-		gyro_out[0] = (short)((data[1]<<8) | (data[0]));
-		gyro_out[1] = (short)((data[3]<<8) | (data[2]));
-		gyro_out[2] = (short)((data[5]<<8) | (data[4]));
-		acc_out[0] = (short)((data[7]<<8) | (data[6]));
-		acc_out[1] = (short)((data[9]<<8) | (data[8]));
-		acc_out[2] = (short)((data[11]<<8) | (data[10]));
+
+/* remap acce axis */
+		temp_out[0] = (short)((data[1]<<8) | (data[0]));
+		temp_out[1] = (short)((data[3]<<8) | (data[2]));
+		temp_out[2] = (short)((data[5]<<8) | (data[4]));
+
+		if (hw_input->position == IMU_P_D_0) {
+			memcpy(gyro_out, temp_out, sizeof(gyro_out));
+		} else if (hw_input->position == IMU_P_D_90) {
+			gyro_out[0] = temp_out[1];
+			gyro_out[1] = 0 - temp_out[0];
+			gyro_out[2] = temp_out[2];
+		} else {
+		}
+/* remap gyro axis */
+		temp_out[0] = (short)((data[7]<<8) | (data[6]));
+		temp_out[1] = (short)((data[9]<<8) | (data[8]));
+		temp_out[2] = (short)((data[11]<<8) | (data[10]));
+
+		if (hw_input->position == IMU_P_D_0) {
+			memcpy(acc_out, temp_out, sizeof(acc_out));
+		} else if (hw_input->position == IMU_P_D_90) {
+			acc_out[0] = temp_out[1];
+			acc_out[1] = 0 - temp_out[0];
+			acc_out[2] = temp_out[2];
+		} else {
+		}
 
 		input_report_abs(acc_input, ABS_X, acc_out[0]);
 		input_report_abs(acc_input, ABS_Y, acc_out[1]);
@@ -2150,6 +2198,29 @@ static struct attribute_group lsm6dsr_attribute_group = {
 	.attrs = lsm6dsr_attributes
 };
 
+static int lsm6dsr_parse_dt(struct device *dev, struct st_lsm6dsr_hw *hw)
+{
+	int position = 0;
+	struct device_node *np = dev->of_node;
+
+	hw->position = 0;
+	if (np != NULL) {
+		if (of_property_read_s32(np, "position", &position) == 0) {
+			hw->position = position;
+		} else {
+			goto LSM6DSR_PARSE_DT_ERR;
+		}
+	} else {
+		goto LSM6DSR_PARSE_DT_ERR;
+	}
+	dev_info(hw->dev, "imu position sets %d\n", hw->position);
+	return 0;
+
+LSM6DSR_PARSE_DT_ERR:
+	dev_info(hw->dev, "imu position sets default %d\n", hw->position);
+	return -ENODEV;
+}
+
 /**
  * Probe device function
  * Implements [MODULE] feature for Power Management
@@ -2178,6 +2249,8 @@ int st_lsm6dsr_probe(struct device *dev, int irq,
 	hw->dev = dev;
 	hw->irq = irq;
 	hw->tf = tf_ops;
+
+	lsm6dsr_parse_dt(dev, hw);
 
 	 /* attribute */
 	err = sysfs_create_group(&hw->dev->kobj, &lsm6dsr_attribute_group);

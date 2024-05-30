@@ -31,17 +31,52 @@
 			compatible = "tiot,bsxx";
 			tiot,misc-dev-name = "bs21";
 			tiot,om-misc-dev-name = "bs21-om";
+			tiot,at-misc-dev-name = "bs21-at";
 			tiot,tty-dev-name = "ttyS8";
 			tiot,power-on-gpio = <&gpio3 RK_PC1 GPIO_ACTIVE_LOW>;
 			tiot,wake-out-gpio = <&aw95016 9 GPIO_ACTIVE_HIGH>;
 			tiot,wake-in-gpio = <&gpio0 RK_PD6 GPIO_ACTIVE_HIGH>;
 			tiot,cfg-path = "/vendor/firmware/bs21_fw.img";
+			tiot,at-cfg-path = "/vendor/firmware/bs21_at_fw.img";
 		};
+	};
+
+	typec_thermistor: typec-thermal {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&saradc 4>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <
+			(-30000) 1780
+			(-20000) 1764
+			(-10000) 1736
+			0        1694
+			10000    1649
+			20000    1539
+			30000    1421
+			40000    1277
+			50000    1116
+			60000    947
+			70000    784
+			80000    636
+			90000    508
+			100000   402
+			110000   317
+			125000   222
+			>;
 	};
 };
 
 &chosen {
 	bootargs = "earlycon=uart8250,mmio32,0xfeb50000 console=ttyFIQ0 irqchip.gicv3_pseudo_nmi=0 bootdeay=10 no_console_suspend mtdparts=sfc_nor:0x00180000@0x00000000(reserved),0x00040000@0x00180000(vnvm),0x00600000@0x00200000(uboot)";
+};
+
+&thermal_zones {
+	typec_thmzone: typec-thmzone {
+		polling-delay-passive = <0>;
+		polling-delay = <0>;
+		thermal-sensors = <&typec_thermistor>;
+	};
 };
 
 &combphy2_psu {
@@ -71,6 +106,7 @@
 	status = "okay";
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c4m3_xfer>;
+	clock-frequency = <400000>;
 
 	qmi8658: qmi8658@6a {
 		compatible = "qst,qmi8658";
@@ -87,10 +123,12 @@
 		compatible = "senodia,sh3201";
 		status = "okay";
 		reg = <0x37>;
-		pinctrl-names = "default";
-		pinctrl-0 = <&sh3201_irq>;
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&sh3201_irq_default>;
+		pinctrl-1 = <&sh3201_irq_sleep>;
 		interrupt-parent = <&gpio3>;
 		interrupts = <RK_PB7 IRQ_TYPE_LEVEL_HIGH>;
+		position = <1>;/* x = y, y = -x, z = z */
 	};
 
 	lsm6dsr: lsm6dsr@6b {
@@ -101,6 +139,7 @@
 		pinctrl-0 = <&lsm6dsr_irq>;
 		interrupt-parent = <&gpio3>;
 		interrupts = <RK_PB7 IRQ_TYPE_LEVEL_HIGH>;
+		position = <1>;/* x = y, y = -x, z = z */
 	};
 
 	vl53l0x: vl53l0x@29 {

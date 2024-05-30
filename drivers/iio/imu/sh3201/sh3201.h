@@ -170,6 +170,14 @@ enum sh3201_sensor_id {
 	SH3201_NUM_SENSORS /* must be last */,
 };
 
+enum imu_position_id {
+	IMU_P_D_0	= 0,
+	IMU_P_D_90	= 1,
+	IMU_P_D_180	= 2,
+	IMU_P_D_270	= 3,
+	IMU_D_MAX
+};
+
 /*
  * Ensure correct naturally aligned timestamp.
  * Note that the read will put garbage data into
@@ -188,6 +196,7 @@ struct sh3201_data {
 	int irq;
 	int mode;
 	bool irq_enable;
+	int position;
 };
 
 struct sh3201_sensor {
@@ -207,4 +216,5 @@ int sh3201_chip_init(struct sh3201_data *data, bool use_spi);
 int sh3201_core_probe(struct device *dev, struct regmap *regmap, int irq,
 		      bool use_spi);
 int sh3201_set_power_mode(struct sh3201_data *data, int mode);
+int sh3201_irq_regs_cfg(struct sh3201_data *data, int irq_type);
 #endif

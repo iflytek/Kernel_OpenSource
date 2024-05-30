@@ -35,13 +35,17 @@ struct tiot_dev {
 
 static struct tiot_dev *g_misc_devp;
 static struct tiot_dev *g_misc_om_devp;
+static struct tiot_dev *g_misc_at_devp;
 static const char *g_device_node_name = NULL;
 static const char *g_misc_dev_name = NULL;
 static const char *g_misc_om_dev_name = NULL;
+static const char *g_misc_at_dev_name = NULL;
 
 static char g_misc_tx_data[TRX_DATA_MAX] = { 0 };
 static char g_misc_rx_data[TRX_DATA_MAX] = { 0 };
 static char g_misc_om_rx_data[TRX_DATA_MAX] = { 0 };
+
+volatile bool g_if_download_at_factory_firmware = false;
 
 static struct device_node *misc_find_device_node(void)
 {
@@ -65,6 +69,7 @@ static struct device_node *misc_find_device_node(void)
 static int misc_dev_open(struct inode *inode, struct file *filp)
 {
     struct tiot_dev *dev = container_of(filp->private_data, struct tiot_dev, misc);
+    g_if_download_at_factory_firmware = false;
     tiot_handle handle = tiot_service_open(g_device_node_name, NULL);
     if (handle == 0) {
         return -1;
@@ -116,6 +121,7 @@ static ssize_t misc_dev_write(struct file *filp, const char __user *buf, size_t 
 static int misc_dev_om_open(struct inode *inode, struct file *filp)
 {
     struct tiot_dev *dev = container_of(filp->private_data, struct tiot_dev, misc);
+    g_if_download_at_factory_firmware = false;
     tiot_handle handle = tiot_service_open(g_device_node_name, NULL);
     if (handle == 0) {
         return -1;
@@ -154,6 +160,37 @@ static ssize_t misc_dev_om_write(struct file *filp, const char __user *buf, size
     return 0;
 }
 
+static int misc_dev_at_open(struct inode *inode, struct file *filp)
+{
+    struct tiot_dev *dev = container_of(filp->private_data, struct tiot_dev, misc);
+    g_if_download_at_factory_firmware = true;
+    tiot_handle handle = tiot_service_open(g_device_node_name, NULL);
+    if (handle == 0) {
+        return -1;
+    }
+    dev->handle = handle;
+    filp->private_data = dev;
+    return 0;
+}
+
+static int misc_dev_at_close(struct inode *inode, struct file *filp)
+{
+    g_if_download_at_factory_firmware = false;
+    return misc_dev_close(inode, filp);
+}
+
+static ssize_t misc_dev_at_read(struct file *filp, char __user *buf, size_t count, loff_t *ppos)
+{
+    /* at is for factory test only. */
+    return misc_dev_read(filp, buf, count, ppos);
+}
+
+static ssize_t misc_dev_at_write(struct file *filp, const char __user *buf, size_t count, loff_t *ppos)
+{
+    /* at is for factory test only. */
+    return misc_dev_write(filp, buf, count, ppos);
+}
+
 static const struct file_operations misc_fops = {
     .owner = THIS_MODULE,
     .read = misc_dev_read,
@@ -170,6 +207,14 @@ static const struct file_operations misc_om_fops = {
     .release = misc_dev_om_close
 };
 
+static const struct file_operations misc_at_fops = {
+    .owner = THIS_MODULE,
+    .read = misc_dev_at_read,
+    .write = misc_dev_at_write,
+    .open = misc_dev_at_open,
+    .release = misc_dev_at_close
+};
+
 static int __init tiot_module_init(void)
 {
     int ret;
@@ -181,6 +226,7 @@ static int __init tiot_module_init(void)
     g_device_node_name = dev_node->name;
     ret = of_property_read_string(dev_node, DTS_PROP_MISC_DEV_NAME, &g_misc_dev_name);
     ret = of_property_read_string(dev_node, DTS_PROP_OM_MISC_DEV_NAME, &g_misc_om_dev_name);
+    ret = of_property_read_string(dev_node, DTS_PROP_AT_MISC_DEV_NAME, &g_misc_at_dev_name);
 
     ret = tiot_service_init();
     if (ret != 0) {
@@ -194,6 +240,11 @@ static int __init tiot_module_init(void)
     if (g_misc_om_dev_name) {
         g_misc_om_devp = kzalloc(sizeof(struct tiot_dev), GFP_KERNEL);
         if (!g_misc_om_devp)
+            return -ENOMEM;
+    }
+    if (g_misc_at_dev_name) {
+        g_misc_at_devp = kzalloc(sizeof(struct tiot_dev), GFP_KERNEL);
+        if (!g_misc_at_devp)
             return -ENOMEM;
     }
     if (g_misc_dev_name) {
@@ -210,6 +261,15 @@ static int __init tiot_module_init(void)
         g_misc_om_devp->misc.name = g_misc_om_dev_name;
         g_misc_om_devp->misc.fops = &misc_om_fops;
         ret = misc_register(&g_misc_om_devp->misc);
+        if (ret != 0) {
+            return -1;
+        }
+    }
+    if (g_misc_at_dev_name) {
+        g_misc_at_devp->misc.minor = MISC_DYNAMIC_MINOR;
+        g_misc_at_devp->misc.name = g_misc_at_dev_name;
+        g_misc_at_devp->misc.fops = &misc_at_fops;
+        ret = misc_register(&g_misc_at_devp->misc);
         if (ret != 0) {
             return -1;
         }

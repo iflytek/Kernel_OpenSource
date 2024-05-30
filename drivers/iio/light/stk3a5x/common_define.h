@@ -94,19 +94,19 @@
 #define STK_ERR(...)            \
     do {                        \
         printk(KERN_ERR STK_TAG " %s %d: ", __FUNCTION__, __LINE__);    \
-        printk(__VA_ARGS__);    \
+        printk(STK_TAG __VA_ARGS__);    \
         printk("\n");           \
     } while (0)
 #define STK_LOG(...)            \
     do {                        \
         printk(KERN_INFO STK_TAG " %s %d: ", __FUNCTION__, __LINE__);    \
-        printk(__VA_ARGS__);    \
+        printk(STK_TAG __VA_ARGS__);    \
         printk("\n");           \
     } while (0)
 #define STK_DBG(...)            \
     do {                        \
         printk(KERN_INFO STK_TAG " %s %d: ", __FUNCTION__, __LINE__);    \
-        printk(__VA_ARGS__);    \
+        printk(STK_TAG __VA_ARGS__);    \
         printk("\n");           \
     } while (0)
 

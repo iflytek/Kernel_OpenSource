@@ -42,6 +42,10 @@
 
 #include "panel-simple.h"
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+struct panel_simple *g_panel_simple = NULL;
+#endif
+
 struct panel_cmd_header {
 	u8 data_type;
 	u8 delay;
@@ -614,23 +618,25 @@ static int panel_simple_unprepare(struct drm_panel *panel)
 	if (!p->prepared)
 		return 0;
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (p->desc->delay.unprepare)
+		msleep(p->desc->delay.unprepare);
+#endif
+
 	if (p->desc->exit_seq)
 		if (p->dsi)
 			panel_simple_xfer_dsi_cmd_seq(p, p->desc->exit_seq);
 
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 	gpiod_direction_output(p->reset_gpio, 1);
 
-#ifdef CONFIG_LCM_ENABLE_IN_SCREENOFF
-	gpiod_direction_output(p->enable_gpio, 1);
-	dev_dbg(panel->dev, "keep lcd enable\n");
-#else
 	gpiod_direction_output(p->enable_gpio, 0);
-#endif
 
 	panel_simple_regulator_disable(p);
 
 	if (p->desc->delay.unprepare)
 		msleep(p->desc->delay.unprepare);
+#endif
 
 	p->prepared = false;
 
@@ -672,6 +678,7 @@ static int panel_simple_prepare(struct drm_panel *panel)
 	if (p->prepared)
 		return 0;
 
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 	err = panel_simple_regulator_enable(p);
 	if (err < 0) {
 		dev_err(panel->dev, "failed to enable supply: %d\n", err);
@@ -705,6 +712,7 @@ static int panel_simple_prepare(struct drm_panel *panel)
 			return err;
 		}
 	}
+#endif
 
 	gpiod_direction_output(p->reset_gpio, 1);
 
@@ -712,6 +720,13 @@ static int panel_simple_prepare(struct drm_panel *panel)
 		msleep(p->desc->delay.reset);
 
 	gpiod_direction_output(p->reset_gpio, 0);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	msleep(20);
+	gpiod_direction_output(p->reset_gpio, 1);
+	msleep(20);
+	gpiod_direction_output(p->reset_gpio, 0);
+#endif
 
 	if (p->desc->delay.init)
 		msleep(p->desc->delay.init);
@@ -1088,6 +1103,10 @@ static int panel_simple_probe(struct device *dev, const struct panel_desc *desc)
 	drm_panel_add(&panel->base);
 
 	dev_set_drvdata(dev, panel);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	g_panel_simple = panel;
+#endif
 
 	return 0;
 
@@ -5272,6 +5291,37 @@ static void panel_simple_dsi_shutdown(struct mipi_dsi_device *dsi)
 {
 	panel_simple_shutdown(&dsi->dev);
 }
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+bool lcd_power_off(void)
+{
+	if(!g_panel_simple) {
+		return false;
+	}
+
+	gpiod_direction_output(g_panel_simple->reset_gpio, 1);
+	msleep(5);
+
+	panel_simple_regulator_disable(g_panel_simple);
+	msleep(10);
+
+	gpiod_direction_output(g_panel_simple->enable_gpio, 0);
+
+	return true;
+}
+EXPORT_SYMBOL(lcd_power_off);
+
+bool if_panel_simple_prepared(void)
+{
+	if(!g_panel_simple) {
+		return false;
+	}
+
+	if(g_panel_simple->prepared) return true;
+	return false;
+}
+EXPORT_SYMBOL(if_panel_simple_prepared);
+#endif
 
 static struct mipi_dsi_driver panel_simple_dsi_driver = {
 	.driver = {

@@ -26,6 +26,7 @@
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-subdev.h>
 #include <linux/pinctrl/consumer.h>
+#include "otp_eeprom.h"
 
 #define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x00)
 #define OV16885_MAJOR_I2C_ADDR		0x36
@@ -114,6 +115,7 @@
 #define OF_CAMERA_PINCTRL_STATE_DEFAULT	"rockchip,camera_default"
 #define OF_CAMERA_PINCTRL_STATE_SLEEP	"rockchip,camera_sleep"
 #define OF_CAMERA_HDR_MODE		"rockchip,camera-hdr-mode"
+#define RK_OTP
 
 #define OV16885_NAME			"ov16885"
 #define OV16885_MEDIA_BUS_FMT		MEDIA_BUS_FMT_SBGGR10_1X10
@@ -179,6 +181,9 @@ struct ov16885 {
 	const char		*module_facing;
 	const char		*module_name;
 	const char		*len_name;
+#ifdef RK_OTP
+	struct otp_info		*otp;
+#endif
 };
 
 #define to_ov16885(sd) container_of(sd, struct ov16885, subdev)
@@ -862,8 +867,10 @@ static const struct regval ov16885_4672x3504_30fps_regs[] = {
 	{0x3602,0x86},
 	{0x3621,0x88},
 	{0x366c,0x53},
+	{0x3675,0x03},
 	{0x3701,0x0e},
 	{0x3726,0x20},
+	{0x3727,0x27},
 	{0x3709,0x30},
 	{0x3800,0x00},
 	{0x3801,0x00},
@@ -882,19 +889,21 @@ static const struct regval ov16885_4672x3504_30fps_regs[] = {
 	{0x380e,0x0e},
 	{0x380f,0xe0},
 	{0x3811,0x11},
-	{0x3813,0x08},
+	{0x3813,0x17},
 	{0x3815,0x11},
-	{0x3820,0x00},
+	{0x3820,0x44},
 	{0x3834,0xf0},
+	{0x3891,0x4f},
 	{0x3f03,0x10},
 	{0x3f05,0x66},
 	{0x4013,0x28},
 	{0x4014,0x10},
 	{0x4016,0x25},
 	{0x4018,0x0f},
-	{0x4500,0x00},
+	{0x4500,0x80},
 	{0x4501,0x05},
 	{0x4503,0x31},
+	{0x450f,0x90},
 	{0x4837,0x0b},
 	{0x5000,0x8b},
 	{0x5001,0x52},
@@ -1176,14 +1185,100 @@ static int ov16885_g_frame_interval(struct v4l2_subdev *sd,
 	return 0;
 }
 
+#ifdef RK_OTP
+static void ov16885_get_otp(struct otp_info *otp,
+				   struct rkmodule_inf *inf)
+{
+	u32 i, j;
+	u32 w, h;
+
+	/* awb */
+	if (otp->awb_data.flag) {
+		inf->awb.flag = 1;
+		inf->awb.r_value = otp->awb_data.r_ratio;
+		inf->awb.b_value = otp->awb_data.b_ratio;
+		inf->awb.gr_value = otp->awb_data.g_ratio;
+		inf->awb.gb_value = 0x0;
+
+		inf->awb.golden_r_value = otp->awb_data.r_golden;
+		inf->awb.golden_b_value = otp->awb_data.b_golden;
+		inf->awb.golden_gr_value = otp->awb_data.g_golden;
+		inf->awb.golden_gb_value = 0x0;
+	}
+
+	/* lsc */
+	if (otp->lsc_data.flag) {
+		inf->lsc.flag = 1;
+		inf->lsc.width = otp->basic_data.size.width;
+		inf->lsc.height = otp->basic_data.size.height;
+		inf->lsc.table_size = otp->lsc_data.table_size;
+
+		for (i = 0; i < 289; i++) {
+			inf->lsc.lsc_r[i] = (otp->lsc_data.data[i * 2] << 8) |
+						 otp->lsc_data.data[i * 2 + 1];
+			inf->lsc.lsc_gr[i] = (otp->lsc_data.data[i * 2 + 578] << 8) |
+						  otp->lsc_data.data[i * 2 + 579];
+			inf->lsc.lsc_gb[i] = (otp->lsc_data.data[i * 2 + 1156] << 8) |
+						  otp->lsc_data.data[i * 2 + 1157];
+			inf->lsc.lsc_b[i] = (otp->lsc_data.data[i * 2 + 1734] << 8) |
+						 otp->lsc_data.data[i * 2 + 1735];
+		}
+	}
+
+	/* pdaf */
+	if (otp->pdaf_data.flag) {
+		inf->pdaf.flag = 1;
+		inf->pdaf.gainmap_width = otp->pdaf_data.gainmap_width;
+		inf->pdaf.gainmap_height = otp->pdaf_data.gainmap_height;
+		inf->pdaf.dcc_mode = otp->pdaf_data.dcc_mode;
+		inf->pdaf.dcc_dir = otp->pdaf_data.dcc_dir;
+		inf->pdaf.dccmap_width = otp->pdaf_data.dccmap_width;
+		inf->pdaf.dccmap_height = otp->pdaf_data.dccmap_height;
+		w = otp->pdaf_data.gainmap_width;
+		h = otp->pdaf_data.gainmap_height;
+		for (i = 0; i < h; i++) {
+			for (j = 0; j < w; j++) {
+				inf->pdaf.gainmap[i * w + j] =
+					(otp->pdaf_data.gainmap[(i * w + j) * 2] << 8) |
+					otp->pdaf_data.gainmap[(i * w + j) * 2 + 1];
+			}
+		}
+		w = otp->pdaf_data.dccmap_width;
+		h = otp->pdaf_data.dccmap_height;
+		for (i = 0; i < h; i++) {
+			for (j = 0; j < w; j++) {
+				inf->pdaf.dccmap[i * w + j] =
+					(otp->pdaf_data.dccmap[(i * w + j) * 2] << 8) |
+					otp->pdaf_data.dccmap[(i * w + j) * 2 + 1];
+			}
+		}
+	}
+
+	/* af */
+	if (otp->af_data.flag) {
+		inf->af.flag = 1;
+		inf->af.dir_cnt = 1;
+		inf->af.af_otp[0].vcm_start = otp->af_data.af_inf;
+		inf->af.af_otp[0].vcm_end = otp->af_data.af_macro;
+		inf->af.af_otp[0].vcm_dir = 0;
+	}
+
+}
+#endif
+
 static void ov16885_get_module_inf(struct ov16885 *ov16885,
 				   struct rkmodule_inf *inf)
 {
+#ifdef RK_OTP
+	struct otp_info *otp = ov16885->otp;
+#endif
 	memset(inf, 0, sizeof(*inf));
 	strscpy(inf->base.sensor, OV16885_NAME, sizeof(inf->base.sensor));
 	strscpy(inf->base.module, ov16885->module_name,
 		sizeof(inf->base.module));
 	strscpy(inf->base.lens, ov16885->len_name, sizeof(inf->base.lens));
+	if (otp)
+		ov16885_get_otp(otp, inf);
 }
 
 static long ov16885_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
@@ -1963,6 +2058,10 @@ static int ov16885_probe(struct i2c_client *client,
 	char facing[2];
 	int ret;
 	u32 i, hdr_mode = 0;
+	struct device_node *eeprom_ctrl_node;
+	struct i2c_client *eeprom_ctrl_client;
+	struct v4l2_subdev *eeprom_ctrl;
+	struct otp_info *otp_ptr;
 
 	dev_info(dev, "driver version: %02x.%02x.%02x",
 		DRIVER_VERSION >> 16,
@@ -2056,6 +2155,37 @@ static int ov16885_probe(struct i2c_client *client,
 	ret = ov16885_check_sensor_id(ov16885, client);
 	if (ret)
 		goto err_power_off;
+
+#ifdef RK_OTP
+	eeprom_ctrl_node = of_parse_phandle(node, "eeprom-ctrl", 0);
+	if (eeprom_ctrl_node) {
+		eeprom_ctrl_client =
+			of_find_i2c_device_by_node(eeprom_ctrl_node);
+		of_node_put(eeprom_ctrl_node);
+		if (IS_ERR_OR_NULL(eeprom_ctrl_client)) {
+			dev_err(dev, "can not get node\n");
+			goto continue_probe;
+		}
+		eeprom_ctrl = i2c_get_clientdata(eeprom_ctrl_client);
+		if (IS_ERR_OR_NULL(eeprom_ctrl)) {
+			dev_err(dev, "can not get eeprom i2c client\n");
+		} else {
+			otp_ptr = devm_kzalloc(dev, sizeof(*otp_ptr), GFP_KERNEL);
+			if (!otp_ptr)
+				return -ENOMEM;
+			ret = v4l2_subdev_call(eeprom_ctrl,
+				core, ioctl, 0, otp_ptr);
+			if (!ret) {
+				ov16885->otp = otp_ptr;
+			} else {
+				ov16885->otp = NULL;
+				devm_kfree(dev, otp_ptr);
+				dev_warn(dev, "can not get otp info, skip!\n");
+			}
+		}
+	}
+continue_probe:
+#endif
 
 #ifdef CONFIG_VIDEO_V4L2_SUBDEV_API
 	sd->internal_ops = &ov16885_internal_ops;

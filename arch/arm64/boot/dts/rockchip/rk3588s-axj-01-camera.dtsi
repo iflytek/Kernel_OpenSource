@@ -233,8 +233,8 @@
 		rockchip,camera-module-index = <0>;
 		rockchip,camera-module-facing = "back";
 		rockchip,camera-module-name = "TV8F1387";
-		rockchip,camera-module-lens-name = "3895A-400";
-		//eeprom-ctrl = <&otp_eeprom_b>;
+		rockchip,camera-module-lens-name = "3895A-400-axj";
+		eeprom-ctrl = <&otp_eeprom_b>;
 		port {
 			ov08d10_out: endpoint {
 				remote-endpoint = <&mipi_ov08d10_in_dcphy1>;

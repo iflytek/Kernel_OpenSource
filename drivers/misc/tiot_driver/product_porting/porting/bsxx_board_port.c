@@ -138,6 +138,14 @@ int32_t bsxx_board_init(void *param)
     } else {
         printk("cfg path get: %s.\r\n", g_board_info.cfg_path);
     }
+    /* 获取at cfg固件文件路径. */
+    ret = of_property_read_string(dev_np, DTS_PROP_AT_CFG_PATH, &g_board_info.at_cfg_path);
+    if (ret < 0) {
+        /* ignore at cfg path get fail, compatible for file array mode. */
+        printk("at cfg path get failed.\r\n");
+    } else {
+        printk("at cfg path get: %s.\r\n", g_board_info.at_cfg_path);
+    }
     g_board_hw_info.xmit_id = (uintptr_t)tty_name;
     /* 获取gpio管脚. */
     if (board_gpio_pins_init(dev_np, (uint32_t *)g_board_hw_info.pm_info) != 0) {

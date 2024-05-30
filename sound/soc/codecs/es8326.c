@@ -537,11 +537,15 @@ static void pcm_pop_work_events(struct work_struct *work)
 	mutex_lock(&es8326->pop_lock);
 	printk("start [es8326] %s %d \n", __func__, __LINE__);
 	if(es8326_init_reg == 1) {
-	printk("es8326_init_reg==1 [es8326] %s %d \n", __func__, __LINE__);
+		printk("es8326_init_reg==1 [es8326] %s %d \n", __func__, __LINE__);
 		snd_soc_component_write(es8326->component, 0x4e, 0xe1); /* enable softramp */
+#if IS_ENABLED(CONFIG_IFLYTEK_HW_SU30PRO)
+		snd_soc_component_write(es8326->component, 0x50, 0xc3);//change to 195
+#else
 		// Modify the headphone gain to 179 by lqzhang7 begin
 		snd_soc_component_write(es8326->component, 0x50, 0xb3);//change to 179
 		// Modify the headphone gain to 179 by lqzhang7 end
+#endif
 		snd_soc_component_write(es8326->component, 0x25, 0x99);
 		snd_soc_component_write(es8326->component, 0x27, 0x77);
 		es8326_set_gpio(es8326, ES8326_CODEC_SET_SPK, 1);
@@ -921,6 +925,9 @@ static int es8326_init_regs(struct snd_soc_component *component)
 	snd_soc_component_write(component, 0x4e, 0xe1);
 	snd_soc_component_write(component, 0x51, 0x1a);
 
+#if IS_ENABLED(CONFIG_IFLYTEK_HW_SU30PRO)
+	snd_soc_component_write(es8326->component, 0x50, 0xc3);//change to 195 avoid hal to change it
+#endif
 	return 0;
 }
 static int es8326_suspend(struct snd_soc_component *component)

@@ -11,6 +11,7 @@
 #include "tiot_firmware_utils.h"
 #include "securec.h"
 #include "tiot_board_log.h"
+#include "bsxx_board_port.h"
 
 /* 临时，将来通过device_info传入 */
 #ifdef CONFIG_FILE_BY_ARRAY
@@ -23,6 +24,8 @@
 #define TIOT_FW_LOAD_NEXT      1
 
 #define TIOT_FW_LOAD_RETRY_CNT 3
+
+extern volatile bool g_if_download_at_factory_firmware;
 
 int32_t tiot_firmware_init(tiot_fw *fw, tiot_board_fw_info *board_info, const tiot_fw_ops *ops)
 {
@@ -160,6 +163,8 @@ file_close:
 
 int32_t tiot_firmware_load(tiot_fw *fw)
 {
+    const bsxx_board_info *board_info;
+
     if (fw == NULL) {
         tiot_print_dbg("[TIoT][fw]fw object is NULL.\n");
         return -1;
@@ -169,7 +174,13 @@ int32_t tiot_firmware_load(tiot_fw *fw)
         fw->ops->pre_cmd_execute(fw);
     }
     /* 执行cfg镜像内命令 */
-    if (tiot_firmware_load_file(fw, fw->info.board_info.cfg_path) != 0) {
+    if (true == g_if_download_at_factory_firmware) {
+        board_info = bsxx_board_get_info();
+        if (tiot_firmware_load_file(fw, board_info->at_cfg_path) != 0) {
+            tiot_print_err("[TIoT][fw] load at firmware err!\n");
+            return -1;
+        }
+    } else if (tiot_firmware_load_file(fw, fw->info.board_info.cfg_path) != 0) {
         tiot_print_err("[TIoT][fw]command execute err!\n");
         return -1;
     }

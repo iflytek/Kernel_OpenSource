@@ -38,8 +38,8 @@ VI5300_Error VI5300_Chip_PowerON(VI5300_DEV dev)
 {
 	VI5300_Error Status = VI5300_ERROR_NONE;
 
-	Status = gpio_direction_output(dev->xshut_gpio, 0);
-	mdelay(5);
+	//Status = gpio_direction_output(dev->xshut_gpio, 0);
+	//mdelay(5);
 	Status = gpio_direction_output(dev->xshut_gpio, 1);
 	mdelay(5);
 	if(Status != VI5300_ERROR_NONE)
@@ -189,7 +189,7 @@ void VI5300_Integral_Counts_Write(VI5300_DEV dev, uint32_t inte_counts)
 	vi5300_write_reg_offset(dev, VI5300_REG_SCRATCH_PAD_BASE, 4, intedata.buf[1]);
 	vi5300_write_reg_offset(dev, VI5300_REG_SCRATCH_PAD_BASE, 5, intedata.buf[2]);
 	vi5300_write_byte(dev, VI5300_REG_CMD, VI5300_USER_CFG_CMD);
-	msleep(20);
+	msleep(5);
 }
 
 void VI5300_Delay_Count_Write(VI5300_DEV dev, uint16_t delay_count)
@@ -207,7 +207,7 @@ void VI5300_Delay_Count_Write(VI5300_DEV dev, uint16_t delay_count)
 	vi5300_write_reg_offset(dev, VI5300_REG_SCRATCH_PAD_BASE, 3, delaydata.buf[1]);
 	vi5300_write_reg_offset(dev, VI5300_REG_SCRATCH_PAD_BASE, 4, delaydata.buf[0]);
 	vi5300_write_byte(dev, VI5300_REG_CMD, VI5300_USER_CFG_CMD);
-	msleep(20);
+	msleep(5);
 }
 
 VI5300_Error VI5300_Set_Integralcounts_Frame(VI5300_DEV dev, uint8_t fps, uint32_t intecoutns)

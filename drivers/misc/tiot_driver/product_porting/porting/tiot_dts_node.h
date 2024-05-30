@@ -34,6 +34,7 @@ tiot {                                                   // 总节点名
 
 #define DTS_PROP_MISC_DEV_NAME      "tiot,misc-dev-name"
 #define DTS_PROP_OM_MISC_DEV_NAME   "tiot,om-misc-dev-name"
+#define DTS_PROP_AT_MISC_DEV_NAME   "tiot,at-misc-dev-name"
 
 #define DTS_PROP_TTY_DEV_NAME       "tiot,tty-dev-name"
 #define DTS_PROP_GPIO_POWEN_ON      "tiot,power-on-gpio"
@@ -41,6 +42,7 @@ tiot {                                                   // 总节点名
 #define DTS_PROP_GPIO_WAKEIN        "tiot,wake-in-gpio"
 
 #define DTS_PROP_CFG_PATH           "tiot,cfg-path"
+#define DTS_PROP_AT_CFG_PATH        "tiot,at-cfg-path"
 
 #ifdef __cplusplus
 #if __cplusplus

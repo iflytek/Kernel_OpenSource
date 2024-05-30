@@ -30,6 +30,10 @@
 #include <linux/extcon.h>
 #include <linux/alarmtimer.h>
 
+#if defined(CONFIG_TOUCHSCREEN_NT36XXX_HOSTDL_SPI)
+extern void nvt_charge_notifier(bool);
+#endif
+
 static int dbg_enable = 0;
 
 module_param_named(dbg_level, dbg_enable, int, 0644);
@@ -1833,8 +1837,11 @@ static void cm_jeita_poller(struct work_struct *work)
 						       cm->fc_config->sw_charge_current_max);
 		set_sw_charger_current(cm, cm->fc_config->sw_charge_current);
 
-		if (!cm->fc_config->sw_charge_status && !cm->fc_config->jeita_disable_charge)
+		/** enable switch charger only charge cable is connected */
+		if (!cm->fc_config->sw_charge_status && !cm->fc_config->jeita_disable_charge &&
+		    cm->attached) {
 			set_sw_charger_enable(cm);
+		}
 	}
 
 	if (cm->attached)
@@ -1892,6 +1899,10 @@ static int charger_extcon_notifier(struct notifier_block *self,
 	if (event) {
 		cm->is_charge = 1;
 		pm_stay_awake(cm->dev);
+
+#if defined(CONFIG_TOUCHSCREEN_NT36XXX_HOSTDL_SPI)
+		nvt_charge_notifier(true);
+#endif
 
 		if (extcon_get_state(desc->extcon_dev, EXTCON_CHG_USB_DCP) > 0) {
 			CM_DBG("EXTCON_CHG_USB_DCP\n");
@@ -1989,6 +2000,10 @@ static int charger_extcon_notifier(struct notifier_block *self,
 			CM_DBG("%s, %d wait pps finish..............\n", __func__, cm->attached);
 			mdelay(10);
 		}
+
+#if defined(CONFIG_TOUCHSCREEN_NT36XXX_HOSTDL_SPI)
+		nvt_charge_notifier(false);
+#endif
 
 		cm->is_charge = 0;
 		cm->is_fast_charge = 0;
