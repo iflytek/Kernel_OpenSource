@@ -231,3 +231,8 @@ config DISPLAY_LOGO_CHARGE
 	default n
 	help
 	  Used to enable different uboot/kernel logo in android charge mode with normal boot mode.
+
+config LCM_NT36532E_SU30PRO
+	bool "config su30pro lcd nt36532e power on sequence"
+	help
+	  Say Y here to enable

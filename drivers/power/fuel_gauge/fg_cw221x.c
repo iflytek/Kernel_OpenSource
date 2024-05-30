@@ -185,23 +185,44 @@ static u16 cw221x_read_half_word(struct cw221x_info *cw221x, int reg)
 static int cw221x_ofdata_to_platdata(struct udevice *dev)
 {
 	struct cw221x_info *cw221x = dev_get_priv(dev);
-	int i, len, size;
-	const u8 *info;
+	int i, len = 0, size = SIZE_OF_PROFILE;
+	const u8 *info = NULL;
 
 	unsigned int adcval = -1;
 	int ret;
 
+	info = dev_read_u8_array_ptr(dev, "cellwise,battery-profile", size);
+	if (info) {
+		printf("Parse dts profile success\n");
+		cw221x->bat_profile = kzalloc(SIZE_OF_PROFILE, GFP_KERNEL);
+		if (NULL == cw221x->bat_profile) {
+			printf("fail to alloc bat_profile\n");
+			return -ENOMEM;
+		}
+
+		memcpy(cw221x->bat_profile, info, SIZE_OF_PROFILE);
+		for (i = 0; i < SIZE_OF_PROFILE; i++) {
+			debug("%#x ", cw221x->bat_profile[i]);
+			if ((i + 1) % 8 == 0)
+				debug("\n");
+		}
+
+		return 0;
+	}
+
+	CW_DBG("Cannot get battery profile from fdt, try use bat_id adc\n");
 	ret = adc_channel_single_shot("saradc", 2, &adcval);
 	if (ret) {
 		printf("failed to read saradc, ret=%d\n", ret);
 	}
-	printf("cw221x bat id adc value:%d\n",adcval);
+	printf("current cw221x bat id adc value:%d\n",adcval);
+
 	if (abs(GF_BAT_ID - adcval) < ADC_DIFF) {
 		cw221x->bat_profile = gf_config_profile_info;
-		printf("the driver GF profile:\n");
+		printf("use GF profile\n");
 	}else {
 		cw221x->bat_profile = lf_config_profile_info;
-		printf("the driver LF profile:\n");
+		printf("use LF profile\n");
 	}
 
 	return 0;
@@ -612,6 +633,17 @@ static int cw221x_fg_probe(struct udevice *dev)
 	voltage = cw221x_get_vol(cw221x);
 
 	if ((voltage < 2500) || (voltage > 4500) || (ret < 0)) {
+		if (gd->fdt_blob) {
+			int node = fdt_node_offset_by_compatible(gd->fdt_blob, 0, "rockchip,uboot-charge");
+			if (node >= 0) {
+			        if (fdtdec_get_uint(gd->fdt_blob, node, "boot-without-fgu", U32_MAX) == 1) {
+			                printf("Invalid vbat(%d) with boot-without-fgu, ignore fgu detect\n",
+			                       voltage);
+			                return 0;
+			        }
+			}
+		}
+
 		autowakeup_timer_init(cw221x->dev, 5);
 		while ((voltage < 2500) || (voltage > 4500) || (ret < 0))  {
 				printf("\nWfi\n");

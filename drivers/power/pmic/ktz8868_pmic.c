@@ -27,7 +27,7 @@ struct reg_sequence ktz8868_reg_default[] = {
 	{ BL_CFG2,			0x8d },
 	{ BL_EN,			0x3f },
 	{ BL_OPTION2,			0x77 },
-	{ PWM_UP_DOWN_RAMP_AND_IFS,	0x98 },
+	{ PWM_UP_DOWN_RAMP_AND_IFS,	0x68 },
 	{ BACKLIGHT_ENABLE,		0x01 },
 };
 

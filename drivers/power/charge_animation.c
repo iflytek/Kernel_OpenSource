@@ -751,6 +751,22 @@ static int charge_animation_show(struct udevice *dev)
 		return 0;
 	}
 
+	voltage = fuel_gauge_get_voltage(fg);
+	if ((voltage < 2500 || voltage > 4500) &&
+	    gd->fdt_blob) {
+		int node = fdt_node_offset_by_compatible(gd->fdt_blob, 0, "rockchip,uboot-charge");
+		if (node >= 0) {
+			ret = fdtdec_get_uint(gd->fdt_blob, node, "boot-without-fgu", U32_MAX);
+			if (ret == 1) {
+				printf("Invalid vbat(%d) with boot-without-fgu, try normal boot\n",
+				       voltage);
+				return 0;
+			} else {
+				printf("Warn: Invalid vbat(%d) and boot-without-fgu(%d)\n", voltage, ret);
+			}
+		}
+	}
+
 	/* Enter android charge, set property for kernel */
 	if (pdata->android_charge) {
 		env_update("bootargs", "androidboot.mode=charger");
