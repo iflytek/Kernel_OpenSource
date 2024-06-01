@@ -143,5 +143,5 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-v11.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += ctg3-v1.dtb
 # modified by lifeizhu end
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-axj-01-v11.dtb
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-su30pro-v11.dtb
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-su30pro-v12.dtb
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-su30pro-ssd-v11.dtb
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-tablet-su30pro-ssd-v12.dtb
