@@ -1048,6 +1048,12 @@ config SU30PRO_UBOOT_RESET_GPIO
 	help
 	  This is used to reset gpio level while uboot running.
 
+config CTG30
+	bool "Is it CTG30 product"
+	default n
+	help
+	  This is used to select the board is ctg30 or not.
+
 source "arch/arm/mach-rockchip/px30/Kconfig"
 source "arch/arm/mach-rockchip/rk3036/Kconfig"
 source "arch/arm/mach-rockchip/rk3066/Kconfig"
