@@ -3958,8 +3958,10 @@ static void vop2_power_domain_off_by_disabled_vp(struct vop2_power_domain *pd)
 {
 	struct vop2_video_port *vp = NULL;
 	struct vop2 *vop2 = pd->vop2;
+	struct vop2_video_port *vp1 = &vop2->vps[1];
 	struct vop2_win *win;
 	struct drm_crtc *crtc;
+	struct rockchip_crtc_state *vcstate;
 	uint32_t vp_id;
 	uint8_t phys_id;
 	int ret;
@@ -3976,11 +3978,15 @@ static void vop2_power_domain_off_by_disabled_vp(struct vop2_power_domain *pd)
 	}
 
 	if (vp) {
+		crtc = &vp->rockchip_crtc.crtc;
+		vcstate = to_rockchip_crtc_state(crtc->state);
+
+		if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE)
+			clk_prepare_enable(vp1->dclk);
 		ret = clk_prepare_enable(vp->dclk);
 		if (ret < 0)
 			DRM_DEV_ERROR(vop2->dev, "failed to enable dclk for video port%d - %d\n",
 				      vp->id, ret);
-		crtc = &vp->rockchip_crtc.crtc;
 		VOP_MODULE_SET(vop2, vp, standby, 0);
 		vop2_power_domain_off(pd);
 		vop2_cfg_done(crtc);
@@ -3994,6 +4000,8 @@ static void vop2_power_domain_off_by_disabled_vp(struct vop2_power_domain *pd)
 			DRM_DEV_INFO(vop2->dev, "wait for vp%d dsp_hold timeout\n", vp->id);
 
 		vop2_dsp_hold_valid_irq_disable(crtc);
+		if (vcstate->vrr_type == ROCKCHIP_VRR_DCLK_MODE)
+			clk_disable_unprepare(vp1->dclk);
 		clk_disable_unprepare(vp->dclk);
 	}
 }
