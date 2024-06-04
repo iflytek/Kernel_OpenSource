@@ -43,6 +43,8 @@
 #include <bidram.h>
 #include <sysmem.h>
 
+#include <asm/arch/resource_img.h>
+
 /*
  * Pointer to initial global data area
  *
@@ -510,8 +512,18 @@ static int reserve_fdt(void)
 	if (gd->fdt_blob) {
 		u32 extrasize = 0;
 
-		if (gd->fdt_blob_kern)
-			extrasize = GLB_KERN_DTB_MAXSIZE; /* assume fdt/resource is enough */
+		if (gd->fdt_blob_kern) {
+			if (!resource_image_check_header((void *)gd->fdt_blob_kern)) {
+				struct blk_desc desc;
+
+				desc.blksz = 512;
+				extrasize = resource_totalsize(&desc, (void *)gd->fdt_blob_kern);
+			} else {
+				extrasize = fdt_totalsize(gd->fdt_blob_kern); /* assume fdt/resource is enough */
+			}
+		}
+
+
 
 		gd->fdt_size = ALIGN(fdt_totalsize(gd->fdt_blob) + extrasize + 0x1000, 32);
 		gd->start_addr_sp -= gd->fdt_size;
