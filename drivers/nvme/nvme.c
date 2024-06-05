@@ -21,7 +21,7 @@
 #define NVME_CQ_ALLOCATION	ALIGN(NVME_CQ_SIZE(NVME_Q_DEPTH), \
 				      ARCH_DMA_MINALIGN)
 #define ADMIN_TIMEOUT		60
-#define IO_TIMEOUT		30
+#define IO_TIMEOUT		100
 #define MAX_PRP_POOL		512
 
 enum nvme_queue_id {
