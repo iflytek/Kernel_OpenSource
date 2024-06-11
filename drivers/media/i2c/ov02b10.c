@@ -6,6 +6,9 @@
  *
  * V0.0X01.0X00 first version.
  * V0.0X01.0X01 fix power on & off sequence
+ * V0.0X01.0X02
+ * 1. fix stream on/off register
+ * 2. mipi discontinuous clock mode enable
  */
 
 #include <linux/clk.h>
@@ -28,7 +31,7 @@
 #include <linux/rk-preisp.h>
 #include "../platform/rockchip/isp/rkisp_tb_helper.h"
 
-#define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x01)
+#define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x02)
 
 #ifndef V4L2_CID_DIGITAL_GAIN
 #define V4L2_CID_DIGITAL_GAIN		V4L2_CID_GAIN
@@ -69,7 +72,7 @@
 #define OV02B10_REG_VBLANK_H		0x14
 #define OV02B10_REG_VBLANK_L		0x15
 
-#define OV02B10_REG_CTRL_MODE		0xFB
+#define OV02B10_REG_CTRL_MODE		0xC2
 #define OV02B10_MODE_SW_STANDBY		0x0
 #define OV02B10_MODE_STREAMING		BIT(0)
 
@@ -253,13 +256,14 @@ static const struct regval ov02b10_linear10bit_1600x1200_regs[] = {
 	{0xfd, 0x00},
 	{0x50, 0x40},
 	{0x52, 0xb0},
+	{0x64, 0x01}, //mipi clk nocontinue mode
 	{0xfd, 0x01},
 	{0x03, 0x70},
 	{0x05, 0x10},
 	{0x07, 0x20},
 	{0x09, 0xb0},
 	{0xfd, 0x03},
-	{0xc2, 0x01},
+	{0xc2, 0x00},
 	{0xfb, 0x01},
 	/* vflip*/
 	{0xfd, 0x01},
@@ -598,12 +602,19 @@ static long ov02b10_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 		break;
 	case RKMODULE_SET_QUICK_STREAM:
 		stream = *((u32 *)arg);
-		if (stream)
-			ret = ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE,
+		dev_info(&ov02b10->client->dev, "%s: SET_QUICK_STREAM!\n", __func__);
+		if (stream) {
+			ret = ov02b10_write_reg(ov02b10->client, OV02B10_REG_PAGE_SELECT,
+						0x03);
+
+			ret |= ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE,
 						OV02B10_MODE_STREAMING);
-		else
-			ret = ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE,
+		} else {
+			ret = ov02b10_write_reg(ov02b10->client, OV02B10_REG_PAGE_SELECT,
+						0x03);
+			ret |= ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE,
 						OV02B10_MODE_SW_STANDBY);
+		}
 		break;
 	default:
 		ret = -ENOIOCTLCMD;
@@ -743,12 +754,14 @@ static int __ov02b10_start_stream(struct ov02b10 *ov02b10)
 			return ret;
 		}
 	}
+	ret |= ov02b10_write_reg(ov02b10->client, OV02B10_REG_PAGE_SELECT, 0x03);
 	return ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE, OV02B10_MODE_STREAMING);
 }
 
 static int __ov02b10_stop_stream(struct ov02b10 *ov02b10)
 {
 	ov02b10->has_init_exp = false;
+	ov02b10_write_reg(ov02b10->client, OV02B10_REG_PAGE_SELECT, 0x03);
 	return ov02b10_write_reg(ov02b10->client, OV02B10_REG_CTRL_MODE, OV02B10_MODE_SW_STANDBY);
 }
 
