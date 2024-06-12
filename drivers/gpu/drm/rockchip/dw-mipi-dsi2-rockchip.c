@@ -1024,7 +1024,8 @@ dw_mipi_dsi2_encoder_atomic_check(struct drm_encoder *encoder,
 		s->min_refresh_rate = info->monitor_range.min_vfreq;
 	}
 
-	s->vrr_type = ROCKCHIP_VRR_DCLK_MODE;
+	if (s->max_refresh_rate && s->min_refresh_rate)
+		s->vrr_type = ROCKCHIP_VRR_DCLK_MODE;
 
 	if (!(dsi2->mode_flags & MIPI_DSI_MODE_VIDEO)) {
 		s->output_flags |= ROCKCHIP_OUTPUT_MIPI_DS_MODE;
