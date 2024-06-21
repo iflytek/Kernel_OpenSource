@@ -1737,25 +1737,9 @@ static int samsung_mipi_dcphy_power_on(struct phy *phy)
 {
 	struct samsung_mipi_dcphy *samsung = phy_get_drvdata(phy);
 	enum phy_mode mode = phy_get_mode(phy);
-	int on = 0;
-	struct v4l2_subdev *sensor_sd = NULL;
 
+	samsung->do_apb_rst = true;
 	pm_runtime_get_sync(samsung->dev);
-	reset_control_assert(samsung->apb_rst);
-	udelay(1);
-	reset_control_deassert(samsung->apb_rst);
-	if (atomic_read(&samsung->stream_cnt) && samsung->dphy_dev[0]) {
-		sensor_sd = get_remote_sensor(&samsung->dphy_dev[0]->sd);
-		samsung->stream_off(samsung->dphy_dev[0], &samsung->dphy_dev[0]->sd);
-		if (sensor_sd)
-			v4l2_subdev_call(sensor_sd, core, ioctl,
-					 RKMODULE_SET_QUICK_STREAM, &on);
-		samsung->stream_on(samsung->dphy_dev[0], &samsung->dphy_dev[0]->sd);
-		on = 1;
-		if (sensor_sd)
-			v4l2_subdev_call(sensor_sd, core, ioctl,
-					 RKMODULE_SET_QUICK_STREAM, &on);
-	}
 
 	switch (mode) {
 	case PHY_MODE_MIPI_DPHY:
@@ -2278,6 +2262,7 @@ static int samsung_mipi_dcphy_init(struct phy *phy)
 {
 	struct samsung_mipi_dcphy *samsung = phy_get_drvdata(phy);
 
+	samsung->do_apb_rst = false;
 	pm_runtime_get_sync(samsung->dev);
 
 	return 0;
@@ -2430,6 +2415,12 @@ static __maybe_unused int samsung_mipi_dcphy_runtime_resume(struct device *dev)
 
 	clk_prepare_enable(samsung->pclk);
 	clk_prepare_enable(samsung->ref_clk);
+
+	if (samsung->do_apb_rst) {
+		reset_control_assert(samsung->apb_rst);
+		udelay(1);
+		reset_control_deassert(samsung->apb_rst);
+	}
 
 	return 0;
 }

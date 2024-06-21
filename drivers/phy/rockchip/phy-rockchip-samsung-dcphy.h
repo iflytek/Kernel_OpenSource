@@ -25,6 +25,7 @@ struct samsung_mipi_dcphy {
 	atomic_t stream_cnt;
 	int dphy_dev_num;
 	bool c_option;
+	bool do_apb_rst;
 
 	unsigned int lanes;
 
