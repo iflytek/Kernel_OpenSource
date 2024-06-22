@@ -4263,6 +4263,9 @@ rkisp_params_check_bigmode_v3x(struct rkisp_isp_params_vdev *params_vdev)
 	int i = 0, j = 0;
 	bool is_bigmode = false;
 
+	dev_info(dev, "%s: hw->is_multi_overflow(%d) hw->dev_link_num(%d)\n",
+		 __func__, hw->is_multi_overflow, hw->dev_link_num);
+
 multi_overflow:
 	if (hw->is_multi_overflow) {
 		ispdev->multi_index = 0;

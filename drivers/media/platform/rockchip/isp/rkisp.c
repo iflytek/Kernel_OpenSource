@@ -3493,6 +3493,8 @@ static long rkisp_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 		rkisp_rx_buf_free(isp_dev, dbufs);
 		break;
 	case RKISP_CMD_MULTI_DEV_FORCE_ENUM:
+		v4l2_info(sd, "%s: hw_dev->is_runing(%d), RKISP_CMD_MULTI_DEV_FORCE_ENUM\n",
+			__func__, isp_dev->hw_dev->is_runing);
 		if (isp_dev->hw_dev->is_runing)
 			ret = -EINVAL;
 		else

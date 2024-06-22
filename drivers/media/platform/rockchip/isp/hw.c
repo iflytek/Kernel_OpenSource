@@ -1014,6 +1014,7 @@ void rkisp_hw_enum_isp_size(struct rkisp_hw_dev *hw_dev)
 		hw_dev->max_in.h = 0;
 	}
 	hw_dev->dev_link_num = 0;
+	hw_dev->is_multi_overflow = false;
 	for (i = 0; i < hw_dev->dev_num; i++) {
 		isp = hw_dev->isp[i];
 		if (!isp || (isp && !isp->is_hw_link))
@@ -1033,6 +1034,8 @@ void rkisp_hw_enum_isp_size(struct rkisp_hw_dev *hw_dev)
 			if (hw_dev->max_in.h < h)
 				hw_dev->max_in.h = h;
 		}
+		dev_info(hw_dev->dev, "@%s: hw_dev->isp_size[%d].wxh(%dx%d)\n",
+		        __func__, i, hw_dev->isp_size[i].w, hw_dev->isp_size[i].h);
 	}
 	for (i = 0; i < hw_dev->dev_num; i++) {
 		isp = hw_dev->isp[i];
