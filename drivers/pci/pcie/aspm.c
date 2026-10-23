@@ -6,6 +6,7 @@
  * Copyright (C) 2007 Intel
  * Copyright (C) Zhang Yanmin (yanmin.zhang@intel.com)
  * Copyright (C) Shaohua Li (shaohua.li@intel.com)
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/kernel.h>
@@ -1182,10 +1183,15 @@ ssize_t sprd_pcie_aspm_set_policy(struct pci_dev *pdev, int val)
 			state = 0;
 			break;
 		case POLICY_POWERSAVE:
-			state = (ASPM_STATE_L0S | ASPM_STATE_L1);
+			state = (ASPM_STATE_L1);
 			break;
 		case POLICY_POWER_SUPERSAVE:
-			state = ASPM_STATE_ALL;
+			/*
+			 * workaround: disable ASPM L0s state.
+			 * Link Event-Link down may be caused by N_FTS.
+			 * The device will enter an abnormal state if D0-uninit.
+			 */
+			state = (ASPM_STATE_ALL & ~(ASPM_STATE_L0S));
 			break;
 		default:
 			state = link->aspm_default;

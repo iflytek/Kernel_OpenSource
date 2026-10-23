@@ -1367,11 +1367,11 @@ CONFIG_WCN_UTILS=y
 #
 # BCM PCIE Support
 #
-CONFIG_BCMDHD=m
-CONFIG_BCMDHD_FW_PATH="/vendor/firmware/fw_bcmdhd.bin"
-CONFIG_BCMDHD_NVRAM_PATH="/vendor/firmware/nvram.txt"
+# CONFIG_BCMDHD is not set
+# CONFIG_BCMDHD_FW_PATH is not set
+# CONFIG_BCMDHD_NVRAM_PATH is not set
 # CONFIG_BCMDHD_SDIO is not set
-CONFIG_BCMDHD_PCIE=y
+# CONFIG_BCMDHD_PCIE is not set
 # CONFIG_BCMDHD_USB is not set
 
 #

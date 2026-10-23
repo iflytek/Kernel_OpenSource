@@ -21,3 +21,6 @@ config DRM_SPRD_HDMI
 	bool "SPRD DRM HDMI DRIVER"
 	help
 	  Choose this option when you need mipi switch hdmi.
+
+source "drivers/gpu/drm/sprd/lcd/Kconfig"
+source "drivers/gpu/drm/sprd/lt8911/Kconfig"

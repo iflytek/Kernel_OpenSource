@@ -2,6 +2,7 @@
  * File:shub_core.c
  *
  * Copyright (C) 2015 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published by
@@ -1715,6 +1716,7 @@ static char *id_toname(u32 v_id)
 		{0x0011, "icm20600,Acc and Gyro DEVICE"},
 		{0x00AE, "icm20608"},
 		{0x00D1, "bmi160,Acc and Gyro DEVICE"},
+		{0x0005, "qmi8685,Acc and Gyro DEVICE"},
 		{0x00F8, "BOSCH, bma223"},
 		{0x003d, "st,lis3mdl"},
 		{0x0069, "st,lsm6ds3"},

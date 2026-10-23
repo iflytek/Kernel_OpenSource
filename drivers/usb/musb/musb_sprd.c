@@ -3,6 +3,7 @@
   *
   * Copyright (c) 2018 Spreadtrum Co., Ltd.
   * http://www.spreadtrum.com
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
   *
   * This program is free software: you can redistribute it and/or modify
   * it under the terms of the GNU General Public License version 2 of
@@ -60,6 +61,9 @@ struct sprd_glue {
 	struct phy		*phy;
 	struct usb_phy		*xceiv;
 	struct regulator	*vbus;
+#ifdef CONFIG_HW_CK_AIR
+	struct gpio_desc *otg5v_gpio;
+#endif
 	struct wakeup_source	pd_wake_lock;
 	struct regmap		*pmu;
 
@@ -851,6 +855,12 @@ static void sprd_musb_work(struct work_struct *work)
 					"Failed to enable vbus: %d\n", ret);
 				goto end;
 			}
+#ifdef CONFIG_HW_CK_AIR
+			if (glue->otg5v_gpio)
+			{
+				gpiod_direction_output(glue->otg5v_gpio, 1);
+			}
+#endif
 		}
 
 		ret = device_for_each_child(glue->dev, NULL,
@@ -911,6 +921,12 @@ static void sprd_musb_work(struct work_struct *work)
 					"Failed to disable vbus: %d\n", ret);
 				goto end;
 			}
+#ifdef CONFIG_HW_CK_AIR
+			if (glue->otg5v_gpio)
+			{
+				gpiod_direction_output(glue->otg5v_gpio, 0);
+			}
+#endif
 		}
 
 		musb->shutdowning = 0;
@@ -1039,10 +1055,129 @@ static ssize_t current_speed_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(current_speed);
 
+#ifdef CONFIG_HW_CK_AIR
+
+static struct sprd_glue *musb_glue = NULL;
+static int musb_sprd_vbus_handler(unsigned int event)// 1 plugin ,0 plugout
+{
+    struct sprd_glue *glue = musb_glue;
+    unsigned long flags;
+    if (glue == NULL)
+	{
+		pr_err("%s = %d glue == NULL \n", __func__,__LINE__);
+		return 0;
+	}
+
+    if (event) {
+        spin_lock_irqsave(&glue->lock, flags);
+        if (glue->vbus_active == 1 || glue->dr_mode == USB_DR_MODE_HOST) {
+            spin_unlock_irqrestore(&glue->lock, flags);
+            dev_info(glue->dev,
+                        "ignore device connection detected from VBUS GPIO.\n");
+            return 0;
+        }
+        glue->vbus_active = 1;
+        glue->wq_mode = USB_DR_MODE_PERIPHERAL;
+        queue_work(system_unbound_wq, &glue->work);
+        spin_unlock_irqrestore(&glue->lock, flags);
+        dev_info(glue->dev,
+                            "device connection detected from VBUS GPIO.\n");
+    } else {
+        spin_lock_irqsave(&glue->lock, flags);
+        if (glue->vbus_active == 0 || glue->dr_mode == USB_DR_MODE_HOST) {
+            spin_unlock_irqrestore(&glue->lock, flags);
+            dev_info(glue->dev,
+                                "ignore device disconnect detected from VBUS GPIO.\n");
+            return 0;
+        }
+        glue->vbus_active = 0;
+        glue->wq_mode = USB_DR_MODE_PERIPHERAL;
+        queue_work(system_unbound_wq, &glue->work);
+        spin_unlock_irqrestore(&glue->lock, flags);
+        dev_info(glue->dev,
+                        "device disconnect detected from VBUS GPIO.\n");
+    }
+    return 0;
+}
+static int musb_sprd_id_handler(unsigned int event)// 1 plugin ,0 plugout
+{
+    struct sprd_glue *glue = musb_glue;
+    unsigned long flags;
+    if (glue == NULL)
+	{
+		pr_err("%s = %d glue == NULL \n", __func__,__LINE__);
+		return 0;
+	}
+    if (event) {
+        spin_lock_irqsave(&glue->lock, flags);
+        if (glue->vbus_active == 1 || glue->dr_mode == USB_DR_MODE_PERIPHERAL) {
+            spin_unlock_irqrestore(&glue->lock, flags);
+            dev_info(glue->dev,
+                            "ignore host connection detected from ID GPIO.\n");
+            return 0;
+        }
+        glue->vbus_active = 1;
+        glue->wq_mode = USB_DR_MODE_HOST;
+        queue_work(system_unbound_wq, &glue->work);
+        spin_unlock_irqrestore(&glue->lock, flags);
+        dev_info(glue->dev,
+                 "host connection detected from ID GPIO.\n");
+    } else {
+        spin_lock_irqsave(&glue->lock, flags);
+        if (glue->vbus_active == 0 || glue->dr_mode == USB_DR_MODE_PERIPHERAL) {
+            spin_unlock_irqrestore(&glue->lock, flags);
+            dev_info(glue->dev,
+                            "ignore host disconnect detected from ID GPIO.\n");
+            return 0;
+        }
+        glue->vbus_active = 0;
+        glue->wq_mode = USB_DR_MODE_HOST;
+        queue_work(system_unbound_wq, &glue->work);
+        spin_unlock_irqrestore(&glue->lock, flags);
+        dev_info(glue->dev,
+                    "host disconnect detected from ID GPIO.\n");
+    }
+    return 0;
+}
+static ssize_t usbhost_change_show(struct device *dev,
+                struct device_attribute *attr, char *buf)
+{
+    return sprintf(buf, "%s\n", "usbhost_change_show test");
+}
+static ssize_t usbhost_change_store(struct device *dev,
+                struct device_attribute *attr,
+                    const char *buf, size_t size)
+{
+     struct sprd_glue *glue = dev_get_drvdata(dev);
+    u32 change;
+    if (!glue)
+	return -EINVAL;
+
+    if (kstrtouint(buf, 0, &change))
+		return -EINVAL;
+    if (change == 1) {
+        printk(KERN_ERR "super usbhost_change == 1\n");
+        musb_sprd_vbus_handler(0);
+        msleep(500);
+        musb_sprd_id_handler(1);
+    } else if (change == 0) {
+        printk(KERN_ERR "super usbhost_change == 0\n");
+        musb_sprd_id_handler(0);
+        msleep(500);
+        musb_sprd_vbus_handler(1);
+    }
+    return size;
+}
+static DEVICE_ATTR_RW(usbhost_change);
+#endif
+
 static struct attribute *musb_sprd_attrs[] = {
 	&dev_attr_maximum_speed.attr,
 	&dev_attr_current_speed.attr,
 	&dev_attr_musb_hostenable.attr,
+#ifdef CONFIG_HW_CK_AIR
+	&dev_attr_usbhost_change.attr,
+#endif
 	NULL
 };
 ATTRIBUTE_GROUPS(musb_sprd);
@@ -1106,6 +1241,14 @@ static int musb_sprd_probe(struct platform_device *pdev)
 			dev_warn(dev, "unable to get vbus supply %d\n", ret);
 			glue->vbus = NULL;
 		}
+#ifdef CONFIG_HW_CK_AIR
+		glue->otg5v_gpio = devm_gpiod_get_optional(dev, "otg5v",
+							 GPIOD_ASIS);
+		if (glue->otg5v_gpio)
+		{
+			gpiod_direction_output(glue->otg5v_gpio, 0);
+		}
+#endif
 	}
 	glue->pmu = syscon_regmap_lookup_by_name(dev->of_node,
 						 "usb_pub_slp_poll");
@@ -1221,6 +1364,9 @@ static int musb_sprd_probe(struct platform_device *pdev)
 		musb_sprd_detect_cable(glue);
 
 	dev_info(&pdev->dev, "[%s]done\n", __func__);
+#ifdef CONFIG_HW_CK_AIR
+	musb_glue = glue;
+#endif
 
 	return 0;
 
@@ -1351,6 +1497,12 @@ static int musb_sprd_suspend(struct device *dev)
 			if (ret < 0)
 				dev_err(glue->dev,
 					"Failed to disable vbus: %d\n", ret);
+#ifdef CONFIG_HW_CK_AIR
+			if (glue->otg5v_gpio)
+			{
+				gpiod_direction_output(glue->otg5v_gpio, 0);
+			}
+#endif
 		}
 		if (glue->pmu) {
 			val = msk = glue->usb_pub_slp_poll_mask;
@@ -1377,6 +1529,12 @@ static int musb_sprd_resume(struct device *dev)
 			if (ret < 0)
 				dev_err(glue->dev,
 					"Failed to enable vbus: %d\n", ret);
+#ifdef CONFIG_HW_CK_AIR
+			if (glue->otg5v_gpio)
+			{
+				gpiod_direction_output(glue->otg5v_gpio, 1);
+			}
+#endif
 		}
 		if (glue->pmu) {
 			msk = glue->usb_pub_slp_poll_mask;

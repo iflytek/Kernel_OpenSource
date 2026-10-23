@@ -1280,3 +1280,13 @@ source "arch/arm64/crypto/Kconfig"
 endif
 
 source "lib/Kconfig"
+
+config HW_CK_AIR
+	bool "hardware-ck_air"
+	help
+	  This is hardware-ck_air.
+
+config HW_CTG3_AIR
+	bool "hardware-ctg3_air"
+	help
+	  This is hardware-ctg3_air.

@@ -4,6 +4,7 @@
  *  Copyright © 2007  Anton Vorontsov <cbou@mail.ru>
  *  Copyright © 2004  Szabolcs Gyurko
  *  Copyright © 2003  Ian Molton <spyro@f2s.com>
+ *  Copyright © 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *  Modified: 2004, Oct     Szabolcs Gyurko
  *
@@ -565,6 +566,19 @@ struct power_supply *devm_power_supply_get_by_phandle(struct device *dev,
 EXPORT_SYMBOL_GPL(devm_power_supply_get_by_phandle);
 #endif /* CONFIG_OF */
 
+void read_bat_id(int *bat_id)
+{
+        char * ptr;
+        ptr = strstr(saved_command_line, "bat.id=");
+        if (!ptr) {
+        pr_err("parse saved_command_line bat_id err!\n");
+        return;
+        }
+
+        ptr += strlen("bat.id=");
+        *bat_id = simple_strtol(ptr, NULL, 10);
+}
+
 int power_supply_get_battery_info(struct power_supply *psy,
 				  struct power_supply_battery_info *info)
 {
@@ -575,6 +589,7 @@ int power_supply_get_battery_info(struct power_supply *psy,
 	const char *value;
 	const __be32 *list;
 	int err, len, index, size;
+	int bat_id;
 
 	info->energy_full_design_uwh         = -EINVAL;
 	info->charge_full_design_uah         = -EINVAL;
@@ -622,6 +637,9 @@ int power_supply_get_battery_info(struct power_supply *psy,
 	if (strcmp("simple-battery", value))
 		return -ENODEV;
 
+	read_bat_id(&bat_id);
+	pr_debug("bat_id: %d\n", bat_id);
+
 	/* The property and field names below must correspond to elements
 	 * in enum power_supply_property. For reasoning, see
 	 * Documentation/power/power_supply_class.txt.
@@ -641,8 +659,8 @@ int power_supply_get_battery_info(struct power_supply *psy,
 			     &info->constant_charge_current_max_ua);
 	of_property_read_u32(battery_np, "constant_charge_voltage_max_microvolt",
 			     &info->constant_charge_voltage_max_uv);
-	of_property_read_u32(battery_np, "factory-internal-resistance-micro-ohms",
-			     &info->factory_internal_resistance_uohm);
+	//of_property_read_u32(battery_np, "factory-internal-resistance-micro-ohms",
+	//		     &info->factory_internal_resistance_uohm);
 	of_property_read_u32_index(battery_np, "charge-sdp-current-microamp", 0,
 				   &info->cur.sdp_cur);
 	of_property_read_u32_index(battery_np, "charge-sdp-current-microamp", 1,
@@ -667,6 +685,16 @@ int power_supply_get_battery_info(struct power_supply *psy,
 				   &info->cur.fchg_cur);
 	of_property_read_u32_index(battery_np, "charge-fchg-current-microamp", 1,
 				   &info->cur.fchg_limit);
+
+	if(bat_id > 700){
+		of_property_read_u32(battery_np, "factory-internal-resistance-micro-ohms",
+				     &info->factory_internal_resistance_uohm);
+					 pr_err("lf battery");
+	}else{
+		of_property_read_u32(battery_np, "factory-internal-resistance-micro-ohms1",
+				     &info->factory_internal_resistance_uohm);
+					 pr_err("gf battery");
+	}
 
 	len = of_property_count_u32_elems(battery_np, "ocv-capacity-celsius");
 	if (len < 0 && len != -EINVAL) {
@@ -731,7 +759,18 @@ int power_supply_get_battery_info(struct power_supply *psy,
 		temp_table[index].temp = be32_to_cpu(*list++);
 	}
 
-	list = of_get_property(battery_np, "capacity-temp-table", &size);
+	read_bat_id(&bat_id);
+
+	pr_debug("bat_id: %d\n", bat_id);
+
+	if(bat_id > 700){
+		list = of_get_property(battery_np, "capacity-temp-table", &size);
+		pr_err("lf battery");
+	}else{
+		list = of_get_property(battery_np, "capacity-temp-table1", &size);
+		pr_err("gf battery");
+	}
+
 	if (!list || !size)
 		return 0;
 

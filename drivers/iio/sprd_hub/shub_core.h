@@ -3,6 +3,7 @@
  * Author:bao.yue@spreadtrum.com
  *
  * Copyright (C) 2018 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published by
@@ -241,7 +242,7 @@ struct acc_gyro_cali_data {
 	int z_raw_data;
 };
 
-#define ACC_MAX_X_Y_BIAS_VALUE 20000 /* units: (1/10000) m/s^2 */
-#define ACC_MAX_Z_BIAS_VALUE 25000 /* units: (1/10000) m/s^2 */
+#define ACC_MAX_X_Y_BIAS_VALUE 35000 /* units: (1/10000) m/s^2 */
+#define ACC_MAX_Z_BIAS_VALUE 35000 /* units: (1/10000) m/s^2 */
 
 #endif

@@ -3,6 +3,7 @@
  *
  * Copyright (c) 2018 Spreadtrum Co., Ltd.
  *		http://www.spreadtrum.com
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2  of
@@ -65,6 +66,10 @@ struct dwc3_sprd {
 	enum usb_dr_mode	wq_mode;
 
 	struct wakeup_source		wake_lock;
+#ifdef CONFIG_HW_CK_AIR
+	struct wakeup_source		usb_wake_lock;
+#endif
+
 	spinlock_t		lock;
 
 	bool			vbus_active;
@@ -495,9 +500,11 @@ static void dwc3_sprd_hot_plug(struct dwc3_sprd *sdwc)
 			return;
 		}
 
+
+#ifndef CONFIG_HW_CK_AIR
 		if (charging_only)
 			__pm_relax(&sdwc->wake_lock);
-
+#endif
 		dev_info(sdwc->dev, "is running as %s\n",
 			 current_mode == USB_DR_MODE_HOST ? "HOST" : "DEVICE");
 	} else {
@@ -523,9 +530,10 @@ static void dwc3_sprd_hot_plug(struct dwc3_sprd *sdwc)
 		sdwc->charging_mode = false;
 		spin_unlock_irqrestore(&sdwc->lock, flags);
 
+#ifndef CONFIG_HW_CK_AIR
 		if (!charging_only)
 			__pm_relax(&sdwc->wake_lock);
-
+#endif
 		dev_info(sdwc->dev, "is shut down\n");
 	}
 }
@@ -563,14 +571,20 @@ static int dwc3_sprd_vbus_notifier(struct notifier_block *nb,
 			return 0;
 		}
 
+#ifndef CONFIG_HW_CK_AIR
 		__pm_stay_awake(&sdwc->wake_lock);
-
+#endif
 		sdwc->vbus_active = true;
 		sdwc->wq_mode = USB_DR_MODE_PERIPHERAL;
 		queue_work(system_unbound_wq, &sdwc->work);
 		spin_unlock_irqrestore(&sdwc->lock, flags);
 		dev_info(sdwc->dev,
 			"device connection detected from VBUS GPIO.\n");
+#ifdef CONFIG_HW_CK_AIR
+		__pm_stay_awake(&sdwc->usb_wake_lock);
+		pr_err("%s:  %d __pm_stay_awake usb_wake_lock \n", __func__,__LINE__);
+#endif
+
 	} else {
 		spin_lock_irqsave(&sdwc->lock, flags);
 		if (sdwc->vbus_active == false ||
@@ -587,6 +601,11 @@ static int dwc3_sprd_vbus_notifier(struct notifier_block *nb,
 		spin_unlock_irqrestore(&sdwc->lock, flags);
 		dev_info(sdwc->dev,
 			"device disconnect detected from VBUS GPIO.\n");
+#ifdef CONFIG_HW_CK_AIR
+		__pm_relax(&sdwc->usb_wake_lock);
+		pr_err("%s:  %d __pm_relax usb_wake_lock \n", __func__,__LINE__);
+#endif
+
 	}
 	return 0;
 }
@@ -608,8 +627,9 @@ static int dwc3_sprd_id_notifier(struct notifier_block *nb,
 			return 0;
 		}
 
+#ifndef CONFIG_HW_CK_AIR
 		__pm_stay_awake(&sdwc->wake_lock);
-
+#endif
 		sdwc->vbus_active = true;
 		sdwc->wq_mode = USB_DR_MODE_HOST;
 		queue_work(system_unbound_wq, &sdwc->work);
@@ -661,8 +681,9 @@ static void dwc3_sprd_detect_cable(struct dwc3_sprd *sdwc)
 			return;
 		}
 
+#ifndef CONFIG_HW_CK_AIR
 		__pm_stay_awake(&sdwc->wake_lock);
-
+#endif
 		sdwc->vbus_active = true;
 		sdwc->wq_mode = USB_DR_MODE_PERIPHERAL;
 		mode = sdwc->wq_mode;
@@ -675,8 +696,9 @@ static void dwc3_sprd_detect_cable(struct dwc3_sprd *sdwc)
 			return;
 		}
 
+#ifndef CONFIG_HW_CK_AIR
 		__pm_stay_awake(&sdwc->wake_lock);
-
+#endif
 		sdwc->vbus_active = true;
 		sdwc->wq_mode = USB_DR_MODE_HOST;
 		mode = sdwc->wq_mode;
@@ -684,10 +706,14 @@ static void dwc3_sprd_detect_cable(struct dwc3_sprd *sdwc)
 	}
 	spin_unlock_irqrestore(&sdwc->lock, flags);
 
-	if (mode == USB_DR_MODE_PERIPHERAL)
+	if (mode == USB_DR_MODE_PERIPHERAL){
 		dev_info(sdwc->dev,
 			"device connection detected from VBUS GPIO.\n");
-	else if (mode == USB_DR_MODE_HOST)
+#ifdef CONFIG_HW_CK_AIR
+		__pm_stay_awake(&sdwc->usb_wake_lock);
+		pr_err("%s:  %d __pm_stay_awake usb_wake_lock \n", __func__,__LINE__);
+#endif
+	}else if (mode == USB_DR_MODE_HOST)
 		dev_info(sdwc->dev,
 			"host connection detected from ID GPIO.\n");
 }
@@ -943,6 +969,10 @@ static int dwc3_sprd_probe(struct platform_device *pdev)
 	}
 	wakeup_source_init(&sdwc->wake_lock, "dwc3-sprd");
 
+#ifdef CONFIG_HW_CK_AIR
+	wakeup_source_init(&sdwc->usb_wake_lock, "dwc3-sprd-usb");
+	pr_err("%s:  %d wakeup_source_init usb_wake_lock \n", __func__,__LINE__);
+#endif
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);
 

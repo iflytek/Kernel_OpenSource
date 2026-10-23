@@ -1,0 +1,13 @@
+ifdef BUILD_FROM_KERNEL
+include sprd-board-config/roc1/ud710_ck10air/ud710_ck10air_base
+else
+include  $(KERNEL_PATH)/sprd-board-config/roc1/ud710_ck10air/ud710_ck10air_base
+endif
+
+#DEFCONFIG
+KERNEL_DEFCONFIG := sprd_roc1_defconfig
+
+#DTS
+TARGET_DTB := ud710-ck10air
+TARGET_DTBO := ud710-ck10air-overlay
+

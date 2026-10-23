@@ -788,14 +788,13 @@ err_out:
 	return -EINVAL;
 }
 
-//fpwang5@iflytek.com 20201116 add for TP suspend and resume
 static ssize_t goodix_suspend_node_show(struct kobject *kobj,
 							 struct kobj_attribute *attr, char *buf)
 {
 	struct goodix_ts_core *core_data =
 		  goodix_modules.core_data;
 
-	ts_info("goodix_ts_suspend_show \n");	
+	ts_info("goodix_ts_suspend_show \n");
 	return sprintf(buf, "%s\n", (atomic_read(&core_data->suspended) == 1) ? "true" : "false");
 }
 
@@ -859,7 +858,6 @@ static DEVICE_ATTR(irq_info, S_IRUGO | S_IWUSR | S_IWGRP,
 		   goodix_ts_irq_info_show, goodix_ts_irq_info_store);
 static DEVICE_ATTR(reg_rw, S_IRUGO | S_IWUSR | S_IWGRP,
 		   goodix_ts_reg_rw_show, goodix_ts_reg_rw_store);
-//fpwang5@iflytek.com 20201116 -- for Compatible with the TP
 //static DEVICE_ATTR(ts_suspend, S_IRUGO|S_IWUSR,
 //	      goodix_ts_suspend_show, goodix_ts_suspend_store);
 
@@ -873,7 +871,6 @@ static struct attribute *sysfs_attrs[] = {
 	&dev_attr_read_cfg.attr,
 	&dev_attr_irq_info.attr,
 	&dev_attr_reg_rw.attr,
-//fpwang5@iflytek.com 20201116 -- for Compatible with the TP
 	//&dev_attr_ts_suspend.attr,
 	NULL,
 };
@@ -1027,9 +1024,8 @@ static void goodix_ts_report_pen(struct input_dev *dev,
 	int i;
 	int panel_id = 0;
 	//int panel_id;
-	//fpwang5@iflytek.com for TP compatible
 	panel_id = match_tp_with_lcd();
-	
+
 	if (pen_data->coords.status == TS_TOUCH) {
 		input_report_key(dev, BTN_TOUCH, 1);
 		input_report_key(dev, pen_data->coords.tool_type, 1);
@@ -1067,7 +1063,6 @@ static void goodix_ts_report_finger(struct input_dev *dev,
 	int i;
 
 	int panel_id = 0;
-	//fpwang5@iflytek.com for TP compatible
 	panel_id = match_tp_with_lcd();
 	/*first touch down and last touch up condition*/
 	if (touch_num && !pre_fin)
@@ -1994,7 +1989,7 @@ int goodix_ts_stage2_init(struct goodix_ts_core *core_data)
 	r = ts_dev->hw_ops->send_config(ts_dev, &(ts_dev->normal_cfg));
 	if (r < 0)
 		ts_info("failed send normal config[ignore]");
-	
+
 	r = ts_dev->hw_ops->read_version(ts_dev, &ts_dev->chip_version);
 	if (r < 0)
 		ts_info("failed read fw version info");
@@ -2126,7 +2121,6 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	goodix_modules.core_data = core_data;
 	core_module_prob_sate = CORE_MODULE_PROB_SUCCESS;
 
-	//fpwang5@iflytek.com 20201116 add for TP suspend and resume
 	r = tp_suspend_node();
 		if (r < 0) {
 			printk("%s:failur to tp_suspend_nodet obj\n",__func__);

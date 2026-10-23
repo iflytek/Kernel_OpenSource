@@ -1,5 +1,6 @@
 /*
  *Copyright (C) 2018 Spreadtrum Communications Inc.
+ *Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *This software is licensed under the terms of the GNU General Public
  *License version 2, as published by the Free Software Foundation, and
@@ -71,6 +72,9 @@ static int sprd_dsi_suspend(struct sprd_dsi *dsi)
 	return 0;
 }
 
+#ifdef CONFIG_LT8911
+extern void LT8911_Config(void);
+#endif
 static void sprd_dsi_encoder_enable(struct drm_encoder *encoder)
 {
 	struct sprd_dsi *dsi = encoder_to_dsi(encoder);
@@ -129,6 +133,9 @@ static void sprd_dsi_encoder_enable(struct drm_encoder *encoder)
 
 	dsi->ctx.is_inited = true;
 	mutex_unlock(&dsi_lock);
+#ifdef CONFIG_LT8911
+	LT8911_Config();
+#endif
 }
 
 static void sprd_dsi_encoder_disable(struct drm_encoder *encoder)

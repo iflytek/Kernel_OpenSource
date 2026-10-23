@@ -3,6 +3,7 @@
  *
  * Copyright 2001 VA Linux Systems, Inc., Sunnyvale, California.
  * All Rights Reserved.
+ * Copyright 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author Rickard E. (Rik) Faith <faith@valinux.com>
  *
@@ -45,7 +46,7 @@
  * drm_debug: Enable debug output.
  * Bitmask of DRM_UT_x. See include/drm/drmP.h for details.
  */
-unsigned int drm_debug = 0;
+unsigned int drm_debug;
 EXPORT_SYMBOL(drm_debug);
 
 MODULE_AUTHOR("Gareth Hughes, Leif Delgass, José Fonseca, Jon Smirl");

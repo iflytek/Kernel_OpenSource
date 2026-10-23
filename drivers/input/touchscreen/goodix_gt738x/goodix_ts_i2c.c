@@ -696,7 +696,7 @@ static int goodix_read_version(struct goodix_ts_device *dev,
 			r = -EINVAL;
 			goto exit;
 		}
-	
+
 	}
 
 	/*read pid*/
@@ -790,7 +790,7 @@ static int _do_goodix_send_config(struct goodix_ts_device *dev,
 
 	/*3. wait ic set command_reg to 0x82*/
 	for (try_times = 0; try_times < GOODIX_RETRY_NUM_20; try_times++) {
-		if (!goodix_i2c_read(dev, command_reg, &buf, 1) && 
+		if (!goodix_i2c_read(dev, command_reg, &buf, 1) &&
 				buf == COMMAND_SEND_CFG_PREPARE_OK)
 			break;
 		usleep_range(3000, 3100);
@@ -979,7 +979,7 @@ int goodix_init_esd(struct goodix_ts_device *dev)
 {
 	u8 data[2] = {0x00};
 	int r = 0;
-	
+
 	// init static esd
 	data[0] = GOODIX_ESD_TICK_WRITE_DATA;
 	r = goodix_i2c_write(dev,TS_REG_STATIC_ESD, data, 1);
@@ -1010,7 +1010,7 @@ int goodix_hw_reset(struct goodix_ts_device *dev)
 	gpio_direction_output(dev->board_data.reset_gpio, 0);
 	udelay(10000);
 	gpio_direction_output(dev->board_data.reset_gpio, 1);
-	
+
 	msleep(440);
 
 	return goodix_init_esd(dev);
@@ -1145,7 +1145,7 @@ static int goodix_remap_trace_id(
 			}
 			offset += BYTES_PER_COORD;
 		}
-	
+
 	}
 
 	/*realign coor data by new trace ID*/
@@ -1205,7 +1205,7 @@ static void goodix_parse_key(struct goodix_ts_device *dev,
 	if (buf[1] & GOODIX_KEY_STATE) {
 		/* have key */
 		cur_key_map = buf[touch_num * BYTES_PER_COORD + 2] & 0x0F;
-		
+
 		/* pen flag*/
 		if ((buf[1]&PEN_FLAG) == PEN_FLAG)
 			cur_key_map = buf[touch_num * BYTES_PER_COORD + 2 + 4] & 0x0F;
@@ -1241,7 +1241,7 @@ static void goodix_parse_finger(struct goodix_ts_device *dev,
 	int touch_num_valid = 0;
 	u8 *coor_data;
 	int i;
-	
+
 	touch_num_valid = touch_num;
 	coor_data = &buf[IRQ_HEAD_LEN];
 	for (i = 0; i < touch_num; i++) {
@@ -1253,7 +1253,7 @@ static void goodix_parse_finger(struct goodix_ts_device *dev,
 		x = le16_to_cpup((__be16 *) (coor_data + 1));
 		y = le16_to_cpup((__be16 *) (coor_data + 3));
 		w = le16_to_cpup((__be16 *)(coor_data + 5));
-		
+
 		goodix_swap_coords(dev, &x, &y);
 		if (w != 0) {
 			touch_data->coords[id].status = TS_TOUCH;
@@ -1318,7 +1318,7 @@ static void goodix_parse_pen(struct goodix_ts_device *dev,
 
 	// add by weijun@
     pen_battery_flag = (pen_data->coords.p & 0x8000)?1:0;
-	printk("%s:weijun - pres=0x%x, pen_battery_flag=%d\n", __func__, 
+	printk("%s:weijun - pres=0x%x, pen_battery_flag=%d\n", __func__,
 		pen_data->coords.p, pen_battery_flag);
 
     if (1 == pen_battery_flag) {
@@ -1327,7 +1327,7 @@ static void goodix_parse_pen(struct goodix_ts_device *dev,
         envp[1] = NULL;
         kobject_uevent_env(&dev->client->dev.kobj, KOBJ_CHANGE, envp);
     }
-	
+
 	pen_data->coords.p = pen_data->coords.p & 0x7fff;
 	// add  end
 
@@ -1356,7 +1356,7 @@ static int goodix_touch_handler(struct goodix_ts_device *dev,
 {
 	struct goodix_touch_data *touch_data = &ts_event->touch_data;
 	struct goodix_pen_data *pen_data = &ts_event->pen_data;
-	static u8 buffer[IRQ_HEAD_LEN + BYTES_PER_COORD * (GOODIX_MAX_TOUCH-1) + 
+	static u8 buffer[IRQ_HEAD_LEN + BYTES_PER_COORD * (GOODIX_MAX_TOUCH-1) +
 				BYTES_PEN_COORD+ 2];
 	int touch_num = 0, r = -EINVAL;
 	unsigned char chksum = 0;
@@ -1372,7 +1372,7 @@ static int goodix_touch_handler(struct goodix_ts_device *dev,
 	memcpy(buffer, pre_buf, pre_buf_len);
 
 	touch_num = buffer[1] & 0x0F;
-	
+
 	/* pen flag*/
 	if ((buffer[1]&PEN_FLAG) == PEN_FLAG)
 		have_pen = true;
@@ -1383,9 +1383,9 @@ static int goodix_touch_handler(struct goodix_ts_device *dev,
 		touch_num = -EINVAL;
 		goto exit_clean_sta;
 	}
-	
+
 	if (unlikely(touch_num > 1)) {
-		chksum_len += BYTES_PER_COORD*(touch_num-1); 
+		chksum_len += BYTES_PER_COORD*(touch_num-1);
 		r = goodix_i2c_read_nodelay(dev,
 				dev->reg.coor + pre_buf_len,
 				&buffer[pre_buf_len],
@@ -1402,14 +1402,14 @@ static int goodix_touch_handler(struct goodix_ts_device *dev,
 			goto exit_clean_sta;
 		}
 	}
-	
+
 	if (have_pen)
-		goodix_remap_trace_id(&buffer[IRQ_HEAD_LEN], 
+		goodix_remap_trace_id(&buffer[IRQ_HEAD_LEN],
 				BYTES_PER_COORD * GOODIX_MAX_TOUCH, touch_num-1);
 	else
-		goodix_remap_trace_id(&buffer[IRQ_HEAD_LEN], 
+		goodix_remap_trace_id(&buffer[IRQ_HEAD_LEN],
 				BYTES_PER_COORD * GOODIX_MAX_TOUCH, touch_num);
-	
+
 
 	if (have_pen && (touch_num == 1)) {
 #ifdef PEN_HIGHER_PRIORITY
@@ -1462,7 +1462,7 @@ static int goodix_touch_handler(struct goodix_ts_device *dev,
 			ts_event->event_type |= EVENT_PEN;
 			goodix_parse_pen(dev, pen_data,buffer, 0);
 		}
-		
+
 		if (pre_finger_num != 0) {
 			ts_event->event_type |= EVENT_TOUCH;
 			goodix_parse_finger(dev, touch_data,
@@ -1486,7 +1486,7 @@ static int goodix_event_handler(struct goodix_ts_device *dev,
 	int r;
 
 	pre_read_len = 2 + BYTES_PEN_COORD + 2;
-	
+
 	r = goodix_i2c_read_nodelay(dev, dev->reg.coor,
 				  pre_buf, pre_read_len);
 	if (unlikely(r < 0))
@@ -1556,7 +1556,7 @@ static int goodix_esd_check(struct goodix_ts_device *dev)
 	r = dev->hw_ops->read(dev, TS_REG_STATIC_ESD, &data, 1);
 	if(r < 0 || data != GOODIX_ESD_TICK_WRITE_DATA) {
 		ts_err("hw status:Error,static{0x8043}:%d\n",data);
-		return -EIO;		
+		return -EIO;
 	}
 
 	/*check dynamic esd*/
@@ -1758,7 +1758,6 @@ static int __init goodix_i2c_init(void)
 {
 	//int panel_id = 0;
 
-	//fpwang5@iflytek.com for TP compatible
 	panel_id = match_tp_with_lcd();
 
 	//panel_id = 5;

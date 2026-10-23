@@ -5,6 +5,7 @@
  * (C) Copyright 1999 Johannes Erdfelt
  * (C) Copyright 1999 Gregory P. Smith
  * (C) Copyright 2001 Brad Hards (bhards@bigpond.net.au)
+ * (C) Copyright 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Released under the GPLv2 only.
  * SPDX-License-Identifier: GPL-2.0
@@ -28,6 +29,7 @@
 #include <linux/mutex.h>
 #include <linux/random.h>
 #include <linux/pm_qos.h>
+#include <linux/wakelock.h>
 
 #include <linux/uaccess.h>
 #include <asm/byteorder.h>
@@ -45,6 +47,11 @@ static DEFINE_SPINLOCK(device_state_lock);
 
 /* workqueue to process hub events */
 static struct workqueue_struct *hub_wq;
+
+#ifdef CONFIG_HW_CK_AIR
+static struct wake_lock hub_wakelock;
+#endif
+
 static void hub_event(struct work_struct *work);
 
 /* synchronize hub-port add/remove and peering operations */
@@ -2107,6 +2114,12 @@ void usb_disconnect(struct usb_device **pdev)
 	struct usb_hub *hub = NULL;
 	int port1 = 1;
 
+#ifdef CONFIG_HW_CK_AIR
+	pr_err("%s: %d wake_unlock hub_wakelock \n", __func__,__LINE__);
+	wake_unlock(&hub_wakelock);
+#endif
+
+
 	/* mark the device as inactive, so any further urb submissions for
 	 * this device (and any of its children) will fail immediately.
 	 * this quiesces everything except pending urbs.
@@ -2568,6 +2581,7 @@ int usb_new_device(struct usb_device *udev)
 	(void) usb_create_ep_devs(&udev->dev, &udev->ep0, udev);
 	usb_mark_last_busy(udev);
 	pm_runtime_put_sync_autosuspend(&udev->dev);
+
 	return err;
 
 fail:
@@ -4744,6 +4758,12 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 	}
 
 	retval = 0;
+#ifdef CONFIG_HW_CK_AIR
+        if (retval == 0) {
+                wake_lock(&hub_wakelock);
+                pr_err("%s: %d wake_lock hub_wakelock \n", __func__,__LINE__);
+        }
+#endif
 	/* notify HCD that we have a device connected and addressed */
 	if (hcd->driver->update_device)
 		hcd->driver->update_device(hcd, udev);
@@ -5382,6 +5402,10 @@ int usb_hub_init(void)
 		return -1;
 	}
 
+#ifdef CONFIG_HW_CK_AIR
+	wake_lock_init(&hub_wakelock,WAKE_LOCK_SUSPEND,"hublock");
+	pr_err("%s: %d wake_lock_init hub_wakelock \n", __func__,__LINE__);
+#endif
 	/*
 	 * The workqueue needs to be freezable to avoid interfering with
 	 * USB-PERSIST port handover. Otherwise it might see that a full-speed

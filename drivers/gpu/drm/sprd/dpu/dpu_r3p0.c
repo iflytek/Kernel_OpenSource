@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2018 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -637,20 +638,32 @@ static void dpu_cabc_work_func(struct work_struct *data)
 
 static void dpu_cabc_bl_update_func(struct work_struct *data)
 {
-	if (backlight) {
-		struct sprd_backlight *bl = bl_get_data(backlight);
-		msleep(cabc_bl_set_delay);
-		if (cabc_disable == CABC_WORKING) {
-			sprd_backlight_normalize_map(backlight, &cabc_para.cur_bl);
+	static int cur_brightness, last_brightness;
 
-			bl->cabc_en = true;
-			bl->cabc_level = cabc_para.bl_fix *
-					cabc_para.cur_bl / 1020;
-			bl->cabc_refer_level = cabc_para.cur_bl;
-			sprd_cabc_backlight_update(backlight);
-		} else
+	msleep(cabc_bl_set_delay);
+	if (cabc_disable == CABC_WORKING) {
+		if (backlight) {
+			if (last_brightness !=
+				backlight->props.brightness) {
+				cur_brightness =
+					backlight->props.brightness;
+				cabc_para.cur_bl = (u16)cur_brightness;
+			}
+
+			backlight->props.brightness =
+			  (int)cabc_para.bl_fix;
+			last_brightness = backlight->props.brightness;
+
 			backlight_update_status(backlight);
+		}
+	} else {
+		if (backlight &&
+		    last_brightness == backlight->props.brightness) {
+			backlight->props.brightness = cur_brightness;
+			backlight_update_status(backlight);
+		}
 	}
+
 	cabc_bl_set = false;
 }
 

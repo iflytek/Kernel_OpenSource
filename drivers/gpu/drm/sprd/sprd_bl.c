@@ -1,5 +1,6 @@
 /*
  *Copyright (C) 2019 Spreadtrum Communications Inc.
+ *Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *This software is licensed under the terms of the GNU General Public
  *License version 2, as published by the Free Software Foundation, and
@@ -175,6 +176,8 @@ static int sprd_backlight_probe(struct platform_device *pdev)
 	struct sprd_backlight *bl;
 	int div, ret;
 
+    printk("sprd_backlight_probe\n");
+
 	bl = devm_kzalloc(&pdev->dev,
 			sizeof(struct sprd_backlight), GFP_KERNEL);
 	if (!bl)
@@ -226,6 +229,8 @@ static int sprd_backlight_probe(struct platform_device *pdev)
 	backlight_update_status(bd);
 
 	platform_set_drvdata(pdev, bd);
+
+    printk("sprd_backlight_probe end");
 
 	return 0;
 }

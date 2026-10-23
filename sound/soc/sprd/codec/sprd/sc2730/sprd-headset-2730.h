@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2015 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -291,6 +292,11 @@ struct sprd_headset {
 	struct extcon_dev *edev;
 	unsigned int codec_intc;
 	unsigned long time_after_4pole_report;
+	struct delayed_work det_disbutton_work;
+	struct workqueue_struct *det_disbutton_work_q;
+	bool disable_button;
+	bool stop_button_work;
+	u32 button_ignore;
 };
 
 struct sprd_headset_global_vars {

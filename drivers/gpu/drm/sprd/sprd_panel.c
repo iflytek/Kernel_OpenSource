@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2018 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -25,6 +26,8 @@
 #include "dsi/sprd_dsi_api.h"
 #include "sysfs/sysfs_display.h"
 
+#include "lcd/panel_cfg.h"
+
 #define SPRD_MIPI_DSI_FMT_DSC 0xff
 
 const char *lcd_name;
@@ -37,12 +40,27 @@ static int __init lcd_name_get(char *str)
 }
 __setup("lcd_name=", lcd_name_get);
 
+static int sprd_match_lcd_drv(struct sprd_panel *panel)
+{
+	int i=0;
+
+	for(i = 0; i < sizeof(supported_panel)/sizeof(supported_panel[0]); i++){
+
+		if(!strcmp(lcd_name, supported_panel[i].drv->lcd_name)){
+			panel->info.panel_drv = supported_panel[i].drv;
+			break;
+		}
+	}
+
+	return (panel->info.panel_drv!=NULL) ? 0 : -1;
+}
+
 static inline struct sprd_panel *to_sprd_panel(struct drm_panel *panel)
 {
 	return container_of(panel, struct sprd_panel, base);
 }
 
-static int sprd_panel_send_cmds(struct mipi_dsi_device *dsi,
+int sprd_panel_send_cmds(struct mipi_dsi_device *dsi,
 				const void *data, int size)
 {
 	struct sprd_panel *panel = mipi_dsi_get_drvdata(dsi);
@@ -68,46 +86,24 @@ static int sprd_panel_send_cmds(struct mipi_dsi_device *dsi,
 
 	return 0;
 }
+EXPORT_SYMBOL_GPL(sprd_panel_send_cmds);
 
 static int sprd_panel_unprepare(struct drm_panel *p)
 {
 	struct sprd_panel *panel = to_sprd_panel(p);
-	struct gpio_timing *timing;
-	int items, i;
+	struct panel_driver *panel_drv = panel->info.panel_drv;
+	struct panel_ops *ops = panel_drv->ops;
 
 	DRM_INFO("%s()\n", __func__);
 
-	if (panel->info.avee_gpio) {
-		gpiod_direction_output(panel->info.avee_gpio, 0);
-		mdelay(5);
+	if(ops && ops->power){
+		ops->power(panel, false);
+	}else{
+		DRM_ERROR("panel_ops or ops->power is NULL\n");
+		return -1;
 	}
 
-	if (panel->info.avdd_gpio) {
-		gpiod_direction_output(panel->info.avdd_gpio, 0);
-		mdelay(5);
-	}
-
-	if (panel->info.lcd1v8_gpio) {
-		gpiod_direction_output(panel->info.lcd1v8_gpio, 0);
-		mdelay(5);
-	}
-
-	if (panel->info.lcd3v3_gpio) {
-		gpiod_direction_output(panel->info.lcd3v3_gpio, 0);
-		mdelay(5);
-	}
-
-	if (panel->info.reset_gpio) {
-		items = panel->info.rst_off_seq.items;
-		timing = panel->info.rst_off_seq.timing;
-		for (i = 0; i < items; i++) {
-			gpiod_direction_output(panel->info.reset_gpio,
-						timing[i].level);
-			mdelay(timing[i].delay);
-		}
-	}
-
-	regulator_disable(panel->supply);
+	DRM_INFO("sprd_panel_unprepare end\n");
 
 	return 0;
 }
@@ -115,44 +111,19 @@ static int sprd_panel_unprepare(struct drm_panel *p)
 static int sprd_panel_prepare(struct drm_panel *p)
 {
 	struct sprd_panel *panel = to_sprd_panel(p);
-	struct gpio_timing *timing;
-	int items, i, ret;
+	struct panel_driver *panel_drv = panel->info.panel_drv;
+	struct panel_ops *ops = panel_drv->ops;
 
 	DRM_INFO("%s()\n", __func__);
 
-	ret = regulator_enable(panel->supply);
-	if (ret < 0)
-		DRM_ERROR("enable lcd regulator failed\n");
-
-	if (panel->info.avdd_gpio) {
-		gpiod_direction_output(panel->info.avdd_gpio, 1);
-		mdelay(5);
+	if(ops && ops->power){
+		ops->power(panel, true);
+	}else{
+		DRM_ERROR("panel_ops or ops->power is NULL\n");
+		return -1;
 	}
 
-	if (panel->info.avee_gpio) {
-		gpiod_direction_output(panel->info.avee_gpio, 1);
-		mdelay(5);
-	}
-
-	if (panel->info.lcd1v8_gpio) {
-		gpiod_direction_output(panel->info.lcd1v8_gpio, 1);
-		mdelay(5);
-	}
-
-	if (panel->info.lcd3v3_gpio) {
-		gpiod_direction_output(panel->info.lcd3v3_gpio, 1);
-		mdelay(5);
-	}
-
-	if (panel->info.reset_gpio) {
-		items = panel->info.rst_on_seq.items;
-		timing = panel->info.rst_on_seq.timing;
-		for (i = 0; i < items; i++) {
-			gpiod_direction_output(panel->info.reset_gpio,
-						timing[i].level);
-			mdelay(timing[i].delay);
-		}
-	}
+	DRM_INFO("sprd_panel_prepare end\n");
 
 	return 0;
 }
@@ -160,6 +131,8 @@ static int sprd_panel_prepare(struct drm_panel *p)
 static int sprd_panel_disable(struct drm_panel *p)
 {
 	struct sprd_panel *panel = to_sprd_panel(p);
+	struct panel_driver *panel_drv = panel->info.panel_drv;
+	struct panel_ops *ops = panel_drv->ops;
 
 	DRM_INFO("%s()\n", __func__);
 
@@ -182,9 +155,12 @@ static int sprd_panel_disable(struct drm_panel *p)
 		backlight_update_status(panel->backlight);
 	}
 
-	sprd_panel_send_cmds(panel->slave,
-			     panel->info.cmds[CMD_CODE_SLEEP_IN],
-			     panel->info.cmds_len[CMD_CODE_SLEEP_IN]);
+	if(ops && ops->uninit){
+		ops->uninit(panel);
+	}else{
+		DRM_ERROR("panel_ops or ops->uninit is NULL\n");
+		return -1;
+	}
 
 	return 0;
 }
@@ -192,17 +168,30 @@ static int sprd_panel_disable(struct drm_panel *p)
 static int sprd_panel_enable(struct drm_panel *p)
 {
 	struct sprd_panel *panel = to_sprd_panel(p);
+	struct panel_driver *panel_drv = panel->info.panel_drv;
+	struct panel_ops *ops = panel_drv->ops;
+	int time;
 
 	DRM_INFO("%s()\n", __func__);
 
-	sprd_panel_send_cmds(panel->slave,
-			     panel->info.cmds[CMD_CODE_INIT],
-			     panel->info.cmds_len[CMD_CODE_INIT]);
+	if(ops && ops->init){
+		ops->init(panel);
+	}else{
+		DRM_ERROR("panel_ops or ops->init is NULL\n");
+		return -1;
+	}
+
+	if(ops && ops->get_backlight_delay_time){
+		time = ops->get_backlight_delay_time();
+	}else{
+		DRM_ERROR("use default delay time: 150\n");
+		time = 150;
+	}
 
 	if (panel->backlight) {
-		panel->backlight->props.power = FB_BLANK_UNBLANK;
-		panel->backlight->props.state &= ~BL_CORE_FBBLANK;
-		backlight_update_status(panel->backlight);
+		schedule_delayed_work(&panel->backlight_work,
+				msecs_to_jiffies(time));
+		panel->backlight_work_pending = true;
 	}
 
 	if (panel->info.esd_check_en) {
@@ -358,6 +347,19 @@ static int sprd_panel_te_check(struct sprd_panel *panel)
 	return ret < 0 ? ret : 0;
 }
 
+
+static void sprd_panel_backlight_work_func(struct work_struct *work)
+{
+	struct sprd_panel *panel = container_of(work, struct sprd_panel, backlight_work.work);
+
+	if (panel->backlight) {
+		panel->backlight->props.power = FB_BLANK_UNBLANK;
+		panel->backlight->props.state &= ~BL_CORE_FBBLANK;
+		backlight_update_status(panel->backlight);
+	}
+
+}
+
 static void sprd_panel_esd_work_func(struct work_struct *work)
 {
 	struct sprd_panel *panel = container_of(work, struct sprd_panel,
@@ -400,35 +402,18 @@ static void sprd_panel_esd_work_func(struct work_struct *work)
 static int sprd_panel_gpio_request(struct device *dev,
 			struct sprd_panel *panel)
 {
-	panel->info.avdd_gpio = devm_gpiod_get_optional(dev,
-					"avdd", GPIOD_ASIS);
-	if (IS_ERR_OR_NULL(panel->info.avdd_gpio))
-		DRM_WARN("can't get panel avdd gpio: %ld\n",
-				 PTR_ERR(panel->info.avdd_gpio));
+	struct panel_driver *panel_drv = panel->info.panel_drv;
+	struct panel_ops *ops = panel_drv->ops;
 
-	panel->info.avee_gpio = devm_gpiod_get_optional(dev,
-					"avee", GPIOD_ASIS);
-	if (IS_ERR_OR_NULL(panel->info.avee_gpio))
-		DRM_WARN("can't get panel avee gpio: %ld\n",
-				 PTR_ERR(panel->info.avee_gpio));
+	DRM_INFO("%s()\n", __func__);
 
-	panel->info.reset_gpio = devm_gpiod_get_optional(dev,
-					"reset", GPIOD_ASIS);
-	if (IS_ERR_OR_NULL(panel->info.reset_gpio))
-		DRM_WARN("can't get panel reset gpio: %ld\n",
-				 PTR_ERR(panel->info.reset_gpio));
+	if(ops && ops->power_init){
+		ops->power_init(dev);
+	}else{
+		DRM_ERROR("panel_ops or ops->power_init is NULL\n");
+		return -1;
+	}
 
-	panel->info.lcd1v8_gpio = devm_gpiod_get_optional(dev,
-					"lcd1v8", GPIOD_ASIS);
-	if (IS_ERR_OR_NULL(panel->info.lcd1v8_gpio))
-		DRM_WARN("can't get panel lcd1v8 gpio: %ld\n",
-				 PTR_ERR(panel->info.lcd1v8_gpio));
-
-	panel->info.lcd3v3_gpio = devm_gpiod_get_optional(dev,
-					"lcd3v3", GPIOD_ASIS);
-	if (IS_ERR_OR_NULL(panel->info.lcd3v3_gpio))
-		DRM_WARN("can't get panel lcd3v3 gpio: %ld\n",
-				 PTR_ERR(panel->info.lcd3v3_gpio));
 	return 0;
 }
 
@@ -744,21 +729,18 @@ static int sprd_panel_probe(struct mipi_dsi_device *slave)
 	} else
 		DRM_WARN("backlight node not found\n");
 
-	panel->supply = devm_regulator_get(&slave->dev, "power");
-	if (IS_ERR(panel->supply)) {
-		if (PTR_ERR(panel->supply) == -EPROBE_DEFER)
-			DRM_ERROR("regulator driver not initialized, probe deffer\n");
-		else
-			DRM_ERROR("can't get regulator: %ld\n", PTR_ERR(panel->supply));
-
-		return PTR_ERR(panel->supply);
-	}
-
 	INIT_DELAYED_WORK(&panel->esd_work, sprd_panel_esd_work_func);
+	INIT_DELAYED_WORK(&panel->backlight_work, sprd_panel_backlight_work_func);
 
 	ret = sprd_panel_parse_dt(slave->dev.of_node, panel);
 	if (ret) {
 		DRM_ERROR("parse panel info failed\n");
+		return ret;
+	}
+
+	ret = sprd_match_lcd_drv(panel);
+	if(ret){
+		DRM_ERROR("match lcd drv err: %s\n", lcd_name);
 		return ret;
 	}
 
@@ -811,6 +793,8 @@ static int sprd_panel_probe(struct mipi_dsi_device *slave)
 				      msecs_to_jiffies(2000));
 		panel->esd_work_pending = true;
 	}
+
+	panel->backlight_work_pending = false;
 
 	DRM_INFO("panel driver probe success\n");
 

@@ -1,0 +1,5 @@
+config  LT8911
+    tristate "use lt8911 drv"
+    default n
+    help
+      Say Y here to enable if use the mipi ic lt8911.

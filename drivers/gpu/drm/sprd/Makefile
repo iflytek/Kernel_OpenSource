@@ -14,7 +14,9 @@ obj-y += dummy/dummy_crtc.o
 obj-y += dummy/dummy_connector.o
 
 obj-y += disp_lib.o sprd_corner.o
-obj-y += sprd_bl.o
+obj-y += cabc/
+obj-y += lt8911/
+
 obj-y += dpu/
 obj-y += dsi/
 obj-y += dphy/
@@ -24,6 +26,7 @@ obj-y += sharkl3/
 obj-y += sharkl5/
 obj-y += sharkl5Pro/
 obj-y += roc1/
+obj-y += lcd/
 
 obj-$(CONFIG_DRM_SPRD_GSP) += gsp/
 
