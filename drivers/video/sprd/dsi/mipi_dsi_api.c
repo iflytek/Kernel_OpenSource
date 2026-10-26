@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2017 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -138,8 +139,8 @@ int mipi_dsi_init(struct sprd_dsi *dsi)
 	dsi_hal_int0_mask(dsi, 0xffffffff);
 	dsi_hal_int1_mask(dsi, 0xffffffff);
 	dsi_hal_cmd_mode(dsi);
-	dsi_hal_eotp_rx_en(dsi, 0);
-	dsi_hal_eotp_tx_en(dsi, 0);
+	dsi_hal_eotp_rx_en(dsi, 1);
+	dsi_hal_eotp_tx_en(dsi, 1);
 	dsi_hal_ecc_rx_en(dsi, 1);
 	dsi_hal_crc_rx_en(dsi, 1);
 	dsi_hal_bta_en(dsi, 1);

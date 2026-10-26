@@ -14,3 +14,4 @@ obj-$(CONFIG_SOC_PIKE2) += pike2/
 obj-$(CONFIG_SOC_ROC1) += roc1/
 obj-$(CONFIG_SOC_SHARKL5) += sharkl5/
 obj-$(CONFIG_SOC_SHARKL5PRO) += sharkl5pro/
+obj-$(CONFIG_LT8911) += lt8911/

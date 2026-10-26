@@ -1,8 +1,12 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2023, Anhui Yunshu Zhihui Technology Co., Ltd.
+ */
 #ifndef _BOOT_MODE_H_
 #define _BOOT_MODE_H_
 #include <common.h>
 
-#define BACKLIGHT_ON 25
+#define BACKLIGHT_ON 102
 #define BACKLIGHT_OFF 0
 #define LCD_ON 1
 #define LCD_OFF 0

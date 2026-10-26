@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2017 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -159,3 +160,19 @@ int sprd_panel_probe(void)
 
 	return 0;
 }
+
+int sprd_panel_uninit(void)
+{
+    struct panel_ops *ops = panel_drv->ops;
+
+    if (ops && ops->uninit)
+        ops->uninit();
+
+    if (ops && ops->power)
+        ops->power(false);
+
+    panel_if_uinit();
+
+    return 0;
+}
+

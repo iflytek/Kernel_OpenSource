@@ -1,3 +1,7 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2023, Anhui Yunshu Zhihui Technology Co., Ltd.
+ */
 #include <common.h>
 #include <asm/io.h>
 
@@ -14,13 +18,13 @@
 #define debugf(fmt, args...)
 #endif
 
-#define DCP_LIMIT_CUR	3000
+#define DCP_LIMIT_CUR	2000
 #define SDP_LIMIT_CUR	500
 #ifndef DCP_CHG_CUR
 #define DCP_CHG_CUR	1000
 #endif
 #define SDP_CHG_CUR	450
-#define FAST_CHG_VOL 3000
+#define FAST_CHG_VOL 2500
 
 /* 30min = 30*60*1000ms*/
 #define DEAD_DETECT_MS	(30 * 60 * 1000)
@@ -56,6 +60,8 @@ void sprdbat_lowbat_chg(void)
 	static unsigned int polling_cnt = 0;
 	static int dead_bat_flag = 0;
 
+	printf("adp_type :%d\n", adp_type);
+
 	if (!sprd_chg_ic_op)
 		return;
 
@@ -67,14 +73,21 @@ void sprdbat_lowbat_chg(void)
 		chg_cur = SDP_CHG_CUR;
 	}
 
+	if (vbat_vol < 2500) {
+			chg_cur = 150;
+			limit_cur = 200;
+			fast_chg = 0;
+	}
+
 	if (charger != adp_type) {
 		adp_type = charger;
 		debugf("adp_type changed:%d\n", adp_type);
 		sprd_chg_ic_op->chg_cmd(CHG_SET_LIMIT_CURRENT,limit_cur);
 
 		/* if battery voltage is low, we use small current to charge */
-		if (vbat_vol < FAST_CHG_VOL) {
-			chg_cur = SDP_CHG_CUR;
+		if (vbat_vol < 2500) {
+			chg_cur = 150;
+			limit_cur = 200;
 			fast_chg = 0;
 		}
 		sprd_chg_ic_op->chg_cmd(CHG_SET_CURRENT,chg_cur);

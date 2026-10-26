@@ -1,0 +1,18 @@
+if TARGET_UD710_CTG30AIR
+
+config SYS_BOARD
+	default "ud710_ctg30air"
+
+config SYS_VENDOR
+	default "spreadtrum"
+
+config SYS_SOC
+	default "roc1"
+
+config SYS_CONFIG_NAME
+	default "ud710_ctg30air"
+
+config SYS_TEXT_BASE
+	default 0x9f000000
+
+endif

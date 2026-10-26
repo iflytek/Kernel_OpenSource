@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2017 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -131,7 +132,9 @@ static int32_t sprd_dispc_resume(struct sprd_dispc *dispc)
 	ctx->is_inited = true;
 
 	//sprd_iommu_restore(&dispc->dev);
-
+#ifdef CONFIG_LT8911
+	LT8911_Config();
+#endif
 	pr_info("dispc init OK\n");
 	return 0;
 }
@@ -187,3 +190,13 @@ int sprd_dispc_probe(void)
 
 	return 0;
 }
+
+int sprd_dispc_uninit(void)
+{
+    struct sprd_dispc *dispc = &dispc_device;
+
+    sprd_dispc_suspend(dispc);
+
+    return 0;
+}
+

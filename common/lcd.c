@@ -4,6 +4,9 @@
  * (C) Copyright 2001-2002
  * Wolfgang Denk, DENX Software Engineering -- wd@denx.de
  *
+ * (C) Copyright 2023
+ * Anhui Yunshu Zhihui Technology Co., Ltd.
+ *
  * SPDX-License-Identifier:	GPL-2.0+
  */
 
@@ -221,6 +224,29 @@ int drv_lcd_init(void)
 	rc = stdio_register(&lcddev);
 
 	return (rc == 0) ? 1 : rc;
+}
+
+int drv_lcd_uninit(void)
+{
+    struct stdio_dev *lcddev;
+
+    /* if lcd is disabled, no need to uninit it again*/
+    if (!lcd_is_enabled)
+        return 0;
+
+    lcd_ctrl_uninit();
+
+    lcddev = stdio_get_by_name("lcd");
+    /* device not found */
+    if (!lcddev)
+        return -ENODEV;
+
+    list_del(&(lcddev->list));
+    free(lcddev);
+
+    lcd_is_enabled = 0;
+
+    return 0;
 }
 
 void lcd_clear(void)

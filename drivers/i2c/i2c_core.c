@@ -4,6 +4,8 @@
  * (C) Copyright 2012
  * Heiko Schocher, DENX Software Engineering, hs@denx.de.
  *
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
+ *
  * Multibus/multiadapter I2C core functions (wrappers)
  *
  * SPDX-License-Identifier:	GPL-2.0+
@@ -370,8 +372,8 @@ uint8_t i2c_reg_read(uint8_t addr, uint8_t reg)
 	i2c_read(addr, reg, 1, &buf, 1);
 
 #ifdef DEBUG
-	printf("%s: bus=%d addr=0x%02x, reg=0x%02x, val=0x%02x\n",
-	       __func__, i2c_get_bus_num(), addr, reg, buf);
+	//printf("%s: bus=%d addr=0x%02x, reg=0x%02x, val=0x%02x\n",
+	 //      __func__, i2c_get_bus_num(), addr, reg, buf);
 #endif
 
 	return buf;
@@ -386,8 +388,8 @@ void i2c_reg_write(uint8_t addr, uint8_t reg, uint8_t val)
 #endif
 
 #ifdef DEBUG
-	printf("%s: bus=%d addr=0x%02x, reg=0x%02x, val=0x%02x\n",
-	       __func__, i2c_get_bus_num(), addr, reg, val);
+	//printf("%s: bus=%d addr=0x%02x, reg=0x%02x, val=0x%02x\n",
+	//       __func__, i2c_get_bus_num(), addr, reg, val);
 #endif
 
 	i2c_write(addr, reg, 1, &val, 1);

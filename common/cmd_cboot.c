@@ -1,3 +1,7 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2023, Anhui Yunshu Zhihui Technology Co., Ltd.
+ */
 #include <common.h>
 #include <command.h>
 #include <linux/types.h>
@@ -98,10 +102,11 @@ boot_mode_enum_type get_mode_from_bat_low(void)
 	  if(charger_connected()) {
 #endif
 		  debugf("cboot:low battery,charging...\n");
-		  sprdbat_show_chglogo();
+		  sprdbat_show_chglogo(true);
 		  sprdbat_lowbat_chg();
 		  mdelay(SPRDBAT_CHG_POLLING_T);
 	  }else{
+		  sprdbat_show_chglogo(false);
 		  debugf("cboot:low battery and shutdown\n");
 		  return CMD_POWER_DOWN_DEVICE;
 	  }
@@ -219,7 +224,11 @@ boot_mode_enum_type  get_mode_from_charger(void)
 {
 	if (charger_connected()) {
 		debugf("get mode from charger\n");
+#ifdef CONFIG_NO_CHARGE
+		return CMD_NORMAL_MODE;
+#else
 		return CMD_CHARGE_MODE;
+#endif
 	} else {
 		return CMD_UNDEFINED_MODE;
 	}

@@ -1,3 +1,7 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2023, Anhui Yunshu Zhihui Technology Co., Ltd.
+ */
 #ifndef _LOADER_COMMON_H_
 #define _LOADER_COMMON_H_
 
@@ -28,7 +32,7 @@ extern unsigned char raw_header[8192];
 
 #define SPL_PART "spl"
 #define LOGO_PART "logo"
-#define CHARGER_LOGO_PART "chargelogo"
+#define CHARGER_LOGO_PART "lowbatterylogo"
 #define BOOT_PART "boot"
 #define RECOVERY_PART "recovery"
 #define FACTORY_PART "prodnv"

@@ -24,3 +24,5 @@ obj-$(CONFIG_LCD_NT36525B_V2_BOE_MIPI_HDP) += lcd_nt36525b_v2_boe_mipi_hdp.o
 obj-$(CONFIG_LCD_ILI9882N_BOE_MIPI_HDP) += lcd_ili9882n_boe_mipi_hdp.o
 obj-$(CONFIG_LCD_ILI9882C_BOE_MIPI_HDP) += lcd_ili9882c_boe_mipi_hdp.o
 obj-$(CONFIG_LCD_OTA7290B_DX101CV_MIPI_HD) +=lcd_ota7290b_dx101cv_mipi_hd.o
+obj-$(CONFIG_LCD_NV160WUM_NH0_MIPI_HD) += lcd_nv160wum_nh0_option_mipi_hd.o
+obj-$(CONFIG_LCD_TV133WUM_NW0_MIPI_HD) += lcd_tv133wum_nw0_option_mipi_hd.o
