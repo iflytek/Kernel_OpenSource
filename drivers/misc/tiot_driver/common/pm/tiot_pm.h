@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Power Manager module header. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-27, Create file. \n
  */
@@ -37,6 +37,7 @@ typedef enum {
     TIOT_PM_TAG_CAN_WORK  = ((uint16_t)1 << 2),  /*!< Low power can work tag. */
     TIOT_PM_TAG_CAN_SLEEP = ((uint16_t)1 << 3),  /*!< Low power can sleep tag. */
     TIOT_PM_TAG_CAN_WAKEUP = ((uint16_t)1 << 4), /*!< Low power can wakeup tag. */
+    TIOT_PM_TAG_CAN_ALLOW_SLEEP = ((uint16_t)1 << 5), /*!< Low power can allow sleep tag. */
     TIOT_PM_TAG_MAX = (uint16_t)0xFFFF           /* PM tag max. */
 } tiot_pm_tag;
 
@@ -48,12 +49,20 @@ typedef enum {
     TIOT_PM_STATE_POWEROFF = TIOT_PM_TAG_POWEROFF,    /*!< Power off state. */
     TIOT_PM_STATE_POWERON = TIOT_PM_TAG_POWERON,      /*!< Power on state. */
     /* Low power states */
-    /*!< Low power init state, can work. */
-    TIOT_PM_STATE_INIT = TIOT_PM_TAG_POWERON | TIOT_PM_TAG_CAN_WORK,
-    /*!< Low power work state, can sleep. */
-    TIOT_PM_STATE_WORK = TIOT_PM_TAG_POWERON | TIOT_PM_TAG_CAN_SLEEP,
-    /*!< Low power sleep state, can sleep, can be waked up. */
-    TIOT_PM_STATE_SLEEP = TIOT_PM_TAG_POWERON | TIOT_PM_TAG_CAN_WORK | TIOT_PM_TAG_CAN_WAKEUP
+    /*!< Low power init state, can work, can sleep. */
+    TIOT_PM_STATE_INIT = TIOT_PM_TAG_POWERON | TIOT_PM_TAG_CAN_WORK | TIOT_PM_TAG_CAN_SLEEP,
+    /*!< Low power work state, can sleep, can allow sleep. */
+    /*!< Host: WORK -> SLEEPING -> SLEEP (正常睡眠流程，等待sleep ack)
+               WORK -> SLEEP (非S3状态，不等待sleep ack)
+       Device: WORK -> SLEEPING -> SLEEP (Device主动请求睡眠)
+               WORK -> SLEEP (S3状态，Host强制要求睡眠) */
+    TIOT_PM_STATE_WORK = TIOT_PM_TAG_POWERON | TIOT_PM_TAG_CAN_SLEEP | TIOT_PM_TAG_CAN_ALLOW_SLEEP,
+    /*!< Low power sleep state, can work, can be waked up. */
+    TIOT_PM_STATE_SLEEP = TIOT_PM_TAG_POWERON | TIOT_PM_TAG_CAN_WORK | TIOT_PM_TAG_CAN_WAKEUP,
+    /*!< Low power waking state, can be waked up. */
+    TIOT_PM_STATE_WAKING = TIOT_PM_TAG_POWERON | TIOT_PM_TAG_CAN_WAKEUP,
+    /*!< Low power sleeping state, can allow sleep. */
+    TIOT_PM_STATE_SLEEPING = TIOT_PM_TAG_POWERON | TIOT_PM_TAG_CAN_SLEEP
 } tiot_pm_state;
 
 /**
@@ -63,14 +72,21 @@ typedef enum {
     /* OUTPUT */
     TIOT_PM_EVENT_POWEROFF,       /*!< Power off. */
     TIOT_PM_EVENT_POWERON,        /*!< Power on. */
-    TIOT_PM_EVENT_WAKEUP,         /*!< Host wakeup device. */
+    TIOT_PM_EVENT_WAKEUP,         /*!< Host: wakeup device.
+                                     Device: wakeup host(pull up dev_wkup_host gpio). */
     /* INPUT，for host to manage device lowpower */
-    TIOT_PM_EVENT_REQUEST_SLEEP,  /*!< Device request sleep. */
-    TIOT_PM_EVENT_WAKEUP_ACK,     /*!< Device wakeup host. */
+    TIOT_PM_EVENT_WAKEUP_ACK,     /*!< Host: send disallow sleep cmd to ack(device wakeup host).
+                                     Device: handle the ack of disallow sleep cmd. */
+    TIOT_PM_EVENT_REQUEST_SLEEP,  /*!< Host: send allow sleep cmd.
+                                     Device: send request sleep cmd to request sleep. */
+    TIOT_PM_EVENT_SLEEP_ACK,      /*!< Host: handle the ack of allow sleep cmd.
+                                     Device: pull down dev_wkup_host gpio to ack (host allow sleep cmd). */
+    TIOT_PM_EVENT_REQUEST_SLEEP_ACK, /*!< Combine TIOT_PM_EVENT_REQUEST_SLEEP and TIOT_PM_EVENT_SLEEP_ACK */
     TIOT_PM_EVENT_REPORT_WORK,    /*!< Device transmit port report message. */
     /* Vote */
     TIOT_PM_EVENT_WORK_VOTE_UP,   /*!< Host keep device at work state. */
     TIOT_PM_EVENT_WORK_VOTE_DOWN, /*!< Host not keep device at work state. */
+    TIOT_PM_EVENT_BACK_TO_WORK,   /*!< Device no recv allow sleep. */
     TIOT_PM_EVENT_MAX
 } tiot_pm_event;
 
@@ -106,6 +122,7 @@ typedef struct _tiot_pm {
     uint16_t state;                        /*!< Current PM state. */
     uint16_t work_vote;                    /*!< Host require device work vote. */
     const uint32_t *pm_info;               /*!< PM board info, pin indexs. */
+    osal_wait state_wait;                  /*!< PM state wait, used for wait some state. */
     tiot_circ_queue_t event_queue;         /*!< PM event queue for syncing events. */
     /*!< PM event queue buffer. */
     tiot_pm_event event_queue_buff[TIOT_PM_EVENT_BUFF_MAX];
@@ -135,6 +152,26 @@ int32_t tiot_pm_init(tiot_pm *pm, const uint32_t *pm_info,
  *         non-zero if FAIL.
  */
 int32_t tiot_pm_set_event(tiot_pm *pm, tiot_pm_event event);
+
+/**
+ * @brief  PM control block wait for state.
+ * @param  [in]  pm    PM control block.
+ * @param  [in]  state PM state，caller must ensure state is valid.
+ * @param  [in]  wait_timeout Wait timeout, shound not be too long.
+ * @return negative if wait state fail;
+ *         zero if wait state timeout;
+ *         postive if wait state OK.
+ */
+int32_t tiot_pm_wait_state(tiot_pm *pm, uint16_t state, uint32_t wait_timeout);
+
+/**
+ * @brief  PM send sys msg.
+ * @param  [in]  pm      PM control block.
+ * @param  [in]  sys_msg PM sys msg to be sent.
+ * @return zero if OK;
+ *         non-zero if FAIL.
+ */
+int32_t tiot_pm_send_sys_msg(tiot_pm *pm, uint8_t sys_msg);
 
 /**
  * @brief  PM control block deinit.

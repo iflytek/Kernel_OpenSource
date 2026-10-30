@@ -3,6 +3,7 @@
  * Copyright (C) Rockchip Electronics Co.Ltd
  * Author:
  *      Guochun Huang <hero.huang@rock-chips.com>
+ * Copyright (C) 2022-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/clk.h>
@@ -1272,7 +1273,11 @@ static const struct hsfreq_range samsung_cphy_rx_hsfreq_ranges[] = {
 static void samsung_mipi_dcphy_bias_block_enable(struct samsung_mipi_dcphy *samsung,
 						 struct csi2_dphy *csi_dphy)
 {
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	u32 bias_con2 = 0x3243;
+#else
 	u32 bias_con2 = 0x3223;
+#endif
 
 	if (csi_dphy &&
 	    csi_dphy->dphy_param.lp_vol_ref != 3 &&
@@ -1291,9 +1296,13 @@ static void samsung_mipi_dcphy_bias_block_enable(struct samsung_mipi_dcphy *sams
 	 * dphy: 400mv
 	 * cphy: 530mv
 	 */
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	regmap_update_bits(samsung->regmap, BIAS_CON4, I_MUX_SEL_MASK, I_MUX_SEL(2));
+#else
 	if (samsung->c_option)
 		regmap_update_bits(samsung->regmap, BIAS_CON4,
 				   I_MUX_SEL_MASK, I_MUX_SEL(2));
+#endif
 }
 
 static void samsung_mipi_dcphy_bias_block_disable(struct samsung_mipi_dcphy *samsung)

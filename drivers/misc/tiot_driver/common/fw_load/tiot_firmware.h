@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT firmware load module. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-12-05, Create file. \n
  */
@@ -25,6 +25,10 @@ extern "C" {
  * @{
  */
 
+#ifdef CONFIG_FILE_BY_ARRAY
+#define TIOT_FW_FILE_ARRAY_CFG_NAME   "cfg"
+#endif
+
 typedef enum {
     TIOT_FW_LOAD_RET_ERR = -1,
     TIOT_FW_LOAD_RET_OK = 0,
@@ -43,12 +47,13 @@ typedef enum {
         |       2bytes      | Nbytes |
         | [12:15] | [0:11]  |        |
 */
+
 /**
- * @brief  TIoT firmware infos.
+ * @brief  TIoT firmware extended infos.
  */
 typedef struct {
-    tiot_board_fw_info board_info;  /*!< Board firmware info, curently config file path. */
-} tiot_fw_info;
+    uint32_t file_len; /*!< img file size */
+} tiot_fw_ext_version1;
 
 struct _tiot_fw;
 
@@ -66,7 +71,6 @@ typedef struct {
  * @brief  TIoT firmware object.
  */
 typedef struct _tiot_fw {
-    tiot_fw_info info;             /*!< Firmware info, config file and firmware files. */
     const tiot_fw_ops *ops;        /*!< Firmware ops. */
     tiot_file *fw_file;            /*!< Firmware file pointer. */
     uint32_t cur_offset;           /*!< Firmware file offset. */
@@ -75,19 +79,21 @@ typedef struct _tiot_fw {
 /**
  * @brief  TIoT firmware object init.
  * @param  [in]  fw           TIoT firmware object.
- * @param  [in]  board_info   Board firmware info, curently config file path.
- * @param  [in]  exec_cbs     Firmware command execute callbacks.
+ * @param  [in]  ops     Firmware command execute callbacks.
  * @return if OK return 0, else return -1.
  */
-int32_t tiot_firmware_init(tiot_fw *fw, tiot_board_fw_info *board_info, const tiot_fw_ops *ops);
+int32_t tiot_firmware_init(tiot_fw *fw, const tiot_fw_ops *ops);
 
 /**
  * @brief  TIoT firmware start load process.
  * @param  [in]  fw TIoT firmware object.
+ * @param  [in]  file_path TIoT firmware load file path.
+ * @param  [in]  file_name TIoT firmware load file name.
  * @param  [in/out] fw_cmd_info TIoT firmware load command info.
  * @return if OK return 0, else return -1.
  */
-int32_t tiot_firmware_load(tiot_fw *fw);
+int32_t tiot_firmware_load(tiot_fw *fw, const tiot_file_path *file_path, const char *file_name);
+
 
 /**
  * @}

@@ -587,6 +587,14 @@ config INPUT_RK805_PWRKEY
 	  To compile this driver as a module, choose M here: the module will be
 	  called rk805_pwrkey.
 
+config RK805_PWRKEY_NO_PANIC
+	tristate "Don't trigger a panic when press power key by certain pattern on Rockchip platform"
+	depends on INPUT_RK805_PWRKEY
+	help
+	  Select this option to enable panic triggering when press key by a certain pattern.
+
+	  If unsure, say N.
+
 config INPUT_GPIO_ROTARY_ENCODER
 	tristate "Rotary encoders connected to GPIO pins"
 	depends on GPIOLIB || COMPILE_TEST

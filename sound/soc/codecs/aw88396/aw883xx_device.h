@@ -2,6 +2,7 @@
  * aw883xx_device.h   aw883xx codec driver
  *
  * Copyright (c) 2020 AWINIC Technology CO., LTD
+ * Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *  Author: Bruce zhao <zhaolei@awinic.com>
  *
@@ -531,6 +532,8 @@ struct aw_device {
 	uint32_t dsp_cfg_len;
 	uint8_t fw_status;	/*load cfg status*/
 	uint8_t crc_type;
+
+	bool is_suspend_happened;
 
 	struct aw_sec_data_desc crc_dsp_cfg;
 	struct aw_prof_info prof_info;

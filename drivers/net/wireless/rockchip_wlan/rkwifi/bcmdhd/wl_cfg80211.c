@@ -9195,10 +9195,7 @@ wl_cfg80211_send_action_frame(struct wiphy *wiphy, struct net_device *dev,
 		cfg->afx_hdl->peer_chan = WL_INVALID;
 
 		if (wl_cfg80211_af_searching_channel(cfg, dev) == WL_INVALID) {
-			//#ifdef VENDOR_EDIT
-			//lqzhang7@iflytek.com, p2p connect speed is slow  ,20220816
 			config_af_params.max_tx_retry = 100;
-			//#endif VENDOR_EDIT
 			WL_ERR(("8.19patch couldn't find peer's channel.\n"));
 			wl_cfgp2p_print_actframe(true, action_frame->data, action_frame->len,
 				af_params->channel);
@@ -9272,14 +9269,11 @@ wl_cfg80211_send_action_frame(struct wiphy *wiphy, struct net_device *dev,
 		//WL_ERR(("Failed to send Action Frame(retry %d)\n", tx_retry));
 		WL_ERR(("Failed to send Action Frame(retry %d/%d)\n", tx_retry,config_af_params.max_tx_retry));
 	}
-	//#ifdef VENDOR_EDIT
-	//lqzhang7@iflytek.com, p2p connect speed is slow  ,20220816
 	else
 	{
 		WL_ERR(("Failed to send Action Frame(retry %d/%d)\n", tx_retry,config_af_params.max_tx_retry));
 	}
 	WL_ERR(("Complete to send action frame\n"));
-	//#endif VENDOR_EDIT
 exit:
 	/* Clear SENDING_ACT_FRM after all sending af is done */
 	wl_clr_drv_status(cfg, SENDING_ACT_FRM, dev);

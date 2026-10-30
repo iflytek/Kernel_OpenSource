@@ -2,9 +2,9 @@
 /*
  * Copyright (c) 2019 Fuzhou Rockchip Electronics Co., Ltd
  * Author: Finley Xiao <finley.xiao@rock-chips.com>
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
-#include <dt-bindings/soc/rockchip-system-status.h>
 #include <linux/clk-provider.h>
 #include <linux/cpu.h>
 #include <linux/cpufreq.h>

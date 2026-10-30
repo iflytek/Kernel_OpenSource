@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT device controller header. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-17, Create file. \n
  */
@@ -60,6 +60,7 @@ typedef struct {
     int32_t (* write)(struct _tiot_controller *ctrl, const uint8_t *data,
                       uint32_t len, const tiot_xfer_tx_param *param);
     int32_t (* read)(struct _tiot_controller *ctrl, uint8_t *buff, uint32_t buff_len, const tiot_xfer_rx_param *param);
+    int32_t (* pm_ctrl)(struct _tiot_controller *ctrl, uint8_t cmd);
 } tiot_controller_ops;
 
 /**
@@ -74,7 +75,6 @@ typedef struct _tiot_controller {
     tiot_controller_ops ops;           /*!< Controller ops, open, close, write, read. */
     volatile uint32_t open_count;      /*!< open count. */
     osal_mutex open_mutex;             /*!< open state mutex. */
-    volatile bool if_downloading;
 } tiot_controller;
 
 /**

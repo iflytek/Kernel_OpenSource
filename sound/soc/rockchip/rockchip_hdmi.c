@@ -3,6 +3,7 @@
  * Rockchip machine ASoC driver for Rockchip HDMI audio
  *
  * Copyright (C) 2021 Rockchip Electronics Co., Ltd
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Authors: XiaoTan Luo <lxt@rock-chips.com>
  *
@@ -227,6 +228,9 @@ static int rk_hdmi_probe(struct platform_device *pdev)
 
 	codecs = devm_kcalloc(&pdev->dev, idx,
 			      sizeof(*codecs), GFP_KERNEL);
+	if (!codecs)
+		return -ENOMEM;
+
 	rk_data->dai.codecs = codecs;
 	rk_data->dai.num_codecs = idx;
 	idx = 0;

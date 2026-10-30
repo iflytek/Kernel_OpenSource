@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2013, NVIDIA Corporation.  All rights reserved.
+ * Copyright (C) 2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -104,6 +105,17 @@ struct drm_panel_funcs {
 	 */
 	int (*unprepare)(struct drm_panel *panel);
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	/**
+	 * @xfer:
+	 *
+	 * send initial cmds to panel
+	 *
+	 * This function is optional.
+	 */
+	int (*xfer)(struct drm_panel *panel, bool on);
+#endif
+
 	/**
 	 * @get_modes:
 	 *
@@ -185,6 +197,9 @@ int drm_panel_unprepare(struct drm_panel *panel);
 
 int drm_panel_enable(struct drm_panel *panel);
 int drm_panel_disable(struct drm_panel *panel);
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+int drm_panel_xfer(struct drm_panel *panel, bool on);
+#endif
 
 int drm_panel_get_modes(struct drm_panel *panel, struct drm_connector *connector);
 

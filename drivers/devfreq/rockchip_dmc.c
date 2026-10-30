@@ -4,10 +4,10 @@
  *
  * Copyright (c) 2021 Rockchip Electronics Co. Ltd.
  * Author: Finley Xiao <finley.xiao@rock-chips.com>
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <dt-bindings/clock/rockchip-ddr.h>
-#include <dt-bindings/soc/rockchip-system-status.h>
 #include <drm/drm_modeset_lock.h>
 #include <linux/arm-smccc.h>
 #include <linux/clk.h>
@@ -2072,12 +2072,10 @@ static __maybe_unused int rk3588_dmc_init(struct platform_device *pdev,
 		ddr_psci_param->wait_mode = 0;
 
 	res = sip_smc_dram(SHARE_PAGE_TYPE_DDR, 0, ROCKCHIP_SIP_CONFIG_DRAM_GET_STALL_TIME);
-	if (res.a0) {
-		dev_err(dmcfreq->dev, "rockchip_sip_config_dram_get_stall_time error:%lx\n",
-			res.a0);
-		return -ENOMEM;
-	}
-	dmcfreq->info.stall_time_ns = (unsigned int)res.a1;
+	if (res.a0)
+		dev_err(dmcfreq->dev, "Current ATF unsupported get_stall_time\n");
+	else
+		dmcfreq->info.stall_time_ns = (unsigned int)res.a1;
 
 	dmcfreq->set_auto_self_refresh = rockchip_ddr_set_auto_self_refresh;
 

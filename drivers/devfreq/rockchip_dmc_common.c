@@ -4,6 +4,7 @@
  *
  * Copyright (c) 2021 Rockchip Electronics Co. Ltd.
  * Author: Finley Xiao <finley.xiao@rock-chips.com>
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/module.h>
@@ -190,6 +191,14 @@ int rockchip_dmcfreq_bandwidth_request(struct dmcfreq_bandwidth_info *bw_info,
 	return 0;
 }
 EXPORT_SYMBOL(rockchip_dmcfreq_bandwidth_request);
+unsigned int rockchip_dmcfreq_get_stall_time_ns(void)
+{
+	if (!common_info)
+		return 0;
+
+	return common_info->stall_time_ns;
+}
+EXPORT_SYMBOL(rockchip_dmcfreq_get_stall_time_ns);
 
 MODULE_AUTHOR("Finley Xiao <finley.xiao@rock-chips.com>");
 MODULE_DESCRIPTION("rockchip dmcfreq driver with devfreq framework");

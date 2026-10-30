@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2024-2024. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2024-2024. All rights reserved.
  *
  * Description: TIoT Packet Manager. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2024-01-13, Create file. \n
  */
@@ -26,6 +26,8 @@ extern "C" {
  * @ingroup  tiot_common_transfer_packet_handle_tiot_packet
  * @{
  */
+
+#define TIOT_PACKET_QUEUE_RX_WAITING    0x1
 
 /**
  * @brief  TIOT Complete Packet, simple replace for skb_queue.
@@ -52,14 +54,16 @@ typedef struct {
     tiot_circ_queue_t queue;
     const tiot_packet *queue_nodes;
     uint16_t queue_size;
+    uint8_t flags;
     tiot_packet active_node;
+    osal_wait rx_wait;
 } tiot_packet_queue;
 
 typedef uint16_t (* tiot_packet_match_func)(uint32_t msg_type);
 
 typedef struct {
     const tiot_packet_queue *queues;
-    const uint16_t queue_num;
+    uint16_t queue_num;
     tiot_packet_match_func match;
 } tiot_packet_manager;
 
@@ -107,22 +111,26 @@ void tiot_packet_queue_deinit(tiot_packet_queue *queue);
  */
 tiot_packet *tiot_packet_manager_get_packet(tiot_packet_manager *manager, uint16_t queue_id);
 
-static inline void tiot_packet_queue_init(tiot_packet_queue *queue)
+/**
+ * @if Eng
+ * @brief  init packet manager.
+ * @param  manager Packet manager.
+ * @else
+ * @brief  初始化包包管理器。
+ * @param  manager 包管理器。
+ * @endif
+ */
+int32_t tiot_packet_manager_init(tiot_packet_manager *manager);
+
+static inline int32_t tiot_packet_queue_init(tiot_packet_queue *queue)
 {
     const uint32_t queue_mem_size = queue->queue_size * sizeof(tiot_packet);
     tiot_circ_queue_init(&queue->queue, queue->queue_size, sizeof(tiot_packet), (uintptr_t)queue->queue_nodes);
     (void)memset_s((void *)queue->queue_nodes, queue_mem_size, 0, queue_mem_size);
     (void)memset_s((void *)&queue->active_node, sizeof(tiot_packet), 0, sizeof(tiot_packet));
-}
-
-static inline int32_t tiot_packet_manager_init(tiot_packet_manager *manager)
-{
-    uint16_t i;
-    if (manager->match == NULL) {
+    queue->flags = 0;
+    if (osal_wait_init(&queue->rx_wait) != OSAL_SUCCESS) {
         return -1;
-    }
-    for (i = 0; i < manager->queue_num; i++) {
-        tiot_packet_queue_init((tiot_packet_queue *)&(manager->queues[i]));
     }
     return 0;
 }
@@ -154,7 +162,7 @@ static inline void tiot_packet_manager_enqueue_packet(tiot_packet_manager *manag
         return;
     }
     if (tiot_circ_queue_enqueue(&queue->queue, (uintptr_t)&queue->active_node) != 0) {
-        tiot_print_err("[TIoT:rx]circ queue no space.\r\n");
+        tiot_print_err("[TIoT:rx]circ queue [%d] no space.\r\n", queue_id);
 #ifdef CONFIG_BOARD_DYNAMIC_ALLOC
         tiot_packet_free_packet(&queue->active_node);
 #endif
@@ -190,19 +198,6 @@ static inline int32_t tiot_packet_manager_has_data(tiot_packet_manager *manager,
         return 0;
     }
     return (tiot_circ_queue_empty(&queue->queue) == 0);
-}
-
-static inline int32_t tiot_packet_manager_need_wakeup_wait(tiot_packet_manager *manager)
-{
-    int32_t check;
-    uint16_t i;
-    for (i = 0; i < manager->queue_num; i++) {
-        check = (tiot_packet_manager_has_data(manager, i) != 0);
-        if (check != 0) {
-            break;
-        }
-    }
-    return check;
 }
 
 /**

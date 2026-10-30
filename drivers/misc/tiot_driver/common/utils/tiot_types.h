@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT types. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-06-01, Create file. \n
  */

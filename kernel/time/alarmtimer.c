@@ -9,6 +9,7 @@
  * interface.
  *
  * Copyright (C) 2010 IBM Corperation
+ * Copyright (C) 2023-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: John Stultz <john.stultz@linaro.org>
  */
@@ -62,10 +63,6 @@ static DEFINE_SPINLOCK(freezer_delta_lock);
 static struct rtc_timer		rtctimer;
 static struct rtc_device	*rtcdev;
 static DEFINE_SPINLOCK(rtcdev_lock);
-
-static bool current_test_mode;
-module_param(current_test_mode, bool, S_IRUGO | S_IWUSR);
-MODULE_PARM_DESC(debug, "It's current test mode, make device enter deepsleep more faster");
 
 /**
  * alarmtimer_get_rtcdev - Return selected rtcdevice
@@ -284,24 +281,10 @@ static int alarmtimer_suspend(struct device *dev)
 	if (min == 0)
 		return 0;
 
-	//#ifdef VENDOR_EDIT
-	//xhmeng2 add for rk patch for zaowanting alarm not exact 20230331
-	if (unlikely(current_test_mode)) {
-		printk("It's current test mode, skip alarm and dont wake up device!\n");
-	} else {
-		if (ktime_to_ns(min) < 60 * NSEC_PER_SEC) {
-			pm_wakeup_event(dev, (ktime_to_ns(min) / 1000000) + 2000);
-			return -EBUSY;
-		}
-	}
-	//#else
-	/*
 	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
 		pm_wakeup_event(dev, 2 * MSEC_PER_SEC);
 		return -EBUSY;
 	}
-	*/
-	//#endif VENDOR_EDIT
 
 	trace_alarmtimer_suspend(expires, type);
 

@@ -3,6 +3,7 @@
  * Chrager driver for Sgm4154x
  *
  * Copyright (c) 2022 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Xu Shengfei <xsf@rock-chips.com>
  */
@@ -56,6 +57,7 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 #define SGM4154x_HIZ_EN			BIT(7)
 #define SGM4154x_TERM_EN		BIT(7)
 #define SGM4154x_VAC_OVP_MASK		GENMASK(7, 6)
+#define SGM4154x_VAC_OVP_SHIFT		6
 #define SGM4154x_DPDM_ONGOING		BIT(7)
 #define SGM4154x_VBUS_GOOD		BIT(7)
 
@@ -187,6 +189,13 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 
 #define SGM4154x_PFM_DIS		BIT(7)
 
+enum SGM415XX_OVP_STATE {
+	OVP_5V5,
+	OVP_6V5,
+	OVP_10V5,
+	OVP_14V,
+};
+
 struct sgm4154x_init_data {
 	int ichg;	/* charge current */
 	int ilim;	/* input current */
@@ -236,6 +245,9 @@ struct sgm4154x_device {
 	bool watchdog_enable;
 	struct workqueue_struct *sgm_monitor_wq;
 	struct delayed_work sgm_delay_work;
+
+	/* charge vbus OVP state */
+	enum SGM415XX_OVP_STATE ovp_state;
 };
 
 /* SGM4154x REG06 BOOST_LIM[5:4], uV */
@@ -253,6 +265,36 @@ enum SGM4154x_VINDPM_OS {
 	VINDPM_OS_7500mV,
 	VINDPM_OS_10500mV,
 };
+
+static int sgm4154x_check_charge_bus_ovp(struct sgm4154x_device *sgm)
+{
+	int reg_val;
+	int ret;
+
+	ret = regmap_read(sgm->regmap, SGM4154x_CHRG_CTRL_6, &reg_val);
+	if (ret) {
+		dev_err(sgm->dev, "%s, Fail to read reg6!\n", __func__);
+		return ret;
+        }
+
+	if (((reg_val & SGM4154x_VAC_OVP_MASK) >>
+	     SGM4154x_VAC_OVP_SHIFT) == sgm->ovp_state)
+	{
+		DBG("%s, ovp_state is ready\n", __func__);
+		return 0;
+	}
+
+	reg_val = sgm->ovp_state << SGM4154x_VAC_OVP_SHIFT;
+
+	ret = regmap_update_bits(sgm->regmap,
+				 SGM4154x_CHRG_CTRL_6,
+				 SGM4154x_VAC_OVP_MASK,
+				 reg_val);
+	if (ret)
+		dev_err(sgm->dev, "set charge bus ovp error!\n");
+
+	return ret;
+}
 
 static int sgm4154x_set_term_curr(struct sgm4154x_device *sgm, int uA)
 {
@@ -518,9 +560,12 @@ static int sgm4154x_set_watchdog_timer(struct sgm4154x_device *sgm, int time)
 
 	return ret;
 }
+
 static int sgm4154x_enable_charger(struct sgm4154x_device *sgm)
 {
 	int ret;
+
+	sgm4154x_check_charge_bus_ovp(sgm);
 
 	ret = regmap_update_bits(sgm->regmap,
 				 SGM4154x_CHRG_CTRL_1,
@@ -608,7 +653,7 @@ static int sgm4154x_set_vac_ovp(struct sgm4154x_device *sgm)
 	int reg_val;
 	int ret;
 
-	reg_val = 0xFF & SGM4154x_VAC_OVP_MASK;
+	reg_val = sgm->ovp_state << SGM4154x_VAC_OVP_SHIFT;
 
 	ret = regmap_update_bits(sgm->regmap,
 				 SGM4154x_CHRG_CTRL_6,
@@ -944,7 +989,7 @@ static char *sgm4154x_charger_supplied_to[] = {
 
 static struct power_supply_desc sgm4154x_power_supply_desc = {
 	.name = "sgm4154x-charger",
-	.type = POWER_SUPPLY_TYPE_USB,
+	.type = POWER_SUPPLY_TYPE_UNKNOWN,
 	.properties = sgm4154x_power_supply_props,
 	.num_properties = ARRAY_SIZE(sgm4154x_power_supply_props),
 	.get_property = sgm4154x_charger_get_property,
@@ -1088,6 +1133,9 @@ static int sgm4154x_hw_init(struct sgm4154x_device *sgm)
 		if (ret)
 			goto err_out;
 	}
+
+	/* config default ovp state */
+	sgm->ovp_state = OVP_14V;
 	ret = sgm4154x_set_vac_ovp(sgm);
 	if (ret)
 		goto err_out;

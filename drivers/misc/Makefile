@@ -60,3 +60,4 @@ obj-$(CONFIG_HISI_HIKEY_USB)	+= hisi_hikey_usb.o
 obj-$(CONFIG_UID_SYS_STATS)	+= uid_sys_stats.o
 obj-$(CONFIG_RK803)		+= rk803.o
 obj-$(CONFIG_TIOT_BS21)		+= tiot_driver/
+obj-$(CONFIG_SGM42622B)		+= sgm42622b.o

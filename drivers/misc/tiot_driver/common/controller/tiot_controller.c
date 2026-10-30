@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT device controller. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-17, Create file. \n
  */
@@ -16,13 +16,13 @@
 
 int32_t tiot_controller_init(tiot_controller *ctrl, tiot_controller_info *info)
 {
-    if ((ctrl == NULL) || (ctrl->state == TIOT_CONTROLLER_INIT)) {
-        return -1;
-    }
-
     int32_t ret;
     tiot_board_info *board_info = info->board_info;
     const tiot_device_info *device_info = info->dev_info;
+
+    if ((ctrl == NULL) || (ctrl->state == TIOT_CONTROLLER_INIT)) {
+        return -1;
+    }
 
     /***** 软件初始化 *****/
     /* 初始化open状态互斥锁. */
@@ -39,9 +39,8 @@ int32_t tiot_controller_init(tiot_controller *ctrl, tiot_controller_info *info)
         goto pm_init_fail;
     }
 
-    /* 注册：1) 固件信息，包括固件路径/数组地址，依据产品不同而不同.
-             2）固件加载回调，加载前 + 加载后，用于注册不同加载协议或设置波特率等，依据芯片不同而不同. */
-    ret = tiot_firmware_init(&ctrl->firmware, &board_info->fw_info, &device_info->exec_cbs);
+    /* 注册：1）固件加载回调，加载前 + 加载后，用于注册不同加载协议或设置波特率等，依据芯片不同而不同. */
+    ret = tiot_firmware_init(&ctrl->firmware, &device_info->exec_cbs);
     if (ret != 0) {
         goto fw_init_fail;
     }
@@ -92,11 +91,12 @@ int32_t tiot_controller_open(tiot_controller *ctrl, void *param)
         /* 重复调用open仅添加计数. */
         goto out;
     }
-    ctrl->state = TIOT_CONTROLLER_OPENING; /* 中间状态，受mutex锁保护，不需要在open内判断。*/
+    ctrl->state = TIOT_CONTROLLER_OPENING; /* 中间状态，受mutex锁保护，不需要在open内判断. */
     if (ctrl->ops.open(ctrl, param) != 0) {
         ctrl->open_count--;
         ctrl->state = TIOT_CONTROLLER_INIT;
         ret = -1;
+        goto out;
     }
     ctrl->state = TIOT_CONTROLLER_OPEN;
 out:

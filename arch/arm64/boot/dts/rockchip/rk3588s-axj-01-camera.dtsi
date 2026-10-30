@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  */
 
@@ -168,52 +169,23 @@
 	};
 };
 
+&rkispp0_vir0{
+       status = "okay";
+};
+
+&rkispp0 {
+       status = "okay";
+};
+
+&fec0_mmu {
+       status = "okay";
+};
+
 &i2c5 {
 	status = "okay";
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c5m3_xfer>;
 	//clock-frequency=<400000>;
-
-	cn3927v: cn3927v@c {
-		compatible = "chipnext,cn3927v";
-		status = "disabled";
-		reg = <0x0c>;
-	//	avdd-supply = <&afvdd2v8_48m>;
-		rockchip,vcm-max-current = <1023>; // max 1023dac output current
-		rockchip,vcm-start-current = <236>; // starting current
-		rockchip,vcm-rated-current = <370>; // rate current
-		/* normal mode parameters */
-		/* S[3:2]: Codes per step, S[1:0]: Step period */
-		rockchip,vcm-step-mode = <0x8>;
-		/* Enhanced Dual Level Control Mode: 0/1 */
-		rockchip,vcm-edlc-enable = <0>;
-		/* Dual level control: 0/1 */
-		rockchip,vcm-dlc-enable = <0>;
-		/* MCLK[1:0]: 0b00~0b11 */
-		rockchip,vcm-mclk = <1>;
-		/* T_SRC[4:0] */
-		rockchip,vcm-t-src = <0>;
-		/* advanced mode parameters */
-		rockchip,vcm-adcanced-mode = <1>;
-		/* SAC_MODE[3:0]:0000~1110 */
-		rockchip,vcm-sac-mode = <0x03>;
-		/* SACT[6:0]: SAC time selection */
-		rockchip,vcm-sac-time = <0x50>;
-		/* PRESC[1:0]: Prescaler (SAC Period Divider) */
-		rockchip,vcm-prescl = <0x01>;
-		/* NRC(Noise Reduction Control) EN: 0:Direct mode 1:NRC mode */
-		//rockchip,vcm-nrc-en = <0>;
-		/* NRC_MODE: 0:NRC start; 1: NRC landing */
-		//rockchip,vcm-nrc-mode = <1>;
-		/* PRESET[7:0]: NRC Current Setting */
-		//rockchip,vcm-nrc-preset = <>;
-		/* NRC_INF[1:0]: NRC inflection point */
-		//rockchip,vcm-nrc-infl = <0x01>;
-		/* NRC_TIME: NRC Operation Time: 0 or 1 */
-		//rockchip,vcm-nrc-time = <0>;
-		rockchip,camera-module-index = <0>;
-		rockchip,camera-module-facing = "back";
-	};
 
 	ov08d10: ov08d10@36 {
 		compatible = "ovti,ov08d10";
@@ -363,7 +335,7 @@
 
 	port {
 		mipi2_lvds_sditf: endpoint {
-			remote-endpoint = <&isp0_vir2>;
+			remote-endpoint = <&isp0_vir0>;
 		};
 	};
 };
@@ -400,18 +372,22 @@
 	status = "okay";
 };
 
-&rkisp0_vir2 {
+&rkisp0_vir0 {
 	status = "okay";
 
 	port {
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		isp0_vir2: endpoint@0 {
+		isp0_vir0: endpoint@0 {
 			reg = <0>;
 			remote-endpoint = <&mipi2_lvds_sditf>;
 		};
 	};
+};
+
+&rkisp0_vir1 {
+	status = "okay";
 };
 
 &rkisp1 {
@@ -434,4 +410,8 @@
 			remote-endpoint = <&mipi3_lvds_sditf>;
 		};
 	};
+};
+
+&rkisp1_vir1 {
+	status = "okay";
 };

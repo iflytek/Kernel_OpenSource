@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 Novatek, Inc.
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * $Revision: 132694 $
  * $Date: 2024-01-16 08:16:46 +0800 (週二, 16 一月 2024) $
@@ -24,6 +25,7 @@
 #include <linux/input/mt.h>
 #include <linux/of_gpio.h>
 #include <linux/of_irq.h>
+#include <linux/sort.h>
 #include "nt36xxx.h"
 
 #if IS_ENABLED(NVT_DRM_PANEL_NOTIFY)
@@ -94,8 +96,25 @@ static int nvt_mtk_drm_notifier_callback(struct notifier_block *nb,
 #endif
 
 #ifdef CONFIG_LCM_NT36532E_SU30PRO
-extern bool lcd_power_off(void);
 extern bool if_panel_simple_prepared(void);
+extern bool panel_shutdown_by_tp(void);
+#endif
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+#define DEFAULT_JUMP_DETECT_SWITCH_VALUE false
+#define TP_TOUCH_NONE 0
+#define TP_TOUCH_FINGER_DOWN 1
+#define TP_TOUCH_PEN_DOWN 2
+
+int __maybe_unused nt36xxx_reset(void);
+static void nvt_jump_detect_func(struct work_struct *work);
+extern int __maybe_unused if_nvt_diff_ok(void);
+
+struct mutex g_mutex_jump_detect_work;
+volatile u64 g_tp_reset_time_ms = -1;
+volatile u32 g_tp_status = TP_TOUCH_NONE;
+atomic_t g_flag_nvt_jump_detect_func = ATOMIC_INIT(0);
+struct nvt_jump_detected g_nvt_jump_detected;
 #endif
 
 uint32_t ENG_RST_ADDR  = 0x7FFF80;
@@ -622,7 +641,7 @@ void nvt_bootloader_reset(void)
 	//---reset cmds to SWRST_SIF_ADDR---
 	nvt_write_addr(ts->swrst_sif_addr, 0x69);
 
-	mdelay(5);	//wait tBRST2FR after Bootload RST
+	mdelay(10);	//wait tBRST2FR after Bootload RST
 
 	if (SPI_RD_FAST_ADDR) {
 		/* disable SPI_RD_FAST */
@@ -860,11 +879,13 @@ int32_t nvt_charge_mode(bool plugin)
 
 void __maybe_unused nvt_charge_notifier(bool plugin)
 {
-	mutex_lock(&ts->lock);
-	NVT_LOG("plugin = %d\n", plugin);
-	ts->charger_plugin = plugin;
-	nvt_charge_mode(ts->charger_plugin);
-	mutex_unlock(&ts->lock);
+	if (ts) {
+		mutex_lock(&ts->lock);
+		NVT_LOG("plugin = %d\n", plugin);
+		ts->charger_plugin = plugin;
+		nvt_charge_mode(ts->charger_plugin);
+		mutex_unlock(&ts->lock);
+	}
 
 	return;
 }
@@ -985,6 +1006,126 @@ out:
 kzalloc_failed:
 	return ret;
 }
+
+#if WAKEUP_GESTURE
+static ssize_t nvt_gesture_switch_show(struct device *dev,
+			struct device_attribute *attr, char *buf)
+{
+	NVT_LOG("ts->gesture_switch=%d\n", ts->gesture_switch);
+	return sprintf(buf, "%d\n", ts->gesture_switch);
+}
+
+static ssize_t nvt_gesture_switch_store(struct device *dev,
+			struct device_attribute *attr,
+			const char *buf, size_t count)
+{
+	NVT_LOG("current ts->gesture_switch=%d\n", ts->gesture_switch);
+
+	if (strncmp(buf, "1", 1) == 0 || strncasecmp(buf, "on", 2) == 0) {
+		ts->gesture_switch = true;
+		NVT_LOG("set ts->gesture_switch to %d\n", ts->gesture_switch);
+	} else if (strncmp(buf, "0", 1) == 0 || strncasecmp(buf, "off", 3) == 0) {
+		ts->gesture_switch = false;
+		NVT_LOG("set ts->gesture_switch to %d\n", ts->gesture_switch);
+	} else {
+		NVT_LOG("invalid input \"%s\"!\n", buf);
+		return -EINVAL;
+	}
+
+	return count;
+}
+
+static DEVICE_ATTR(gesture_switch, S_IRUGO | S_IWUSR | S_IWGRP,
+	nvt_gesture_switch_show, nvt_gesture_switch_store);
+#endif /* WAKEUP_GESTURE */
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+static ssize_t nvt_jump_detect_switch_show(struct device *dev,
+			struct device_attribute *attr, char *buf)
+{
+	NVT_LOG("ts->jump_detect_switch=%d\n", ts->jump_detect_switch);
+	return sprintf(buf, "%d\n", ts->jump_detect_switch);
+}
+
+static ssize_t nvt_jump_detect_switch_store(struct device *dev,
+			struct device_attribute *attr,
+			const char *buf, size_t count)
+{
+	NVT_LOG("current ts->jump_detect_switch=%d\n", ts->jump_detect_switch);
+
+	if (strncmp(buf, "1", 1) == 0 || strncasecmp(buf, "on", 2) == 0) {
+		ts->jump_detect_switch = true;
+		NVT_LOG("set ts->jump_detect_switch to %d\n", ts->jump_detect_switch);
+	} else if (strncmp(buf, "0", 1) == 0 || strncasecmp(buf, "off", 3) == 0) {
+		ts->jump_detect_switch = false;
+		NVT_LOG("set ts->jump_detect_switch to %d\n", ts->jump_detect_switch);
+	} else {
+		NVT_LOG("invalid input \"%s\"!\n", buf);
+		return -EINVAL;
+	}
+
+	return count;
+}
+
+static DEVICE_ATTR(jump_detect_switch, S_IRUGO | S_IWUSR | S_IWGRP,
+	nvt_jump_detect_switch_show, nvt_jump_detect_switch_store);
+#endif
+
+static struct attribute *nvt_ts_attributes[] = {
+#if WAKEUP_GESTURE
+	&dev_attr_gesture_switch.attr,
+#endif /* WAKEUP_GESTURE */
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	&dev_attr_jump_detect_switch.attr,
+#endif
+	NULL
+};
+
+static struct attribute_group nvt_ts_attribute_group = {
+	.attrs = nvt_ts_attributes,
+};
+
+#define NVT_TOUCH_SYSFS_LINK "nvt_touch"
+static int32_t nvt_touch_sysfs_init(void)
+{
+	int32_t ret = 0;
+
+	ret = sysfs_create_link(ts->input_dev->dev.kobj.parent, &ts->input_dev->dev.kobj, NVT_TOUCH_SYSFS_LINK);
+	if (ret != 0) {
+		NVT_ERR("sysfs create link %s failed. ret=%d", NVT_TOUCH_SYSFS_LINK, ret);
+		goto exit_nvt_touch_sysfs_init;
+	}
+
+	ret = sysfs_create_group(&ts->input_dev->dev.kobj, &nvt_ts_attribute_group);
+	if (ret != 0) {
+		NVT_ERR("sysfs create group failed. ret=%d\n", ret);
+		goto exit_nvt_touch_sysfs_init;
+	}
+
+exit_nvt_touch_sysfs_init:
+	return ret;
+}
+
+static void nvt_touch_sysfs_deinit(void)
+{
+	sysfs_remove_group(&ts->input_dev->dev.kobj, &nvt_ts_attribute_group);
+
+	sysfs_remove_link(ts->input_dev->dev.kobj.parent, NVT_TOUCH_SYSFS_LINK);
+}
+
+bool __maybe_unused if_gesture_switch_enable(void)
+{
+	if (!ts) return false;
+	return ts->gesture_switch;
+}
+EXPORT_SYMBOL(if_gesture_switch_enable);
+
+void __maybe_unused disable_nt36xxx_irq(void)
+{
+	if (!ts) return;
+	nvt_irq_enable(false);
+}
+EXPORT_SYMBOL(disable_nt36xxx_irq);
 
 /*******************************************************
 Description:
@@ -1554,6 +1695,10 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 	uint32_t pen_btn2 = 0;
 	uint32_t pen_battery = 0;
 
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	uint32_t diff_x, diff_y = 0;
+#endif
+
 #if WAKEUP_GESTURE
 	if (bTouchIsAwake == 0) {
 		pm_wakeup_event(&ts->client->dev, 5000);
@@ -1598,7 +1743,19 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 			nvt_clear_aci_error_flag();
 		}
 		nvt_read_fw_history_all();
-		nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME);
+
+		if (nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME)) {
+			NVT_ERR("download firmware failed...\n");
+		}
+
+		if (bTouchIsAwake == 0) {
+			/* back to gesture mode */
+			if (ts->gesture_switch == true) {
+				nvt_cmd_store(0x13);
+				NVT_LOG("Enabled touch wakeup gesture\n");
+			}
+		}
+
 		nvt_read_fw_history_all();
 		goto XFER_ERROR;
 	}
@@ -1651,9 +1808,7 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 				if (input_w == 0)
 					input_w = 1;
 
-				input_p = (uint32_t)(point_data[position + 5]);
-				if (input_p == 0)
-					input_p = 1;
+				input_p = TOUCH_FORCE_NUM;
 #if MT_PROTOCOL_B
 			press_id[input_id - 1] = 1;
 			input_mt_slot(ts->input_dev, input_id - 1);
@@ -1667,6 +1822,18 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 			input_report_abs(ts->input_dev, ABS_MT_POSITION_Y, input_y);
 			input_report_abs(ts->input_dev, ABS_MT_TOUCH_MAJOR, input_w);
 			input_report_abs(ts->input_dev, ABS_MT_PRESSURE, input_p);
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+			if (ts && ts->jump_detect_switch && NVT_JUMP_DETECTING_GET_POINTS == g_nvt_jump_detected.nvt_jump_detecting_state) {
+				diff_x = (TOUCH_MAX_WIDTH-input_x)/JUMP_DETECT_POINITS_DIFF_DENSITY;
+				diff_y = input_y/JUMP_DETECT_POINITS_DIFF_DENSITY;
+
+				if (diff_y >= 0 && diff_y < JUMP_DETECT_POINITS_DIFF_W && diff_x >= 0 && diff_x < JUMP_DETECT_POINITS_DIFF_H) {
+					g_nvt_jump_detected.jump_detect_points_col[diff_y]++;
+					g_nvt_jump_detected.jump_detect_points_row[diff_x]++;
+					g_nvt_jump_detected.jump_detect_points_total++;
+				}
+			}
+#endif
 
 #if MT_PROTOCOL_B
 #else /* MT_PROTOCOL_B */
@@ -1749,14 +1916,19 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 
 				input_report_abs(ts->pen_input_dev, ABS_X, PEN_MAX_WIDTH-pen_x);
 				input_report_abs(ts->pen_input_dev, ABS_Y, pen_y);
-				input_report_abs(ts->pen_input_dev, ABS_PRESSURE, pen_pressure);
-				input_report_key(ts->pen_input_dev, BTN_TOUCH, !!pen_pressure);
+				if(0 == pen_distance) input_report_abs(ts->pen_input_dev, ABS_PRESSURE, 1);
+				input_report_key(ts->pen_input_dev, BTN_TOUCH, !pen_distance);
 				input_report_abs(ts->pen_input_dev, ABS_TILT_X, pen_tilt_x);
 				input_report_abs(ts->pen_input_dev, ABS_TILT_Y, pen_tilt_y);
 				input_report_abs(ts->pen_input_dev, ABS_DISTANCE, pen_distance);
-				input_report_key(ts->pen_input_dev, BTN_TOOL_PEN, !!pen_distance || !!pen_pressure);
+				input_report_key(ts->pen_input_dev, BTN_TOOL_PEN, 1);
 				input_report_key(ts->pen_input_dev, BTN_STYLUS, pen_btn1);
 				input_report_key(ts->pen_input_dev, BTN_STYLUS2, pen_btn2);
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+				if (ts && ts->jump_detect_switch) g_tp_status = TP_TOUCH_PEN_DOWN;
+#endif
+
 				// TBD: pen battery event report
 				// NVT_LOG("pen_battery=%d\n", pen_battery);
 			} else if (pen_format_id == 0xF0) {
@@ -1776,10 +1948,22 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 			input_report_key(ts->pen_input_dev, BTN_TOOL_PEN, 0);
 			input_report_key(ts->pen_input_dev, BTN_STYLUS, 0);
 			input_report_key(ts->pen_input_dev, BTN_STYLUS2, 0);
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+			if (ts && ts->jump_detect_switch) g_tp_status = TP_TOUCH_NONE;
+#endif
 		}
 
 		input_sync(ts->pen_input_dev);
 	} /* if (ts->pen_support) */
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	if (ts && ts->jump_detect_switch) {
+		if (finger_cnt > 0) g_tp_status = TP_TOUCH_FINGER_DOWN;
+		g_nvt_jump_detected.last_tp_touch_event_time_ms = jiffies64_to_msecs(get_jiffies_64());
+	}
+
+#endif
 
 XFER_ERROR:
 
@@ -2070,7 +2254,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 	mutex_init(&ts->xbuf_lock);
 
 	//---eng reset before TP_RESX high
-	nvt_eng_reset();
+	//nvt_eng_reset();
 
 #if NVT_TOUCH_SUPPORT_HW_RST
 	gpio_set_value(ts->reset_gpio, 1);
@@ -2210,6 +2394,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 	}
 
 #if WAKEUP_GESTURE
+	ts->gesture_switch = true;
 	device_init_wakeup(&ts->client->dev, 1);
 #endif
 
@@ -2239,6 +2424,12 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 #endif /* #if NVT_TOUCH_ESD_PROTECT */
 
 	//---set device node---
+	ret = nvt_touch_sysfs_init();
+	if (ret != 0) {
+		NVT_ERR("nvt touch sysfs init failed. ret=%d\n", ret);
+		goto err_nvt_touch_sysfs_init_failed;
+	}
+
 #if NVT_TOUCH_PROC
 	ret = nvt_flash_proc_init();
 	if (ret != 0) {
@@ -2322,6 +2513,18 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 	bTouchIsAwake = 1;
 	NVT_LOG("end\n");
 
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	mutex_init(&g_mutex_jump_detect_work);
+	INIT_WORK(&ts->jump_detect_work, nvt_jump_detect_func);
+	ts->jump_detect_switch = DEFAULT_JUMP_DETECT_SWITCH_VALUE;
+	g_nvt_jump_detected.nvt_jump_detecting_state = NVT_JUMP_DETECTING_IDLE;
+	g_nvt_jump_detected.jump_detect_points_total = 0;
+	g_nvt_jump_detected.last_nvt_diff_judge_time_ms = 0;
+	g_nvt_jump_detected.last_tp_touch_event_time_ms = jiffies64_to_msecs(get_jiffies_64());
+	memset(g_nvt_jump_detected.jump_detect_points_col, 0, sizeof(g_nvt_jump_detected.jump_detect_points_col));
+	memset(g_nvt_jump_detected.jump_detect_points_row, 0, sizeof(g_nvt_jump_detected.jump_detect_points_row));
+#endif
+
 	nvt_irq_enable(true);
 
 	return 0;
@@ -2358,6 +2561,8 @@ err_extra_proc_init_failed:
 	nvt_flash_proc_deinit();
 err_flash_proc_init_failed:
 #endif
+err_nvt_touch_sysfs_init_failed:
+	nvt_touch_sysfs_deinit();
 #if NVT_TOUCH_ESD_PROTECT
 	if (nvt_esd_check_wq) {
 		cancel_delayed_work_sync(&nvt_esd_check_work);
@@ -2447,6 +2652,9 @@ static int32_t nvt_ts_remove(struct spi_device *client)
 	if (fb_unregister_client(&ts->fb_notif))
 		NVT_ERR("Error occurred while unregistering fb_notifier.\n");
 	cancel_work_sync(&ts->wakeup_work);
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	cancel_work_sync(&ts->jump_detect_work);
+#endif
 #elif IS_ENABLED(NVT_EARLYSUSPEND_NOTIFY)
 	unregister_early_suspend(&ts->early_suspend);
 #elif IS_ENABLED(NVT_QCOM_PANEL_EVENT_NOTIFY)
@@ -2465,6 +2673,7 @@ static int32_t nvt_ts_remove(struct spi_device *client)
 #if NVT_TOUCH_PROC
 	nvt_flash_proc_deinit();
 #endif
+	nvt_touch_sysfs_deinit();
 
 #if NVT_TOUCH_ESD_PROTECT
 	if (nvt_esd_check_wq) {
@@ -2540,6 +2749,9 @@ static void nvt_ts_shutdown(struct spi_device *client)
 	if (fb_unregister_client(&ts->fb_notif))
 		NVT_ERR("Error occurred while unregistering fb_notifier.\n");
 	cancel_work_sync(&ts->wakeup_work);
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	cancel_work_sync(&ts->jump_detect_work);
+#endif
 #elif IS_ENABLED(NVT_EARLYSUSPEND_NOTIFY)
 	unregister_early_suspend(&ts->early_suspend);
 #elif IS_ENABLED(NVT_QCOM_PANEL_EVENT_NOTIFY)
@@ -2558,6 +2770,7 @@ static void nvt_ts_shutdown(struct spi_device *client)
 #if NVT_TOUCH_PROC
 	nvt_flash_proc_deinit();
 #endif
+	nvt_touch_sysfs_deinit();
 
 #if NVT_TOUCH_ESD_PROTECT
 	if (nvt_esd_check_wq) {
@@ -2581,12 +2794,19 @@ static void nvt_ts_shutdown(struct spi_device *client)
 #endif
 
 #ifdef CONFIG_LCM_NT36532E_SU30PRO
-	//lcd power off while shutdown
-	if(!lcd_power_off()) {
-		NVT_LOG("lcd_power_off failed\n");
-	} else {
-		NVT_LOG("lcd_power_off succeed\n");
-	}
+	gpio_request(41, "spi0m2_miso");
+	gpio_direction_output(41, 0);
+
+	gpio_request(42, "spi0m2_mosi");
+	gpio_direction_output(42, 0);
+
+	gpio_request(43, "spi0m2_clk");
+	gpio_direction_output(43, 0);
+
+	gpio_request(44, "spi0m2_cs");
+	gpio_direction_output(44, 0);
+
+	panel_shutdown_by_tp();
 #endif
 }
 
@@ -2599,9 +2819,16 @@ return:
 *******************************************************/
 static int32_t nvt_ts_suspend(struct device *dev)
 {
-	uint8_t buf[4] = {0};
 #if MT_PROTOCOL_B
 	uint32_t i = 0;
+#endif
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	if (ts && ts->jump_detect_switch) {
+		atomic_set(&g_flag_nvt_jump_detect_func, 0);
+		g_tp_reset_time_ms = -1;
+		g_tp_status = TP_TOUCH_NONE;
+	}
 #endif
 
 	if (!bTouchIsAwake) {
@@ -2609,7 +2836,11 @@ static int32_t nvt_ts_suspend(struct device *dev)
 		return 0;
 	}
 
-#if !WAKEUP_GESTURE
+#if WAKEUP_GESTURE
+	if (ts->gesture_switch == false) {
+		nvt_irq_enable(false);
+	}
+#else
 	nvt_irq_enable(false);
 #endif
 
@@ -2625,22 +2856,16 @@ static int32_t nvt_ts_suspend(struct device *dev)
 
 	bTouchIsAwake = 0;
 
-#if WAKEUP_GESTURE
-	//---write command to enter "wakeup gesture mode"---
-	buf[0] = EVENT_MAP_HOST_CMD;
-	buf[1] = 0x13;
-	CTP_SPI_WRITE(ts->client, buf, 2);
-
-	enable_irq_wake(ts->client->irq);
-
-	NVT_LOG("Enabled touch wakeup gesture\n");
-
-#else // WAKEUP_GESTURE
-	//---write command to enter "deep sleep mode"---
-	buf[0] = EVENT_MAP_HOST_CMD;
-	buf[1] = 0x11;
-	CTP_SPI_WRITE(ts->client, buf, 2);
-#endif // WAKEUP_GESTURE
+	if (if_gesture_switch_enable()) {
+		//---write command to enter "wakeup gesture mode"---
+		nvt_cmd_store(0x13);
+		enable_irq_wake(ts->client->irq);
+		NVT_LOG("Enabled touch wakeup gesture\n");
+	} else {
+		//---write command to enter "deep sleep mode"---
+		nvt_cmd_store(0x11);
+		NVT_LOG("Disabled touch wakeup gesture\n");
+	}
 
 	mutex_unlock(&ts->lock);
 
@@ -2690,31 +2915,36 @@ return:
 *******************************************************/
 static int32_t nvt_ts_resume(struct device *dev)
 {
-	if (bTouchIsAwake) {
-		NVT_LOG("Touch is already resume\n");
-		return 0;
-	}
+	int i = 0;
 
 	mutex_lock(&ts->lock);
 
 	NVT_LOG("start\n");
 
 #ifdef CONFIG_LCM_NT36532E_SU30PRO
-	while(false == if_panel_simple_prepared()) msleep(5);
+	while(false == if_panel_simple_prepared()) msleep(1);
 	NVT_LOG("wait for lcd power on\n");
+	msleep(10);
 #endif
 
 	// please make sure display reset(RESX) sequence and mipi dsi cmds sent before this
 #if NVT_TOUCH_SUPPORT_HW_RST
 	gpio_set_value(ts->reset_gpio, 1);
 #endif
-	if (nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME)) {
-		NVT_ERR("download firmware failed, ignore check fw state\n");
-	} else {
-		nvt_check_fw_reset_state(RESET_STATE_REK);
+
+	while(i++ < 3) {
+		if (nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME)) {
+			NVT_ERR("download firmware failed, ignore check fw state\n");
+		} else {
+			if(0 == nvt_check_fw_reset_state(RESET_STATE_REK)) break;
+		}
 	}
 
-#if !WAKEUP_GESTURE
+#if WAKEUP_GESTURE
+	if (ts->gesture_switch == false) {
+		nvt_irq_enable(true);
+	}
+#else
 	nvt_irq_enable(true);
 #endif
 
@@ -2802,6 +3032,12 @@ static void nvt_ts_resume_work(struct work_struct *work)
 {
 	struct nvt_ts_data *ts = container_of(work, struct nvt_ts_data, wakeup_work);
 	nvt_ts_resume(&ts->client->dev);
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	if (ts && ts->jump_detect_switch) {
+		g_tp_reset_time_ms = jiffies64_to_msecs(get_jiffies_64());
+	}
+#endif
 }
 
 static int nvt_fb_notifier_callback(struct notifier_block *self, unsigned long event, void *data)
@@ -2818,6 +3054,12 @@ static int nvt_fb_notifier_callback(struct notifier_block *self, unsigned long e
 
 		if (*blank == NVT_FB_NOTIFY_EVENT_BLANK_RESUME) {
 			schedule_work(&ts->wakeup_work);
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+			if (ts && ts->jump_detect_switch) {
+				atomic_set(&g_flag_nvt_jump_detect_func, 1);
+				schedule_work(&ts->jump_detect_work);
+			}
+#endif
 		} else if (*blank == NVT_FB_NOTIFY_EVENT_BLANK_SUSPEND) {
 			nvt_ts_suspend(&ts->client->dev);
 		} else {
@@ -2928,6 +3170,143 @@ static int nvt_mtk_drm_notifier_callback(struct notifier_block *nb,
 }
 #endif
 
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+static int cmp_func(const void *a, const void *b)
+{
+	return (*(const int*)b - *(const int*)a);
+}
+
+static int deal_nvt_jump_detect_points(struct nvt_jump_detected nvt_points) {
+	int ret = 0;
+	int i = 0;
+	int w_sum = 0;
+	int h_sum = 0;
+
+	NVT_LOG("in\n");
+
+	sort(g_nvt_jump_detected.jump_detect_points_row, JUMP_DETECT_POINITS_DIFF_H, sizeof(int), cmp_func, NULL);
+	sort(g_nvt_jump_detected.jump_detect_points_col, JUMP_DETECT_POINITS_DIFF_W, sizeof(int), cmp_func, NULL);
+
+
+	for (i=0; i< 3; i++) {
+		w_sum += g_nvt_jump_detected.jump_detect_points_col[i];
+		h_sum += g_nvt_jump_detected.jump_detect_points_row[i];
+	}
+
+	NVT_LOG("h_sum=%d, w_sum=%d, total=%d\n", h_sum, w_sum, g_nvt_jump_detected.jump_detect_points_total);
+	if (w_sum*6/5 >= g_nvt_jump_detected.jump_detect_points_total && h_sum*6/5 >= g_nvt_jump_detected.jump_detect_points_total) {
+		ret = -1;
+	}
+
+	g_nvt_jump_detected.jump_detect_points_total = 0;
+	memset(g_nvt_jump_detected.jump_detect_points_col, 0, sizeof(g_nvt_jump_detected.jump_detect_points_col));
+	memset(g_nvt_jump_detected.jump_detect_points_row, 0, sizeof(g_nvt_jump_detected.jump_detect_points_row));
+
+	NVT_LOG("out, ret = %d\n", ret);
+	return ret;
+}
+
+
+static void nvt_jump_detect_func(struct work_struct *work)
+{
+	u64 cur_time_ms = 0;
+	int i = 0, ret = -1, retry = 0;
+	struct nvt_ts_data *ts = container_of(work, struct nvt_ts_data, wakeup_work);
+
+	NVT_LOG("in\n");
+
+	if (!mutex_trylock(&g_mutex_jump_detect_work)) {
+		NVT_LOG("out, mutex_trylock failed...\n");
+		return;
+	}
+
+	do {
+		msleep(10);
+		cur_time_ms = jiffies64_to_msecs(get_jiffies_64());
+		if (-1 != g_tp_reset_time_ms && g_tp_reset_time_ms + 1500 < cur_time_ms) {
+			if (NVT_JUMP_DETECTING_FINISHED == g_nvt_jump_detected.nvt_jump_detecting_state || NVT_JUMP_DETECTING_IDLE == g_nvt_jump_detected.nvt_jump_detecting_state) {
+				g_nvt_jump_detected.nvt_jump_detecting_state = NVT_JUMP_DETECTING_GET_POINTS;
+			}
+
+			if (TP_TOUCH_NONE == g_tp_status) {
+				if (g_nvt_jump_detected.last_nvt_diff_judge_time_ms + 1500 < cur_time_ms && g_nvt_jump_detected.last_tp_touch_event_time_ms + 600 < cur_time_ms) {
+					ret = if_nvt_diff_ok();
+					g_nvt_jump_detected.last_nvt_diff_judge_time_ms = jiffies64_to_msecs(get_jiffies_64());
+					if (0 > ret) {
+						nt36xxx_reset();
+						break;
+					} else {
+						retry++;
+					}
+				}
+			} else if (TP_TOUCH_FINGER_DOWN == g_tp_status) {
+				if (-1 != g_tp_reset_time_ms && g_tp_reset_time_ms + 5000 < cur_time_ms && g_nvt_jump_detected.last_nvt_diff_judge_time_ms + 3000 < cur_time_ms) {
+					g_nvt_jump_detected.nvt_jump_detecting_state = NVT_JUMP_DETECTING_DEAL_POINTS;
+					ret = deal_nvt_jump_detect_points(g_nvt_jump_detected);
+					g_nvt_jump_detected.last_nvt_diff_judge_time_ms = jiffies64_to_msecs(get_jiffies_64());
+					g_nvt_jump_detected.nvt_jump_detecting_state = NVT_JUMP_DETECTING_GET_POINTS;
+					if (0 > ret) {
+						ret = if_nvt_diff_ok();
+						if (0 > ret) {
+							nt36xxx_reset();
+							break;
+						} else {
+							retry++;
+						}
+					}
+				}
+			}
+		}
+	} while (1 == atomic_read(&g_flag_nvt_jump_detect_func) && retry < 2);
+	NVT_LOG("out, ret=%d, retry=%d\n", ret, retry);
+
+	atomic_set(&g_flag_nvt_jump_detect_func, 0);
+	g_nvt_jump_detected.nvt_jump_detecting_state = NVT_JUMP_DETECTING_FINISHED;
+	g_nvt_jump_detected.jump_detect_points_total = 0;
+	g_nvt_jump_detected.last_nvt_diff_judge_time_ms = 0;
+	memset(g_nvt_jump_detected.jump_detect_points_col, 0, sizeof(g_nvt_jump_detected.jump_detect_points_col));
+	memset(g_nvt_jump_detected.jump_detect_points_row, 0, sizeof(g_nvt_jump_detected.jump_detect_points_row));
+
+	mutex_unlock(&g_mutex_jump_detect_work);
+	return;
+}
+
+int __maybe_unused nt36xxx_reset(void)
+{
+	int ret = 0;
+	int i = 0;
+
+	NVT_LOG("in\n");
+	if (!ts) {
+		ret = -1;
+		goto NVT_RESET_ERROR;
+	}
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		ret = -ERESTARTSYS;
+		goto NVT_RESET_ERROR;
+	}
+
+	nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME);
+	if (TP_TOUCH_FINGER_DOWN == g_tp_status) {
+		for (i = 0; i < TOUCH_MAX_FINGER_NUM; i++) {
+			input_mt_slot(ts->input_dev, i);
+			input_report_abs(ts->input_dev, ABS_MT_TOUCH_MAJOR, 0);
+			input_report_abs(ts->input_dev, ABS_MT_PRESSURE, 0);
+			input_mt_report_slot_state(ts->input_dev, MT_TOOL_FINGER, false);
+		}
+		input_sync(ts->input_dev);
+	}
+
+	g_tp_reset_time_ms = jiffies64_to_msecs(get_jiffies_64());
+
+NVT_RESET_ERROR:
+	mutex_unlock(&ts->lock);
+	NVT_LOG("out, ret=%d\n", ret);
+	return ret;
+}
+#endif
+
 #if NVT_PM_WAIT_BUS_RESUME_COMPLETE
 static int nvt_ts_pm_suspend(struct device *dev)
 {
@@ -2991,6 +3370,11 @@ static int32_t __init nvt_driver_init(void)
 {
 	int32_t ret = 0;
 
+	if (strstr(saved_command_line,"androidboot.mode=charger")) {
+		printk("skip init nova touchscreen driver in charging mode\n");
+		return ret;
+	}
+
 	NVT_LOG("start\n");
 
 	//---add spi driver---
@@ -3018,7 +3402,7 @@ static void __exit nvt_driver_exit(void)
 	spi_unregister_driver(&nvt_spi_driver);
 }
 
-#if IS_ENABLED(NVT_DRM_PANEL_NOTIFY)
+#if 1
 late_initcall(nvt_driver_init);
 #else
 module_init(nvt_driver_init);

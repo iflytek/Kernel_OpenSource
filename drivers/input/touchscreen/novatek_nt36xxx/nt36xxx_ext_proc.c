@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 Novatek, Inc.
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * $Revision: 132694 $
  * $Date: 2024-01-16 08:16:46 +0800 (週二, 16 一月 2024) $
@@ -19,6 +20,8 @@
 
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
+#include <linux/math64.h>
+#include <linux/jiffies.h>
 
 #include "nt36xxx.h"
 
@@ -34,6 +37,12 @@
 #define HANDSHAKING_HOST_READY 0xBB
 
 #define XDATA_SECTOR_SIZE   256
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+#define XDATA_MAX_DOWNLINE 45
+#define XDATA_MAX_UPLINE 100
+#define XDATA_MIN_DOWNLINE -30
+#endif
 
 static uint8_t xdata_tmp[8192] = {0};
 static int32_t xdata[4096] = {0};
@@ -931,4 +940,112 @@ void nvt_extra_proc_deinit(void)
 		}
 	}
 }
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+static int deal_nvt_diff_date(void) {
+	int32_t data_len = ts->x_num * ts->y_num;
+	int32_t sum = 0, avg = 0, tmp = 0, max = 0, min = 0, i = 0, j = 0;
+	int32_t xdata_max[64] = {0};
+	int32_t xdata_min[64] = {0};
+	int32_t xdata_avg[64] = {0};
+	int32_t xdata_standard_deviation[64] = {0};
+	int32_t ret = -1;
+
+	NVT_LOG("in\n");
+
+	for (i = 0; i < data_len; i++) {
+		if (max < xdata[i]) max = xdata[i];
+		if (min > xdata[i]) min = xdata[i];
+		if (0 == i%ts->x_num) {
+			j = i;
+			sum = 0;
+			tmp = 0;
+			avg = 0;
+		}
+
+		if (xdata_max[j/ts->x_num] < xdata[i]) xdata_max[j/ts->x_num] = xdata[i];
+		if (xdata_min[j/ts->x_num] > xdata[i]) xdata_min[j/ts->x_num] = xdata[i];
+
+		if (0 == (i+1)%ts->x_num) {
+			//计算tp baseline行 标准差
+			sum += xdata[i];
+			avg = sum/ts->x_num;
+			for (; j < i; j++) {
+				tmp += (xdata[j] - avg) * (xdata[j] - avg);
+			}
+			xdata_standard_deviation[j/ts->x_num] = int_sqrt(tmp/ts->x_num);
+			xdata_avg[j/ts->x_num] = avg;
+		} else {
+			sum += xdata[i];
+		}
+	}
+
+	NVT_LOG("max=%d, min=%d\n", max, min);
+	if ((max >= XDATA_MAX_DOWNLINE && max <= XDATA_MAX_UPLINE)) {
+		ret = -1;
+	} else if (min < XDATA_MIN_DOWNLINE) {
+		ret = -1;
+	} else if (max < XDATA_MAX_DOWNLINE){
+		for (i = 0; i < ts->y_num; i++) {
+			if (xdata_avg[i] <= 4 && xdata_avg[i] >= -4 && xdata_standard_deviation[i] <= 6 && xdata_max[i] <= 25 && xdata_max[i] >= -25 && xdata_min[i] <= 25 && xdata_min[i] >= -25) {
+				continue;
+			} else {
+				NVT_LOG("i=%d, xdata_avg=%d, xdata_standard_deviation=%d, xdata_max=%d, xdata_min=%d", i, xdata_avg[i], xdata_standard_deviation[i], xdata_max[i], xdata_min[i]);
+				ret = -1;
+				break;
+			}
+		}
+		ret = 1;
+	} else {
+		ret = 0;
+	}
+
+	NVT_LOG("out, return %d\n", ret);
+	return ret;
+}
+
+int __maybe_unused if_nvt_diff_ok(void)
+{
+	int ret = -1;
+
+	NVT_LOG("in\n");
+
+	if (mutex_lock_interruptible(&ts->lock)) {
+		ret = -ERESTARTSYS;
+		goto MUTEX_LOCK_ERROR;
+	}
+
+#if NVT_TOUCH_ESD_PROTECT
+	nvt_esd_check_enable(false);
+#endif /* #if NVT_TOUCH_ESD_PROTECT */
+
+	if (nvt_clear_fw_status()) {
+		ret = -EAGAIN;
+		goto GET_NVT_DIFF_ERROR;
+	}
+
+	nvt_change_mode(TEST_MODE_2);
+
+	if (nvt_check_fw_status()) {
+		ret = -EAGAIN;
+		goto GET_NVT_DIFF_ERROR;
+	}
+
+	if (nvt_get_fw_pipe() == 0)
+		nvt_read_mdata(ts->mmap->DIFF_PIPE0_ADDR, ts->mmap->DIFF_BTN_PIPE0_ADDR);
+	else
+		nvt_read_mdata(ts->mmap->DIFF_PIPE1_ADDR, ts->mmap->DIFF_BTN_PIPE1_ADDR);
+
+	nvt_change_mode(NORMAL_MODE);
+	ret = deal_nvt_diff_date();
+
+GET_NVT_DIFF_ERROR:
+	mutex_unlock(&ts->lock);
+MUTEX_LOCK_ERROR:
+	NVT_LOG("out, ret=%d\n", ret);
+	return ret;
+}
+EXPORT_SYMBOL(if_nvt_diff_ok);
+#endif
+
 #endif

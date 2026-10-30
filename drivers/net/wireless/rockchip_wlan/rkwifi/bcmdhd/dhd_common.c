@@ -2,6 +2,7 @@
  * Broadcom Dongle Host Driver (DHD), common DHD core.
  *
  * Copyright (C) 2020, Broadcom.
+ * Copyright (C) 2022-2025, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -6882,6 +6883,155 @@ dhd_ndo_unsolicited_na_filter_enable(dhd_pub_t *dhdp, int enable)
 
 	return retcode;
 }
+
+#ifdef ICMP_OFFLOAD_SUPPORT
+int
+dhd_icmp_offload_enable(dhd_pub_t * dhd, int icmp_enable)
+{
+	int retcode;
+
+	if (dhd == NULL)
+		return -1;
+
+#if defined(WL_CFG80211) && defined(WL_NAN)
+	if (wl_cfgnan_is_dp_active(dhd_linux_get_primary_netdev(dhd))) {
+		/* If nan dp is active, skip icmp offload */
+		DHD_INFO(("Active NAN DP, skip icmp offload\n"));
+		return 0;
+	}
+#endif /* WL_CFG80211 && WL_NAN */
+#ifdef WL_CFG80211
+	if (dhd->op_mode & DHD_FLAG_HOSTAP_MODE) {
+		/* icmp disable on STA+SOFTAP mode */
+		icmp_enable = FALSE;
+	}
+#endif /* WL_CFG80211 */
+	retcode = dhd_wl_ioctl_set_intiovar(dhd, "icmp",
+		icmp_enable, WLC_SET_VAR, TRUE, 0);
+	if (retcode)
+		DHD_ERROR(("%s: failed to enabe icmp to %d, retcode = %d\n",
+			__FUNCTION__, icmp_enable, retcode));
+	else
+		DHD_TRACE(("%s: successfully enabed icmp offload to %d\n",
+			__FUNCTION__, icmp_enable));
+
+	return retcode;
+}
+
+
+void
+dhd_icmp_offload_add_ip(dhd_pub_t *dhd, uint32 ipaddr, int idx)
+{
+	int ret;
+
+	if (dhd == NULL)
+		return;
+
+	ret = dhd_iovar(dhd, idx, "icmp_hostip", (char *)&ipaddr, sizeof(ipaddr),
+			NULL, 0, TRUE);
+	if (ret < 0) {
+		DHD_ERROR(("%s: icmp ip addr add failed, ret = %d\n", __FUNCTION__, ret));
+	} else {
+		DHD_TRACE(("%s: icmp ip addr add successfully idx %d\n", __FUNCTION__, idx));
+	}
+}
+
+/* clear hostip table  */
+void
+dhd_icmp_offload_hostip_clr(dhd_pub_t *dhd, int idx)
+{
+	int ret = 0;
+
+	if (dhd == NULL)
+		return;
+
+	ret = dhd_iovar(dhd, idx, "icmp_hostip_clear", NULL, 0, NULL, 0, TRUE);
+	if (ret < 0)
+		DHD_ERROR(("%s failed code %d\n", __FUNCTION__, ret));
+	else {
+#ifdef DHD_LOG_DUMP
+		DHD_LOG_MEM(("%s: icmp host ip clear\n", __FUNCTION__));
+#else
+		DHD_TRACE(("%s: icmp host ip clear\n", __FUNCTION__));
+#endif /* DHD_LOG_DUMP */
+	}
+}
+
+int
+dhd_icmp_offload_add_ipv6(dhd_pub_t *dhdp, char* ipv6addr, int idx)
+{
+	wl_icmp_ipv6_cfg_t *ipv6_cfg;
+	char *buf = NULL;
+	u32 cmd_len, buf_len;
+	int num_ipv6, ret;
+	char cmd[] = "icmp_hostipv6";
+
+	DHD_ERROR(("%s: idx %d\n", __FUNCTION__, idx));
+	if (dhdp == NULL || ipv6addr == 0) {
+		return BCME_ERROR;
+	}
+
+	cmd_len = sizeof(cmd);
+	num_ipv6 = 1;
+	buf_len = cmd_len + WL_ICMP_CFG_IPV6_LEN(num_ipv6);
+
+	buf = MALLOCZ(dhdp->osh, buf_len);
+	if (unlikely(!buf)) {
+		DHD_ERROR(("%s: MALLOC failure, %d bytes\n", __FUNCTION__, buf_len));
+		ret = -ENOMEM;
+		goto exit;
+	}
+
+	ret = memcpy_s(buf, buf_len, cmd, cmd_len);
+	if (unlikely(ret)) {
+		goto exit;
+	}
+
+	ipv6_cfg = (wl_icmp_ipv6_cfg_t *) (buf + cmd_len);
+	ipv6_cfg->version      = htod16(WL_ICMP_IPV6_CFG_VERSION);
+	ipv6_cfg->length       = htod16(WL_ICMP_CFG_IPV6_LEN(1));
+	ipv6_cfg->fixed_length = htod16(WL_ICMP_CFG_IPV6_FIXED_LEN);
+	ipv6_cfg->flags        = htod16(WL_ICMP_IPV6_CLEAR_ALL);
+	ipv6_cfg->num_ipv6     = htod32(num_ipv6);
+	memcpy(ipv6_cfg->host_ipv6, ipv6addr, IPV6_ADDR_LEN);
+
+	ret = dhd_wl_ioctl_cmd(dhdp, WLC_SET_VAR, buf, buf_len, TRUE, idx);
+	if (unlikely(ret)) {
+		DHD_ERROR(("%s: icmp ipv6 addr add failed ret=%d\n", __FUNCTION__, ret));
+		goto exit;
+	} else {
+		DHD_TRACE(("%s: icmp ipv6 addr add successfully\n", __FUNCTION__));
+	}
+
+exit:
+	if (buf) {
+		MFREE(dhdp->osh, buf, buf_len);
+	}
+	return ret;
+
+}
+
+void
+dhd_icmp_offload_hostipv6_clr(dhd_pub_t *dhd, int idx)
+{
+	int ret = 0;
+
+	if (dhd == NULL)
+		return;
+
+	ret = dhd_iovar(dhd, idx, "icmp_hostipv6_clear", NULL, 0, NULL, 0, TRUE);
+	if (ret < 0)
+		DHD_ERROR(("%s failed code %d\n", __FUNCTION__, ret));
+	else {
+#ifdef DHD_LOG_DUMP
+		DHD_LOG_MEM(("%s: ICMP host ipv6 clear\n", __FUNCTION__));
+#else
+		DHD_TRACE(("%s: ICMP host ipv6 clear\n", __FUNCTION__));
+#endif /* DHD_LOG_DUMP */
+	}
+}
+#endif /* ICMP_OFFLOAD_SUPPORT */
+
 #ifdef SIMPLE_ISCAN
 
 uint iscan_thread_id = 0;

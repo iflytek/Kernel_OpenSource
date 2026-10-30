@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2013, NVIDIA Corporation.  All rights reserved.
+ * Copyright (C) 2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -198,6 +199,28 @@ int drm_panel_disable(struct drm_panel *panel)
 	return 0;
 }
 EXPORT_SYMBOL(drm_panel_disable);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+/**
+ * drm_panel_xfer - send cmds to panel
+ * @panel: DRM panel
+ *
+ * Calling this function will send cmds to initialize panel.
+ *
+ * Return: 0 on success or a negative error code on failure.
+ */
+int drm_panel_xfer(struct drm_panel *panel, bool on)
+{
+	if (!panel)
+		return -EINVAL;
+
+	if (panel->funcs && panel->funcs->xfer)
+		return panel->funcs->xfer(panel, on);
+
+	return 0;
+}
+EXPORT_SYMBOL(drm_panel_xfer);
+#endif
 
 /**
  * drm_panel_get_modes - probe the available display modes of a panel

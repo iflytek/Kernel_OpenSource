@@ -4,6 +4,7 @@
  *
  * Copyright (c) 2024 Rockchip Electronics Co. Ltd.
  * Author: Jason Zhang <jason.zhang@rock-chips.com>
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
@@ -86,8 +87,6 @@ struct sh3201_power_table {
 	unsigned int val;
 };
 
-static int sh3201_irq_counter = 0;
-
 static struct sh3201_power_table sh3201_power_normal[] = {
 	{ SH3201_REG_ACC_CONF0, 0x29 },
 	{ SH3201_REG_RESV_6A, 0x04 },
@@ -124,24 +123,39 @@ static struct sh3201_power_table sh3201_power_down[] = {
 	{ SH3201_REG_RESV_DD, 0xe0 },
 };
 
+static int debug_on = 0;
+
 static void sh3201_irq_switch(struct sh3201_data *data, bool onoff)
 {
 	struct irq_desc *desc;
+	struct sh3201_int_status int_status;
 
 	if (data->irq > 0) {
 		desc = irq_to_desc(data->irq);
 		if (data->irq_enable == false && onoff == true) {
+			/* first enables sensor irq regs */
+			regmap_write(data->regmap, SH3201_REG_INT_ENABLE1,
+					SH3201_INT_GYRO_READY | SH3201_INT_ACC_READY);
+			/* clear interrupt all flag */
+			regmap_bulk_read(data->regmap, SH3201_REG_INT_STATUS0,
+					&int_status.status0, sizeof(int_status));
 			enable_irq(data->irq);
 			data->irq_enable = true;
 			dev_info(data->dev, "enable_irq, depth=%d\n", desc->depth);
 		} else if (data->irq_enable == true && onoff == false) {
+			/* first disable soc irq */
 			disable_irq(data->irq);
+			/* scendly disable sensor irq regs */
+			regmap_write(data->regmap, SH3201_REG_INT_ENABLE1, 0x00);
 			data->irq_enable = false;
 			dev_info(data->dev, "disable_irq, depth=%d\n", desc->depth);
 		} else if (data->irq_enable == true && onoff == true) {
-			dev_err(data->dev, "irq already enable, depth=%d\n", desc->depth);
+			/* clear interrupt all flag */
+			regmap_bulk_read(data->regmap, SH3201_REG_INT_STATUS0,
+					&int_status.status0, sizeof(int_status));
+			dev_info(data->dev, "irq already enable, depth=%d\n", desc->depth);
 		} else if (data->irq_enable == false && onoff == false) {
-			dev_err(data->dev, "irq already disable, depth=%d\n", desc->depth);
+			dev_info(data->dev, "irq already disable, depth=%d\n", desc->depth);
 		} else {
 			/* impossible */
 		}
@@ -222,6 +236,7 @@ int sh3201_set_power_mode(struct sh3201_data *data, int mode)
 	int i;
 
 	if (mode == data->mode) {
+		dev_err(data->dev, "re set mode\n");
 		return 0;
 	}
 	/* if current mode is running, disable irq first before configures new mode */
@@ -229,6 +244,19 @@ int sh3201_set_power_mode(struct sh3201_data *data, int mode)
 		data->mode == SH3201_POWER_NORMAL ||
 		data->mode == SH3201_POWER_INIT) {
 		sh3201_irq_switch(data, false);
+	}
+
+	/* if ACC_HP and NORMAL switchs to each other, powers down first*/
+	if ((data->mode == SH3201_POWER_ACC_HP && mode == SH3201_POWER_NORMAL) ||
+		(data->mode == SH3201_POWER_NORMAL && mode == SH3201_POWER_ACC_HP)) {
+		table = sh3201_power_down;
+		size = ARRAY_SIZE(sh3201_power_down);
+		for (i = 0; i < size; i++) {
+			regmap_write(data->regmap, table[i].reg, table[i].val);
+		}
+		data->mode = SH3201_POWER_DOWN;
+		// dev_info(data->dev, "ACCHP<->NORMA, power off first\n");
+		msleep(20);
 	}
 
 	switch (mode) {
@@ -251,6 +279,7 @@ int sh3201_set_power_mode(struct sh3201_data *data, int mode)
 	}
 
 	if (!table) {
+		dev_err(data->dev, "table had been modified\n");
 		return -EINVAL;
 	}
 	if (mode == SH3201_POWER_NORMAL) {
@@ -466,8 +495,10 @@ static ssize_t sh3201_calibrate_store(struct device *dev,
 
 	sensor->calibrated = 1;
 	ret = sh3201_write_cdata(sensor);
-	if (ret < 0)
+	if (ret < 0) {
+		dev_err(data->dev, "sh3201_write_cdata err\n");
 		return ret;
+	}
 
 	switch (sensor->id) {
 	case SH3201_ACC:
@@ -488,10 +519,59 @@ static ssize_t sh3201_calibrate_store(struct device *dev,
 }
 
 static IIO_DEVICE_ATTR(in_accel_calibrate, 0200, NULL,
-		       sh3201_calibrate_store, 0);
+	sh3201_calibrate_store, 0);
+
+static ssize_t sh3201_calibclear_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	int ret;
+	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
+	struct sh3201_sensor *sensor = iio_priv(indio_dev);
+	struct sh3201_data *data = sensor->data;
+
+	sensor->calibrated = 0;
+	sensor->offset.x = 0;
+	sensor->offset.y = 0;
+	sensor->offset.z = 0;
+
+	ret = sh3201_write_cdata(sensor);
+	if (ret < 0) {
+		dev_err(data->dev, "sh3201_write_cdata err\n");
+		return ret;
+	}
+	switch (sensor->id) {
+	case SH3201_ACC:
+		IIO_UNMOD_EVENT_CODE(IIO_ACCEL, 0, IIO_EV_TYPE_CALIB,
+			IIO_EV_DIR_NONE);
+		break;
+	case SH3201_GYRO:
+		IIO_UNMOD_EVENT_CODE(IIO_ANGL_VEL, 0, IIO_EV_TYPE_CALIB,
+			IIO_EV_DIR_NONE);
+		break;
+	default:
+		return -EINVAL;
+	}
+	iio_push_event(indio_dev, 0, ktime_get_boottime_ns());
+	dev_info(data->dev, "sh3201_write_cdata success\n");
+	return size;
+}
+
+static IIO_DEVICE_ATTR(in_accel_calibclear, 0200, NULL,
+	sh3201_calibclear_store, 0);
+
+static ssize_t sh3201_debug_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	debug_on = 1;
+	return size;
+}
+
+static IIO_DEVICE_ATTR(in_imu_debug, 0200, NULL, sh3201_debug_store, 0);
 
 static struct attribute *sh3201_accel_attributes[] = {
 	&iio_dev_attr_in_accel_calibrate.dev_attr.attr,
+	&iio_dev_attr_in_accel_calibclear.dev_attr.attr,
+	&iio_dev_attr_in_imu_debug.dev_attr.attr,
 	NULL,
 };
 
@@ -508,10 +588,13 @@ static const struct iio_info sh3201_acc_info = {
 };
 
 static IIO_DEVICE_ATTR(in_anglvel_calibrate, 0200, NULL,
-		       sh3201_calibrate_store, 0);
+	sh3201_calibrate_store, 0);
+static IIO_DEVICE_ATTR(in_anglvel_calibclear, 0200, NULL,
+	sh3201_calibclear_store, 0);
 
 static struct attribute *sh3201_anglvel_attributes[] = {
 	&iio_dev_attr_in_anglvel_calibrate.dev_attr.attr,
+	&iio_dev_attr_in_anglvel_calibclear.dev_attr.attr,
 	NULL,
 };
 
@@ -543,6 +626,29 @@ static const struct iio_chan_spec sh3201_gyro_channels[] = {
 	SH3201_GYRO_EVENT,
 };
 
+static int sh3201_if_regs_reset_init(struct sh3201_data *data)
+{
+	int ret;
+	unsigned int val = 1;
+
+	ret = regmap_read(data->regmap, SH3201_REG_INT_LIMIT, &val);
+	if (ret) {
+		dev_err(data->dev, "read REG_INT_CONF err\n");
+		return ret;
+	}
+
+	if (val == 0) {
+		ret = sh3201_chip_init(data, false);
+		if (ret == 0) {
+			sh3201_irq_regs_cfg(data, IRQ_TYPE_EDGE_FALLING);
+			dev_info(data->dev, "init again success\n");
+		} else {
+			dev_err(data->dev, "init again fail\n");
+		}
+	}
+	return 0;
+}
+
 static int sh3201_buffer_preenable(struct iio_dev *indio_dev)
 {
 	struct sh3201_sensor *sensor = iio_priv(indio_dev);
@@ -551,6 +657,9 @@ static int sh3201_buffer_preenable(struct iio_dev *indio_dev)
 	int ret;
 
 	mutex_lock(&data->power_lock);
+
+	/* if power happened err before, it will init again */
+	sh3201_if_regs_reset_init(data);
 
 	switch (sensor->id) {
 	case SH3201_ACC:
@@ -663,12 +772,14 @@ static struct iio_dev *sh3201_alloc_iiodev(struct sh3201_data *data,
 
 static irqreturn_t sh3201_interrupt_handler(int irq, void *priv)
 {
+	int i, ret = 0;
 	struct sh3201_data *data = priv;
 	struct iio_dev *indio_dev;
 	struct sh3201_sensor *sensor;
 	struct sh3201_sample sample;
 	struct sh3201_sample temp_sample;
-	int i;
+	struct sh3201_int_status int_status;
+	static unsigned int acce_read_cnt = 1, gyro_read_cnt = 1;
 
 	for (i = 0; i < SH3201_NUM_SENSORS; i++) {
 		indio_dev = data->iio_devs[i];
@@ -678,15 +789,17 @@ static irqreturn_t sh3201_interrupt_handler(int irq, void *priv)
 			switch (sensor->id) {
 			case SH3201_ACC:
 				regmap_bulk_read(data->regmap,
-						 SH3201_REG_ACC_DATA_XL,
-						 &temp_sample.channels[0],
-						 sizeof(temp_sample.channels));
+					SH3201_REG_ACC_DATA_XL,
+					&temp_sample.channels[0],
+					sizeof(temp_sample.channels));
+				acce_read_cnt++;
 				break;
 			case SH3201_GYRO:
 				regmap_bulk_read(data->regmap,
-						 SH3201_REG_GYRO_DATA_XL,
-						 &temp_sample.channels[0],
-						 sizeof(temp_sample.channels));
+					SH3201_REG_GYRO_DATA_XL,
+					&temp_sample.channels[0],
+					sizeof(temp_sample.channels));
+				gyro_read_cnt++;
 				break;
 			default:
 				break;
@@ -701,17 +814,25 @@ static irqreturn_t sh3201_interrupt_handler(int irq, void *priv)
 			}
 
 			iio_push_to_buffers_with_timestamp(indio_dev, &sample,
-						ktime_get_boottime_ns());
+				ktime_get_boottime_ns());
+
+			if ((acce_read_cnt < 10 || (acce_read_cnt % 6000) == 0) || (debug_on != 0)) {
+				dev_info(data->dev, "acce read cnt=%d, raw=%d,%d,%d\n", acce_read_cnt,
+					sample.channels[0], sample.channels[1], sample.channels[2]);
+				dev_info(data->dev, "acce calib=%d,%d,%d\n",
+					sensor->offset.x, sensor->offset.y, sensor->offset.z);
+			}
+			if (((gyro_read_cnt % 6000) == 0) || (debug_on != 0)) {
+				dev_info(data->dev, "gyro read cnt=%d, raw=%d,%d,%d\n", gyro_read_cnt,
+					sample.channels[0], sample.channels[1], sample.channels[2]);
+				dev_info(data->dev, "gyro calib=%d,%d,%d\n",
+					sensor->offset.x, sensor->offset.y, sensor->offset.z);
+			}
 		}
 	}
-
-	sh3201_irq_counter++;
-	if (sh3201_irq_counter < 10) {
-		dev_info(data->dev, "irq counter=%d\n", sh3201_irq_counter);
-	} else if ((sh3201_irq_counter % 2000) == 0) {
-		dev_info(data->dev, "irq counter=%d\n", sh3201_irq_counter);
-	} else {
-	}
+	/* clear interrupt all flag */
+	regmap_bulk_read(data->regmap, SH3201_REG_INT_STATUS0,
+			&int_status.status0, sizeof(int_status));
 	return IRQ_HANDLED;
 }
 
@@ -787,9 +908,8 @@ int sh3201_chip_init(struct sh3201_data *data, bool use_spi)
 		return -ENODEV;
 	}
 
-	msleep(20);
 	sh3201_special_regs_reset(data);
-	msleep(250);
+	msleep(10);
 
 	regmap_write(data->regmap, SH3201_REG_GYRO_CONF0,
 		     SH3201_GYRO_FILTER_EN | SH3201_GYRO_BYPASS_DIS |
@@ -836,7 +956,7 @@ static int sh3201_parse_dt(struct device *dev, struct sh3201_data *data)
 	return 0;
 
 SH3201_PARSE_DT_ERR:
-	dev_info(data->dev, "imu position sets default %d\n", data->position);
+	dev_err(data->dev, "imu position sets default %d\n", data->position);
 	return -ENODEV;
 }
 
@@ -891,7 +1011,6 @@ int sh3201_core_probe(struct device *dev, struct regmap *regmap, int irq,
 		dev_err(data->dev, "no irq pin\n");
 	}
 	sh3201_set_power_mode(data, SH3201_POWER_DOWN);
-	sh3201_irq_counter = 0;
 	dev_info(data->dev, "probe end\n");
 	return 0;
 }

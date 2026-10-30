@@ -45,11 +45,9 @@ DHDCFLAGS = -Wall -Wstrict-prototypes -Wno-date-time                      \
 	-DEAPOL_RESEND -DEAPOL_DYNAMATIC_RESEND                               \
 	-DENABLE_INSMOD_NO_FW_LOAD -Wframe-larger-than=2048                   \
 	-DBUS_POWER_RESTORE -DSUPPORT_LINKDOWN_RECOVERY                       \
-	-DSCHED_SCAN_DELAYED_WORK
+	-DSCHED_SCAN_DELAYED_WORK -DBLOCK_IPV6_PACKET -DPASS_ALL_MCAST_PKTS
 
-#added by lqzhang7 20221011 for support pno scan begin
 DHDCFLAGS += -DWL_SCHED_SCAN -DDHD_PNO_FLAG
-#added by lqzhang7 20221011 for support pno scan end
 
 DHDOFILES = aiutils.o siutils.o sbutils.o bcmutils.o bcmwifi_channels.o   \
 	dhd_linux.o dhd_linux_platdev.o dhd_linux_sched.o dhd_pno.o           \
@@ -124,9 +122,7 @@ DHDCFLAGS += -DINSMOD_FW_LOAD
 DHDCFLAGS += -DCHIP_INTR_CONTROL
 #DHDCFLAGS += -DDHD_PCIE_RUNTIMEPM -DMAX_IDLE_COUNT=11 -DCUSTOM_DHD_RUNTIME_MS=100
 DHDCFLAGS += -DDHD_CONTROL_PCIE_ASPM_WIFI_TURNON
-#added by lifeizhu 20220803 begin
 DHDCFLAGS += -DGET_CUSTOM_MAC_ENABLE
-#added by lifeizhu 20220803 end
 ifeq ($(CONFIG_BCMDHD_OOB),y)
 	DHDCFLAGS += -DCUSTOMER_OOB -DBCMPCIE_OOB_HOST_WAKE -DHW_OOB
 endif
@@ -364,6 +360,9 @@ ifneq ($(CONFIG_BCMDHD_PCIE),)
 	DHDCFLAGS += -DDHD_USE_STATIC_CTRLBUF
 endif
 endif
+
+DHDCFLAGS += -DCONFIG_IPV6 -DIPV6_NDO_SUPPORT
+DHDCFLAGS += -DICMP_OFFLOAD_SUPPORT
 
 ARCH ?= arm64
 BCMDHD_ROOT = $(src)

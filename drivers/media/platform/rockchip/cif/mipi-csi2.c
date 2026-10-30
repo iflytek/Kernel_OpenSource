@@ -3,6 +3,7 @@
  * Rockchip MIPI CSI2 Driver
  *
  * Copyright (C) 2019 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/clk.h>
@@ -20,6 +21,7 @@
 #include <media/v4l2-ioctl.h>
 #include "mipi-csi2.h"
 #include <linux/regulator/consumer.h>
+#include <linux/pm_runtime.h>
 
 static int csi2_debug;
 module_param_named(debug_csi2, csi2_debug, int, 0644);
@@ -301,32 +303,27 @@ static int csi2_s_stream(struct v4l2_subdev *sd, int enable)
 	struct csi2_dev *csi2 = sd_to_dev(sd);
 	int ret = 0;
 
-	mutex_lock(&csi2->lock);
-
-	dev_err(csi2->dev, "stream %s, src_sd: %p, sd_name:%s\n",
+	dev_info(csi2->dev, "czf stream %s, src_sd: %p, sd_name:%s\n",
 		enable ? "on" : "off",
 		csi2->src_sd, csi2->src_sd->name);
 
-	/*
-	 * enable/disable streaming only if stream_count is
-	 * going from 0 to 1 / 1 to 0.
-	 */
-	if (csi2->stream_count != !enable)
-		goto update_count;
+	mutex_lock(&csi2->lock);
 
-	dev_err(csi2->dev, "stream %s\n", enable ? "ON" : "OFF");
-
-	if (enable)
+	if (enable) {
+		if (csi2->is_streaming)
+			goto out;
 		ret = csi2_start(csi2);
-	else
-		csi2_stop(csi2);
+		csi2->is_streaming = true;
+	} else {
+		if (!csi2->is_streaming)
+			goto out;
+ 		csi2_stop(csi2);
+		csi2->is_streaming = false;
+	}
+	dev_info(csi2->dev, "stream %s\n", enable ? "ON" : "OFF");
 	if (ret)
 		goto out;
 
-update_count:
-	csi2->stream_count += enable ? 1 : -1;
-	if (csi2->stream_count < 0)
-		csi2->stream_count = 0;
 out:
 	mutex_unlock(&csi2->lock);
 
@@ -399,6 +396,7 @@ static int csi2_media_init(struct v4l2_subdev *sd)
 	csi2->crop.left = 0;
 	csi2->crop.width = RKCIF_DEFAULT_WIDTH;
 	csi2->crop.height = RKCIF_DEFAULT_HEIGHT;
+	csi2->is_streaming = false;
 
 	return media_entity_pads_init(&sd->entity, num_pads, csi2->pad);
 }
@@ -580,6 +578,33 @@ static int rkcif_csi2_subscribe_event(struct v4l2_subdev *sd, struct v4l2_fh *fh
 
 static int rkcif_csi2_s_power(struct v4l2_subdev *sd, int on)
 {
+	struct csi2_dev *csi2 = sd_to_dev(sd);
+	dev_info(csi2->dev,"%s: on(%d)\n", __func__, on);
+	if (on)
+		return pm_runtime_get_sync(csi2->dev);
+	else
+		return pm_runtime_put(csi2->dev);
+	return 0;
+}
+
+static int csi2_runtime_resume(struct device *dev)
+{
+	dev_info(dev,"%s: \n", __func__);
+	return 0;
+}
+
+static int csi2_runtime_suspend(struct device *dev)
+{
+	struct media_entity *me = dev_get_drvdata(dev);
+	struct v4l2_subdev *sd = media_entity_to_v4l2_subdev(me);
+	struct csi2_dev *csi2 = sd_to_dev(sd);
+
+	dev_info(csi2->dev,"%s: \n", __func__);
+
+	if (csi2->is_streaming) {
+		csi2_s_stream(sd, 0);
+		csi2->is_streaming = false;
+	}
 	return 0;
 }
 
@@ -790,7 +815,7 @@ static irqreturn_t rk_csirx_irq1_handler(int irq, void *ctx)
 					if (csi2->is_check_sot_sync) {
 						csi2_find_err_vc(val & 0xf, vc_info);
 						snprintf(err_str, CSI_ERRSTR_LEN, "%s(sot sync,lane:%s) ", err_str, vc_info);
-						write_csihost_reg(csi2->base, CSIHOST_MSK1, 0xf);
+						write_csihost_reg(csi2_hw->base, CSIHOST_MSK1, 0xf);
 						csi2->is_check_sot_sync = false;
 					}
 				}
@@ -1053,6 +1078,7 @@ static int csi2_probe(struct platform_device *pdev)
 	if (ret)
 		goto rmmutex;
 
+	pm_runtime_enable(&pdev->dev);
 	v4l2_info(&csi2->sd, "probe success, v4l2_dev:%s!\n", csi2->sd.v4l2_dev->name);
 
 	return 0;
@@ -1068,15 +1094,22 @@ static int csi2_remove(struct platform_device *pdev)
 	struct csi2_dev *csi2 = sd_to_dev(sd);
 
 	v4l2_async_unregister_subdev(sd);
+	pm_runtime_disable(&pdev->dev);
 	mutex_destroy(&csi2->lock);
 	media_entity_cleanup(&sd->entity);
 
 	return 0;
 }
 
+static const struct dev_pm_ops rockchip_csi2_pm_ops = {
+	SET_RUNTIME_PM_OPS(csi2_runtime_suspend,
+			   csi2_runtime_resume, NULL)
+};
+
 static struct platform_driver csi2_driver = {
 	.driver = {
 		.name = DEVICE_NAME,
+		.pm = &rockchip_csi2_pm_ops,
 		.of_match_table = csi2_dt_ids,
 	},
 	.probe = csi2_probe,

@@ -37,7 +37,7 @@ struct pwm_bl_data {
 	unsigned int other_gpio;
 };
 
-#define PWM_STEP 2760 //(265/0.096)
+#define PWM_STEP 2656 //(265/0.096)
 
 struct pwm_bl_data *ddata;
 struct kobject *pwm_stspin220_node_obj = NULL;
@@ -54,7 +54,11 @@ static int front_camera_ison=0;
 static enum motor_pwm_mode pwmmode;
 
 static unsigned long UP_TO_TOP_TIME = 0;
+#ifdef CONFIG_MOTOR_STSPIN220_CYCLE_NS_100000
 static u64 pwm_cycle_ns = 100000;
+#else
+static u64 pwm_cycle_ns = 125000;
+#endif
 
 
 enum motor_control_type {
@@ -443,7 +447,15 @@ static ssize_t stspin220_node_store(struct kobject *kobj,
 
 	}else if (buf[0] == '5') {
 		int cmd, steps;
-		sscanf(buf, "%d %d", &cmd, &steps);
+#ifdef CONFIG_MOTOR_STSPIN220_CYCLE_NS_100000
+		u64 period = 100000;
+#else
+		u64 period = 125000;
+#endif
+		int n = sscanf(buf, "%d %d %d", &cmd, &steps, &period);
+		if (n == 3) {
+			pwm_cycle_ns = period;
+		}
 		gpio_direction_output(data->dir_gpio, steps > 0 ? 0 : 1);
 		motor_control_mode = MOTOR_CONTROL_BACK_TOP_TO_HOME;
 		if (steps < 0)

@@ -3,6 +3,7 @@
  * USB Type-C Analog Audio Switch Driver
  *
  * Copyright (c) 2021-2022 Jake Wu <jake.wu@rock-chips.com>
+ * Copyright (C) 2022-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 #define DEBUG
 #include <linux/i2c.h>
@@ -78,6 +79,8 @@ struct dio4480_chip {
 	int dio_en;
 
 	u8 reg4;
+	struct delayed_work init_check_work;
+	struct delayed_work reprobe_report_work;
 };
 
 static int dio4480_read8(struct dio4480_chip *chip, unsigned int reg, u8 *val)
@@ -133,37 +136,52 @@ static int typec_audio_callback(struct notifier_block *nb,
 	return 0;
 }
 
- static u8 dio4480_stage2_detect(struct dio4480_chip *chip)
- {
-	 u8 reg17 = 0;
+static u8 dio4480_stage2_detect(struct dio4480_chip *chip)
+{
+	u8 reg17 = 0;
+	int cnt = 0;
+	u8 val = 0, val1 = 0;
 
-	 dev_info(chip->dev, "stage2 detect\n");
+	dev_info(chip->dev, "stage2 detect\n");
 
-	 dio4480_write8(chip, DIO_SW_EN, 0x9F);
-	 usleep_range(50, 55);
-	 dio4480_write8(chip, DIO_SW_SEL, 0x00);
-	 msleep_interruptible(1);
-	 dio4480_write8(chip, DIO_CUR_SRC_SET, 0x02);
+	dio4480_read8(chip, 0x1A, &val);
+	dio4480_read8(chip, 0x1B, &val1);
 
-	 dio4480_write8(chip, DIO_FUNC_EN, 0x4D);
+	dio4480_write8(chip, DIO_SW_EN, 0x9F);
+	usleep_range(50, 55);
+	dio4480_write8(chip, DIO_SW_SEL, 0x00);
+	msleep_interruptible(1);
 
-	 msleep_interruptible(30);
+	if (0xff == val && 0xff == val1) {
+		dev_info(chip->dev, "invalid 0x1A and 0x1B!, set %02x to 0x02\n", DIO_CUR_SRC_SET);
+		dio4480_write8(chip, DIO_CUR_SRC_SET, 0x02);
+	} else
+		dio4480_write8(chip, DIO_CUR_SRC_SET, 0x04);
 
-	 dio4480_read8(chip, DIO_JACK_STAT, &reg17);
+	dio4480_write8(chip, DIO_FUNC_EN, 0x4D);
 
-	 dio4480_reg_print(chip, DIO_SW_STAT0);
-	 dio4480_reg_print(chip, DIO_SW_STAT1);
-	 dio4480_reg_print(chip, 0x1A);
-	 dio4480_reg_print(chip, 0x1B);
+	do {
+		msleep_interruptible(1);
+		dio4480_read8(chip, DIO_FUNC_EN, &val);
+	} while(++cnt < 10 && (val & 0x1) == 0x1);
+	dev_info(chip->dev, "Wait recognize time:%d\n", cnt);
 
-	 return reg17;
- }
+	dio4480_read8(chip, DIO_JACK_STAT, &reg17);
+
+	dio4480_reg_print(chip, DIO_SW_STAT0);
+	dio4480_reg_print(chip, DIO_SW_STAT1);
+	dio4480_reg_print(chip, 0x1A);
+	dio4480_reg_print(chip, 0x1B);
+
+	return reg17;
+}
 
 static int dio4480_detect_callback(struct dio4480_chip *chip)
 {
 	unsigned char reg17 = 0, val = 0;
 	bool headphone;
 	bool microphone;
+	int cnt = 0;
 
 	if (chip->mode == 1 && chip->is_connected == false) {
 		pr_err("%s:audio_adapter attached!\n", __func__);
@@ -182,7 +200,11 @@ static int dio4480_detect_callback(struct dio4480_chip *chip)
 
 		dio4480_write8(chip, DIO_FUNC_EN, 0x4D);
 
-		msleep_interruptible(30);
+		do {
+			msleep_interruptible(1);
+			dio4480_read8(chip, DIO_FUNC_EN, &val);
+		} while(++cnt < 10 && (val & 0x1) == 0x1);
+		dev_info(chip->dev, "Wait recognize time:%d\n", cnt);
 
 		dio4480_read8(chip, DIO_JACK_STAT, &reg17);
 
@@ -306,6 +328,62 @@ static int dio4480_extcon_init(struct dio4480_chip *chip)
 
 #endif
 
+static void dio4480_init_check_work_fn(struct work_struct *work)
+{
+	struct dio4480_chip *chip = container_of(work, struct dio4480_chip, init_check_work.work);
+	int extcon_state;
+
+	if (IS_ERR_OR_NULL(chip->edev)) {
+		dev_err(chip->dev, "[dio4480] init_check: edev invalid, skip\n");
+		return;
+	}
+	extcon_state = extcon_get_state(chip->edev, EXTCON_MECHANICAL);
+	if (extcon_state < 0) {
+		dev_err(chip->dev, "[dio4480] init_check: extcon_get_state failed(%d), skip\n", extcon_state);
+		return;
+	}
+
+	dev_info(chip->dev, "[dio4480] init_check: extcon_MECHANICAL=%d, is_connected=%d, mode=%d\n",extcon_state, chip->is_connected, chip->mode);
+
+	mutex_lock(&chip->lock);
+	if (extcon_state && !chip->is_connected) {
+		dev_dbg(chip->dev, "[dio4480] init_check: audio adapter detected, trigger detect flow\n");
+		chip->mode = 1;
+		if (IS_ERR_OR_NULL(chip->wq)) {
+			dev_err(chip->dev, "[dio4480] init_check: wq invalid, skip\n");
+			mutex_unlock(&chip->lock);
+			return;
+		}
+		kthread_queue_work(chip->wq, &chip->audio_work);
+	} else if (!extcon_state) {
+		dev_dbg(chip->dev, "[dio4480] init_check: extcon still false, audio adapter NOT detected by tcpm\n");
+	} else {
+		dev_dbg(chip->dev, "[dio4480] init_check: already connected, skip\n");
+	}
+	mutex_unlock(&chip->lock);
+}
+
+static void dio4480_reprobe_report_work_fn(struct work_struct *work)
+{
+	struct dio4480_chip *chip = container_of(work, struct dio4480_chip, reprobe_report_work.work);
+	bool need_notify;
+
+	mutex_lock(&chip->lock);
+	need_notify = chip->is_connected;
+	mutex_unlock(&chip->lock);
+
+	if (need_notify && !IS_ERR_OR_NULL(chip->edev)) {
+		dev_dbg(chip->dev, "[dio4480] reprobe_report: re-notify headphone/mic\n");
+		extcon_set_state_sync(chip->edev, EXTCON_JACK_HEADPHONE, false);
+		extcon_set_state_sync(chip->edev, EXTCON_JACK_MICROPHONE, false);
+		msleep(30);
+		extcon_set_state_sync(chip->edev, EXTCON_JACK_HEADPHONE, true);
+		extcon_set_state_sync(chip->edev, EXTCON_JACK_MICROPHONE, true);
+		dev_dbg(chip->dev, "[dio4480] reprobe_report: re-notify done\n");
+	} else {
+		dev_dbg(chip->dev, "[dio4480] reprobe_report: not connected, skip\n");
+	}
+}
 
 static int dio4480_probe(struct i2c_client *client, const struct i2c_device_id *id)
 {
@@ -357,23 +435,40 @@ static int dio4480_probe(struct i2c_client *client, const struct i2c_device_id *
 	//dio4480_reg_print(chip, 0x06);
 	//dio4480_reg_print(chip, 0x07);
 
+	kthread_init_work(&chip->audio_work, dio4480_audio_work);
+	INIT_DELAYED_WORK(&chip->init_check_work, dio4480_init_check_work_fn);
+	INIT_DELAYED_WORK(&chip->reprobe_report_work, dio4480_reprobe_report_work_fn);
+
 	ret = dio4480_extcon_init(chip);
 	if (ret < 0)
-		return ret;
+		goto err_extcon;
 
 	chip->wq = kthread_create_worker(0, dev_name(dev));
-	if (IS_ERR(chip->wq))
-		return PTR_ERR(chip->wq);
+	if (IS_ERR(chip->wq)) {
+		ret = PTR_ERR(chip->wq);
+		goto err_extcon;
+	}
 	sched_set_fifo(chip->wq->task);
 
-	kthread_init_work(&chip->audio_work, dio4480_audio_work);
-
 	if (extcon_get_state(chip->edev, EXTCON_MECHANICAL)) {
+		dev_dbg(chip->dev, "[dio4480] probe: extcon_MECHANICAL=1, trigger detect immediately\n");
 		chip->mode = 1;
 		kthread_queue_work(chip->wq, &chip->audio_work);
+		/* 延迟 15s 重报一次，确保上层服务启动后能收到耳机状态 */
+		schedule_delayed_work(&chip->reprobe_report_work, msecs_to_jiffies(15000));
+	} else {
+		dev_dbg(chip->dev, "[dio4480] probe: extcon_MECHANICAL=0, schedule delayed check in 3s\n");
+		schedule_delayed_work(&chip->init_check_work, msecs_to_jiffies(3000));
 	}
 
 	return 0;
+
+err_extcon:
+	cancel_delayed_work_sync(&chip->init_check_work);
+	cancel_delayed_work_sync(&chip->reprobe_report_work);
+	if (chip->wq && !IS_ERR(chip->wq))
+		kthread_destroy_worker(chip->wq);
+	return ret;
 }
 
 static int dio4480_remove(struct i2c_client *client)
@@ -382,6 +477,8 @@ static int dio4480_remove(struct i2c_client *client)
 
 	dev_err(chip->dev, "dio4480 remove\n");
 
+	cancel_delayed_work_sync(&chip->init_check_work);
+	cancel_delayed_work_sync(&chip->reprobe_report_work);
 	kthread_destroy_worker(chip->wq);
 
 	//dio4480_write8(chip, 0x04, 0x00);
@@ -394,6 +491,9 @@ static int dio4480_pm_suspend(struct device *dev)
 	struct dio4480_chip *chip = dev->driver_data;
 
 	dev_info(chip->dev, "dio4480 suspend\n");
+
+	cancel_delayed_work_sync(&chip->init_check_work);
+	cancel_delayed_work_sync(&chip->reprobe_report_work);
 
 	dio4480_read8(chip, 0x04, &chip->reg4);
 	dio4480_write8(chip, 0x04, 0x00);
@@ -408,6 +508,10 @@ static int dio4480_pm_resume(struct device *dev)
 	dev_info(chip->dev, "dio4480 resume\n");
 
 	dio4480_write8(chip, 0x04, chip->reg4);
+
+	if (chip->is_connected) {
+		schedule_delayed_work(&chip->reprobe_report_work, msecs_to_jiffies(1000));
+	}
 
 	return 0;
 }

@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Board log header. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-24, Create file. \n
  */
@@ -30,7 +30,7 @@ extern "C" {
 #define TIOT_LOG_DEBUG    4   /*!< Log level debug. */
 
 #ifndef TIOT_BOARD_LOG_LEVEL
-#define TIOT_BOARD_LOG_LEVEL  TIOT_LOG_DEBUG
+#define TIOT_BOARD_LOG_LEVEL  TIOT_LOG_INFO
 #endif
 
 /* 宏定义 */

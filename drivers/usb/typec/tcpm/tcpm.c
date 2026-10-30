@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
  * Copyright 2015-2017 Google, Inc
+ * Copyright 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * USB Power Delivery protocol stack.
  */
@@ -34,7 +35,6 @@
 #include <trace/hooks/typec.h>
 #include <uapi/linux/sched/types.h>
 
-/* modified by lifeizhu begin */
 #ifdef CONFIG_NO_GKI
 #define TCPM_EXTCON
 #endif
@@ -43,7 +43,6 @@
 #include <linux/extcon-provider.h>
 #define NAME_SIZE 100
 #endif
-/* modified by lifeizhu end */
 
 #define FOREACH_STATE(S)			\
 	S(INVALID_STATE),			\
@@ -339,12 +338,10 @@ struct tcpm_port {
 	bool connected;
 	enum typec_port_type port_type;
 
-/* modified by lifeizhu begin */
 	#ifdef TCPM_EXTCON
 	struct extcon_dev *edev;
 	char edev_name[NAME_SIZE];
 	#endif
-/* modified by lifeizhu end */
 
 	/*
 	 * Set to true when vbus is greater than VSAFE5V min.
@@ -571,6 +568,8 @@ static const char * const pd_rev[] = {
 
 #define tcpm_wait_for_discharge(port) \
 	(((port)->auto_vbus_discharge_enabled && !(port)->vbus_vsafe0v) ? PD_T_SAFE_0V : 0)
+
+static bool is_charging_mode = false;
 
 static enum tcpm_state tcpm_default_state(struct tcpm_port *port)
 {
@@ -860,7 +859,6 @@ static void tcpm_debugfs_exit(const struct tcpm_port *port) { }
 
 #endif
 
-/* modified by lifeizhu begin */
 #ifdef TCPM_EXTCON
 static const unsigned int tcpm_extcon_cable[] = {
 	EXTCON_JACK_HEADPHONE,
@@ -894,7 +892,6 @@ static int tcpm_extcon_init(struct tcpm_port *port)
 	return 0;
 }
 #endif
-/* modified by lifeizhu end */
 
 static void tcpm_set_cc(struct tcpm_port *port, enum typec_cc_status cc)
 {
@@ -1144,7 +1141,9 @@ static int tcpm_set_current_limit(struct tcpm_port *port, u32 max_ma, u32 mv)
 
 	port->supply_voltage = mv;
 	port->current_limit = max_ma;
-	power_supply_changed(port->psy);
+
+	if (!is_charging_mode)
+		power_supply_changed(port->psy);
 
 	if (port->tcpc->set_current_limit)
 		ret = port->tcpc->set_current_limit(port->tcpc, max_ma, mv);
@@ -2856,7 +2855,10 @@ static void tcpm_pd_ctrl_request(struct tcpm_port *port,
 			port->pps_data.max_curr = port->pps_data.req_max_curr;
 			port->req_supply_voltage = port->pps_data.req_out_volt;
 			port->req_current_limit = port->pps_data.req_op_curr;
-			power_supply_changed(port->psy);
+
+			if (!is_charging_mode)
+				power_supply_changed(port->psy);
+
 			tcpm_set_state(port, SNK_TRANSITION_SINK, 0);
 			break;
 		case SOFT_RESET_SEND:
@@ -3237,7 +3239,9 @@ static int tcpm_pd_select_pdo(struct tcpm_port *port, int *sink_pdo,
 
 	port->pps_data.supported = false;
 	port->usb_type = POWER_SUPPLY_USB_TYPE_PD;
-	power_supply_changed(port->psy);
+
+	if (!is_charging_mode)
+		power_supply_changed(port->psy);
 
 	/*
 	 * Select the source PDO providing the most power which has a
@@ -3262,7 +3266,9 @@ static int tcpm_pd_select_pdo(struct tcpm_port *port, int *sink_pdo,
 				port->pps_data.supported = true;
 				port->usb_type =
 					POWER_SUPPLY_USB_TYPE_PD_PPS;
-				power_supply_changed(port->psy);
+
+				if (!is_charging_mode)
+					power_supply_changed(port->psy);
 			}
 			continue;
 		default:
@@ -3917,12 +3923,10 @@ static int tcpm_acc_attach(struct tcpm_port *port)
 
 	port->partner = NULL;
 
-/* modified by lifeizhu begin */
 	#ifdef TCPM_EXTCON
 	if (tcpm_port_is_audio(port))
 		extcon_set_state_sync(port->edev, EXTCON_MECHANICAL, true);
 	#endif
-/* modified by lifeizhu end */
 
 	tcpm_typec_connect(port);
 
@@ -3934,11 +3938,9 @@ static int tcpm_acc_attach(struct tcpm_port *port)
 
 static void tcpm_acc_detach(struct tcpm_port *port)
 {
-/* modified by lifeizhu begin */
 //	#ifdef TCPM_EXTCON
 //	extcon_set_state_sync(port->edev, EXTCON_MECHANICAL, false);
 //	#endif
-/* modified by lifeizhu end */
 
 	tcpm_detach(port);
 }
@@ -4316,7 +4318,6 @@ static void run_state_machine(struct tcpm_port *port)
 			port->debouncing = false;
 		} else {
 			/* Wait for VBUS, but not forever */
-			tcpm_set_state(port, PORT_RESET, PD_T_PS_SOURCE_ON);
 			port->debouncing = false;
 		}
 		break;
@@ -4577,7 +4578,8 @@ static void run_state_machine(struct tcpm_port *port)
 		else
 			port->send_discover = false;
 
-		power_supply_changed(port->psy);
+		if (!is_charging_mode)
+			power_supply_changed(port->psy);
 		break;
 
 	/* Accessory states */
@@ -4733,6 +4735,7 @@ static void run_state_machine(struct tcpm_port *port)
 	case SOFT_RESET_SEND:
 		port->message_id = 0;
 		port->rx_msgid = -1;
+		port->tcpc->set_pd_rx(port->tcpc, true);
 		if (tcpm_pd_send_control(port, PD_CTRL_SOFT_RESET))
 			tcpm_set_state_cond(port, hard_reset_state(port), 0);
 		else
@@ -5084,12 +5087,10 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
 	enum typec_cc_status old_cc1, old_cc2;
 	enum tcpm_state new_state;
 
-	// add by zhaosheng
 	/* Fix some cable both cc is TYPEC_CC_RP_DEF  */
 	if (tcpm_cc_is_sink(cc1)) {
 		cc2 = TYPEC_CC_OPEN;
 	}
-	// zhaosheng add end
 
 	old_cc1 = port->cc1;
 	old_cc2 = port->cc2;
@@ -5110,6 +5111,11 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
 			tcpm_set_state(port, SRC_ATTACH_WAIT, 0);
 		else if (tcpm_port_is_sink(port))
 			tcpm_set_state(port, SNK_ATTACH_WAIT, 0);
+		else {
+			tcpm_log_force(port,
+				       "state toggling, error cc state,toggling again");
+			tcpm_start_toggling(port, TYPEC_CC_RD);
+		}
 		break;
 	case SRC_UNATTACHED:
 	case ACC_UNATTACHED:
@@ -5125,6 +5131,7 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
 			tcpm_set_state(port, SRC_ATTACH_WAIT, 0);
 		break;
 	case SRC_ATTACHED:
+	case SRC_STARTUP:
 	case SRC_SEND_CAPABILITIES:
 	case SRC_READY:
 		if (tcpm_port_is_disconnected(port) ||
@@ -5407,8 +5414,9 @@ static void _tcpm_pd_vbus_off(struct tcpm_port *port)
 	case SNK_TRYWAIT_DEBOUNCE:
 		break;
 	case SNK_ATTACH_WAIT:
+	case SNK_DEBOUNCED:
 		port->debouncing = false;
-		tcpm_set_state(port, SNK_UNATTACHED, 0);
+		/* Do nothing, as TCPM is still waiting for vbus to reaach VSAFE5V to connect */
 		break;
 
 	case SNK_NEGOTIATE_CAPABILITIES:
@@ -6541,7 +6549,8 @@ static int tcpm_psy_set_prop(struct power_supply *psy,
 		ret = -EINVAL;
 		break;
 	}
-	power_supply_changed(port->psy);
+	if (!is_charging_mode)
+		power_supply_changed(port->psy);
 	return ret;
 }
 
@@ -6583,7 +6592,7 @@ static int devm_tcpm_psy_register(struct tcpm_port *port)
 	snprintf(psy_name, psy_name_len, "%s%s", tcpm_psy_name_prefix,
 		 port_dev_name);
 	port->psy_desc.name = psy_name;
-	port->psy_desc.type = POWER_SUPPLY_TYPE_USB,
+	port->psy_desc.type = POWER_SUPPLY_TYPE_UNKNOWN,
 	port->psy_desc.usb_types = tcpm_psy_usb_types;
 	port->psy_desc.num_usb_types = ARRAY_SIZE(tcpm_psy_usb_types);
 	port->psy_desc.properties = tcpm_psy_props,
@@ -6729,6 +6738,11 @@ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc)
 	mutex_lock(&port->lock);
 	tcpm_init(port);
 	mutex_unlock(&port->lock);
+
+	if (strstr(saved_command_line, "androidboot.mode=charger")) {
+		pr_info("It is charging mode, skip some uevents to healthd.\n");
+		is_charging_mode = true;
+	}
 
 	tcpm_log(port, "%s: registered", dev_name(dev));
 	return port;

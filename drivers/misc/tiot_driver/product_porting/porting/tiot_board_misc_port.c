@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Board misc port. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-12-07, Create file. \n
  */
@@ -29,10 +29,11 @@ typedef struct {
 int32_t tiot_board_wake_lock_init(tiot_board_wakelock *lock)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 37))
+    tiot_kernel_wakelock *kwakelock = NULL;
     if (unlikely(lock == NULL)) {
         return -1;
     }
-    tiot_kernel_wakelock *kwakelock = (tiot_kernel_wakelock *)kzalloc(sizeof(tiot_kernel_wakelock), GFP_KERNEL);
+    kwakelock = (tiot_kernel_wakelock *)kzalloc(sizeof(tiot_kernel_wakelock), GFP_KERNEL);
     if (kwakelock == NULL) {
         return -1;
     }
@@ -53,12 +54,12 @@ void tiot_board_wake_lock(tiot_board_wakelock *lock)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 37))
     unsigned long flags;
-
+    tiot_kernel_wakelock *kwakelock = NULL;
     if (unlikely((lock == NULL) || (lock->lock == NULL))) {
         return;
     }
 
-    tiot_kernel_wakelock *kwakelock = lock->lock;
+    kwakelock = lock->lock;
     spin_lock_irqsave(&kwakelock->ws_lock, flags);
     if (!kwakelock->lock_count) {
         __pm_stay_awake(&kwakelock->ws);
@@ -72,12 +73,12 @@ void tiot_board_wake_unlock(tiot_board_wakelock *lock)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 37))
     unsigned long flags;
-
+    tiot_kernel_wakelock *kwakelock = NULL;
     if (unlikely((lock == NULL) || (lock->lock == NULL))) {
         return;
     }
 
-    tiot_kernel_wakelock *kwakelock = lock->lock;
+    kwakelock = lock->lock;
     spin_lock_irqsave(&kwakelock->ws_lock, flags);
     if (kwakelock->lock_count) {
         kwakelock->lock_count--;
@@ -92,11 +93,12 @@ void tiot_board_wake_unlock(tiot_board_wakelock *lock)
 void tiot_board_wake_lock_destroy(tiot_board_wakelock *lock)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 37))
+    tiot_kernel_wakelock *kwakelock = NULL;
     if (unlikely((lock == NULL) || (lock->lock == NULL))) {
         return;
     }
 
-    tiot_kernel_wakelock *kwakelock = lock->lock;
+    kwakelock = lock->lock;
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0))
     wakeup_source_remove(&kwakelock->ws);
     __pm_relax(&kwakelock->ws);

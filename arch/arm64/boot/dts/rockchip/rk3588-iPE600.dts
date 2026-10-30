@@ -11,6 +11,6 @@
 #include "rk3588-android.dtsi"
 
 / {
-	model = "iflytek iPE600 Board";
+	model = "BestService iPE600 Board";
 	compatible = "rockchip,rk3588-evb7-lp4-v10", "rockchip,rk3588";
 };

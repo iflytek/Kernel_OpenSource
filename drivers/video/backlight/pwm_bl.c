@@ -111,18 +111,26 @@ static int pwm_backlight_update_status(struct backlight_device *bl)
 	struct pwm_bl_data *pb = bl_get_data(bl);
 	int brightness = backlight_get_brightness(bl);
 	struct pwm_state state;
+	static int last_power = 0;
 
 	if (pb->notify)
 		brightness = pb->notify(pb->dev, brightness);
-	
+
+	if (brightness == 0 && bl->props.power == FB_BLANK_UNBLANK && bl->props.fb_blank == FB_BLANK_UNBLANK && last_power == 0) {
+		brightness = 100;
+		printk("set backlight to 100 defaultly when enable backlight\n");
+	}
+
 	printk("%s, brightness=%d\n", __FUNCTION__, brightness);
 	if (brightness > 0) {
 		pwm_get_state(pb->pwm, &state);
 		state.duty_cycle = compute_duty_cycle(pb, brightness);
 		pwm_apply_state(pb->pwm, &state);
 		pwm_backlight_power_on(pb);
+		last_power = 1;
 	} else {
 		pwm_backlight_power_off(pb);
+		last_power = 0;
 	}
 
 	if (pb->notify_after)

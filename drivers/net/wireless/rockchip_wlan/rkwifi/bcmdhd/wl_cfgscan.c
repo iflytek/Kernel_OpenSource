@@ -2,6 +2,7 @@
  * Linux cfg80211 driver scan related code
  *
  * Copyright (C) 2020, Broadcom.
+ * Copyright (C) 2022-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -2523,7 +2524,18 @@ __wl_cfg80211_scan(struct wiphy *wiphy, struct net_device *ndev,
 				break;
 			}
 		}
+#if 1
 		if (p2p_ssid) {
+			if (!(IS_P2P_IFACE(request->wdev)))
+			{
+				/* P2P SSID in legacy scan */
+				WL_DBG(("p2p_search on non p2p iface %d\n",request->wdev->iftype));
+				p2p_ssid = FALSE;
+			}
+		}
+#endif
+		printk("%s,%d,p2p_ssid = %d,request->wdev->iftype=%d\n",__func__,__LINE__,p2p_ssid,request->wdev->iftype);
+		if (p2p_ssid && cfg->p2p_wdev) {
 			if (cfg->p2p_supported) {
 				/* p2p scan trigger */
 				if (p2p_on(cfg) == false) {

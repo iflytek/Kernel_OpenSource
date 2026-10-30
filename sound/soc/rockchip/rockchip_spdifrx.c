@@ -3,6 +3,7 @@
  * ALSA SoC Audio Layer - Rockchip SPDIF_RX Controller driver
  *
  * Copyright (C) 2018 Fuzhou Rockchip Electronics Co., Ltd
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  */
 
@@ -327,17 +328,17 @@ static int rk_spdifrx_probe(struct platform_device *pdev)
 			goto err_pm_runtime;
 	}
 
+	ret = devm_snd_dmaengine_pcm_register(&pdev->dev, NULL, 0);
+	if (ret) {
+		dev_err(&pdev->dev, "Could not register PCM\n");
+		goto err_pm_suspend;
+	}
+
 	ret = devm_snd_soc_register_component(&pdev->dev,
 					      &rk_spdifrx_component,
 					      &rk_spdifrx_dai, 1);
 	if (ret) {
 		dev_err(&pdev->dev, "Could not register DAI\n");
-		goto err_pm_suspend;
-	}
-
-	ret = devm_snd_dmaengine_pcm_register(&pdev->dev, NULL, 0);
-	if (ret) {
-		dev_err(&pdev->dev, "Could not register PCM\n");
 		goto err_pm_suspend;
 	}
 

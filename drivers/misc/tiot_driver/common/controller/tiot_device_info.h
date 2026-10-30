@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Device info header. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-25, Create file. \n
  */
@@ -37,6 +37,8 @@ typedef struct {
     const uint32_t baud_change_wait_us;    /*!< Baudrate change wait time. */
 } tiot_device_timings;
 
+struct _tiot_controller;
+
 /**
  * @brief  Device infomations to be registed in driver.
  */
@@ -46,10 +48,12 @@ typedef struct {
     uint8_t pm_event_map_size;
     /*!< Firmware callback called before and after commands execute. */
     const tiot_fw_ops exec_cbs;
-    const tiot_file_path *fw_path;
 
     /*!< Transfer */
     tiot_xfer_device_info xfer_info;
+
+    /*!< Tiot packet sys msg handle. */
+    void (*pkt_sys_msg_handle)(struct _tiot_controller *ctrl, uint8_t code);
 
     tiot_device_timings timings;
 } tiot_device_info;

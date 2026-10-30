@@ -2,6 +2,7 @@
 /*
  * Copyright (C) Fuzhou Rockchip Electronics Co.Ltd
  * Author:Mark Yao <mark.yao@rock-chips.com>
+ * Copyright (C) 2022-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #ifndef _ROCKCHIP_DRM_VOP_H
@@ -963,6 +964,7 @@ struct vop2_power_domain_regs {
 	struct vop_reg status;
 	struct vop_reg bisr_en_status;
 	struct vop_reg pmu_status;
+	struct vop_reg pmu_memory_status;
 };
 
 struct vop2_dsc_regs {

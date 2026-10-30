@@ -3,6 +3,7 @@
  * composite.c - infrastructure for Composite USB Gadgets
  *
  * Copyright (C) 2006-2008 David Brownell
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 /* #define VERBOSE_DEBUG */
@@ -1714,7 +1715,10 @@ composite_setup(struct usb_gadget *gadget, const struct usb_ctrlrequest *ctrl)
 					cdev->desc.bcdUSB = cpu_to_le16(0x0320);
 					cdev->desc.bMaxPacketSize0 = 9;
 				} else {
-					cdev->desc.bcdUSB = cpu_to_le16(0x0210);
+					if (gadget->lpm_capable)
+						cdev->desc.bcdUSB = cpu_to_le16(0x0210);
+					else
+						cdev->desc.bcdUSB = cpu_to_le16(0x0200);
 				}
 			} else {
 				if (gadget->lpm_capable)

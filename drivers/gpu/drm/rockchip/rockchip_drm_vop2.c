@@ -2,6 +2,7 @@
 /*
  * Copyright (c) 2020 Rockchip Electronics Co., Ltd.
  * Author: Andy Yan <andy.yan@rock-chips.com>
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 #include <drm/drm.h>
 #include <drm/drm_atomic.h>
@@ -20,7 +21,6 @@
 #ifdef CONFIG_DRM_ANALOGIX_DP
 #include <drm/bridge/analogix_dp.h>
 #endif
-#include <dt-bindings/soc/rockchip-system-status.h>
 
 #include <linux/debugfs.h>
 #include <linux/fixp-arith.h>
@@ -1651,6 +1651,17 @@ static uint32_t vop2_power_domain_status(struct vop2_power_domain *pd)
 		return vop2_read_reg(vop2, 0, &pd->data->regs->status) ? 0 : 1;
 }
 
+/*
+ * Read VOP internal power domain memory status.
+ * Return value: 1 for power on, 0 for power off;
+ */
+static uint32_t vop2_power_domain_memory_status(struct vop2_power_domain *pd)
+{
+	struct vop2 *vop2 = pd->vop2;
+
+	return !vop2_read_grf_reg(vop2->sys_pmu, &pd->data->regs->pmu_memory_status);
+}
+
 static void vop2_wait_power_domain_off(struct vop2_power_domain *pd)
 {
 	struct vop2 *vop2 = pd->vop2;
@@ -1664,7 +1675,7 @@ static void vop2_wait_power_domain_off(struct vop2_power_domain *pd)
 			      ffs(pd->data->id) - 1, vop2_readl(vop2, 0x34));
 }
 
-static void vop2_wait_power_domain_on(struct vop2_power_domain *pd)
+static int vop2_wait_power_domain_on(struct vop2_power_domain *pd)
 {
 	struct vop2 *vop2 = pd->vop2;
 	int val;
@@ -1674,22 +1685,28 @@ static void vop2_wait_power_domain_on(struct vop2_power_domain *pd)
 	if (ret)
 		DRM_DEV_ERROR(vop2->dev, "wait pd%d on timeout power_ctrl: 0x%x\n",
 			      ffs(pd->data->id) - 1, vop2_readl(vop2, 0x34));
+	return ret;
 }
 
 /*
  * Power domain on take effect immediately
  */
-static void vop2_power_domain_on(struct vop2_power_domain *pd)
+static int vop2_power_domain_on(struct vop2_power_domain *pd)
 {
 	struct vop2 *vop2 = pd->vop2;
+	int ret = 0;
 
 	if (!pd->on) {
 		dev_dbg(vop2->dev, "pd%d on\n", ffs(pd->data->id) - 1);
 		vop2_wait_power_domain_off(pd);
 		VOP_MODULE_SET(vop2, pd->data, pd, 0);
-		vop2_wait_power_domain_on(pd);
+		ret = vop2_wait_power_domain_on(pd);
+		if (ret)
+			return ret;
 		pd->on = true;
 	}
+
+	return ret;
 }
 
 /*
@@ -1704,8 +1721,10 @@ static void vop2_power_domain_off(struct vop2_power_domain *pd)
 	VOP_MODULE_SET(vop2, pd->data, pd, 1);
 }
 
-static void vop2_power_domain_get(struct vop2_power_domain *pd)
+static int vop2_power_domain_get(struct vop2_power_domain *pd)
 {
+	int ret = 0;
+
 	if (pd->parent)
 		vop2_power_domain_get(pd->parent);
 
@@ -1713,10 +1732,16 @@ static void vop2_power_domain_get(struct vop2_power_domain *pd)
 	if (pd->ref_count == 0) {
 		if (pd->vop2->data->delayed_pd)
 			cancel_delayed_work(&pd->power_off_work);
-		vop2_power_domain_on(pd);
+		ret = vop2_power_domain_on(pd);
+		if (ret) {
+			spin_unlock(&pd->lock);
+			return ret;
+		}
 	}
 	pd->ref_count++;
 	spin_unlock(&pd->lock);
+
+	return 0;
 }
 
 static void vop2_power_domain_put(struct vop2_power_domain *pd)
@@ -4387,7 +4412,8 @@ static void vop2_crtc_atomic_disable(struct drm_crtc *crtc,
 	    vop2->data->nr_dscs) {
 		if (dual_channel) {
 			vop2_crtc_disable_dsc(vop2, 0);
-			vop2_crtc_disable_dsc(vop2, 1);
+			if (vop2->dscs[1].enabled)
+				vop2_crtc_disable_dsc(vop2, 1);
 		} else {
 			vop2_crtc_disable_dsc(vop2, vcstate->dsc_id);
 		}
@@ -6122,7 +6148,7 @@ static int vop2_vrr_info_dump(struct drm_crtc *crtc, struct seq_file *s)
 
 	if (!vcstate->min_refresh_rate || !vcstate->max_refresh_rate)
 		return 0;
-	
+
 	if (vcstate->request_refresh_rate == 0) {
 		vcstate->request_refresh_rate = drm_mode_vrefresh(mode);
 	}
@@ -6534,6 +6560,7 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 	struct vop2_bandwidth *pbandwidth;
 	struct drm_plane *plane;
 	u64 line_bw_mbyte = 0, frame_bw_mbyte = 0;
+	static struct dmcfreq_vop_info last_vop_info;
 	int8_t cnt = 0, plane_num = 0;
 	int i = 0;
 #if defined(CONFIG_ROCKCHIP_DRM_DEBUG)
@@ -6634,8 +6661,25 @@ static size_t vop2_crtc_bandwidth(struct drm_crtc *crtc,
 		 */
 		vop_bw_info->line_bw_mbyte = 1;
 		vop_bw_info->frame_bw_mbyte = 1;
+	} else {
+		/*
+		 * In some scenarios, no layers are configured, but the interface
+		 * rockchip_drm_atomic_helper_commit_tail_rpm is still called,
+		 * in this case, it is reasonable to use the bandwidth calculated
+		 * from the last time.
+		 */
+		if (vop_bw_info->line_bw_mbyte == 0 || vop_bw_info->frame_bw_mbyte == 0) {
+			vop_bw_info->line_bw_mbyte = last_vop_info.line_bw_mbyte;
+			vop_bw_info->frame_bw_mbyte = last_vop_info.frame_bw_mbyte;
+			vop_bw_info->plane_num_4k = last_vop_info.plane_num_4k;
+			vop_bw_info->plane_num = last_vop_info.plane_num;
+		}
 	}
 	last_fps = fps;
+	last_vop_info.line_bw_mbyte = vop_bw_info->line_bw_mbyte;
+	last_vop_info.frame_bw_mbyte = vop_bw_info->frame_bw_mbyte;
+	last_vop_info.plane_num_4k = vop_bw_info->plane_num_4k;
+	last_vop_info.plane_num = vop_bw_info->plane_num;
 	return 0;
 }
 
@@ -7249,9 +7293,16 @@ static void vop2_crtc_enable_dsc(struct drm_crtc *crtc, struct drm_crtc_state *o
 			  dsc_data->id, dsc_data->max_slice_num, vcstate->dsc_slice_num);
 
 	dsc = &vop2->dscs[dsc_id];
+	dsc->enabled = false;
 	if (dsc->pd) {
+		bool pd_memory_state = vop2_power_domain_memory_status(dsc->pd);
+
 		dsc->pd->vp_mask = BIT(vp->id);
-		vop2_power_domain_get(dsc->pd);
+		if (pd_memory_state || vop2_power_domain_get(dsc->pd)) {
+			DRM_ERROR("Enable DSC%d PD failed, memory state:%d\n",
+				  dsc_data->id, pd_memory_state);
+			return;
+		}
 	}
 
 	VOP_MODULE_SET(vop2, dsc, scan_timing_para_imd_en, 1);
@@ -10591,11 +10642,12 @@ static irqreturn_t vop2_isr(int irq, void *data)
 #define ERROR_HANDLER(x) \
 	do { \
 		if (active_irqs & x##_INTR) {\
-			if (x##_INTR == POST_BUF_EMPTY_INTR) \
+			if (x##_INTR == POST_BUF_EMPTY_INTR) {\
 				DRM_DEV_ERROR_RATELIMITED(vop2->dev, #x " irq err at vp%d\n", vp->id); \
-			else \
+				vop2_crtc_debugfs_dump(crtc, NULL); \
+			} else {\
 				DRM_DEV_ERROR_RATELIMITED(vop2->dev, #x " irq err\n"); \
-			active_irqs &= ~x##_INTR; \
+			} active_irqs &= ~x##_INTR; \
 			ret = IRQ_HANDLED; \
 		} \
 	} while (0)

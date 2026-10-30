@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description:  \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-07-21, Create file. \n
  */
@@ -27,8 +27,6 @@ extern "C" {
  */
 
 #define TIOT_PKT_FLAGS_SUPPORT_ASCII       0x1U
-
-#define TIOT_PKT_RX_QUEUE_SIZE    8     /* 暂时只缓存8包数据. */
 
 #define TIOT_PKT_PAYLOAD_MAX_SIZE 4095U
 #define TIOT_PKT_HEAD_SIZE 4
@@ -84,53 +82,6 @@ enum TIOT_PKT_DATA_MSG_TYPE_ENUM {
     SLE_MSG = 0x15,         /* SLE串口消息 */
 
     MSG_BUTT,
-};
-
-enum SYS_INF_MSG_VALUE_ENUM {
-    SYS_INF_PF_INIT = 0x00,                /* 平台软件初始化完成 */
-    SYS_INF_BT_INIT = 0x01,                /* BT软件初始化完成 */
-    SYS_INF_GNSS_INIT = 0x02,              /* GNSS软件初始化完成 */
-    SYS_INF_FM_INIT = 0x03,                /* FM软件初始化完成 */
-    SYS_INF_BT_DISABLE = 0x04,             /* BT禁能 */
-    SYS_INF_GNSS_DISABLE = 0x05,           /* GNSS禁能 */
-    SYS_INF_FM_DISABLE = 0x06,             /* FM禁能 */
-    SYS_INF_BT_EXIT = 0x07,                /* BT退出 */
-    SYS_INF_GNSS_EXIT = 0x08,              /* GNSS退出 */
-    SYS_INF_FM_EXIT = 0x09,                /* FM退出 */
-    SYS_INF_GNSS_WAIT_DOWNLOAD = 0x0A,     /* 等待GNSS代码下载 */
-    SYS_INF_GNSS_DOWNLOAD_COMPLETE = 0x0B, /* GNSS代码下载完毕 */
-    SYS_INF_BFG_HEART_BEAT = 0x0C,         /* 心跳信号 */
-    SYS_INF_DEV_AGREE_HOST_SLP = 0x0D,     /* device回复host可睡 */
-    SYS_INF_DEV_NOAGREE_HOST_SLP = 0x0E,   /* device回复host不可睡 */
-    SYS_INF_WIFI_OPEN = 0x0F,              /* WCPU上电完成 */
-    SYS_INF_IR_INIT = 0x10,                /* IR软件初始化完成 */
-    SYS_INF_IR_EXIT = 0x11,                /* IR退出 */
-    SYS_INF_NFC_INIT = 0x12,               /* NFC软件初始化完成 */
-    SYS_INF_NFC_EXIT = 0x13,               /* NFC退出 */
-    SYS_INF_WIFI_CLOSE = 0x14,             /* WCPU下电完成 */
-    SYS_INF_RF_TEMP_NORMAL = 0x15,         /* RF温度正常 */
-    SYS_INF_RF_TEMP_OVERHEAT = 0x16,       /* RF温度过热 */
-    SYS_INF_MEM_DUMP_COMPLETE = 0x17,      /* bfgx异常时，MEM DUMP已完成 */
-    SYS_INF_WIFI_MEM_DUMP_COMPLETE = 0X18, /* bfgx异常时，MEM DUMP已完成 */
-    SYS_INF_UART_HALT_WCPU = 0x19,         /* uart halt wcpu ok */
-    SYS_INF_UART_LOOP_SET_DONE = 0x1a,     /* device 设置uart环回ok */
-    SYS_INF_CHR_ERRNO_REPORT = 0x1b,       /* device向host上报CHR异常码 */
-
-    SYS_INF_FAKE_CLOSE_BT =  0x1c,         /* FAKE CLOSE BT的ACK */
-    SYS_INF_RSV1 = 0x1d,                   /* rsv */
-    SYS_INF_RSV2 = 0x1e,                   /* rsv */
-
-    SYS_INF_GNSS_LPPE_INIT = 0x1F,         /* MP13 GNSS 新增的线程初始化完成 */
-    SYS_INF_GNSS_LPPE_EXIT = 0x20,         /* MP13 GNSS 新增的线程退出 */
-    SYS_INF_GNSS_TRICKLE_SLEEP = 0x21,     /* MP13 GNSS_TRICKLE_SLEEP */
-    SYS_INF_ENABLE_GPIO_WKUP_BFG_RSP = 0x22, /* 配置uart or gpio唤醒 */
-    SYS_INF_BOOT_UP_ACK = 0x23,             /* device启动时通过消息回复ack的场景（通常是通过GPIO回复ack） */
-    SYS_INF_WAKE_UP_ACK = 0x24,             /* device被唤醒时通过消息回复ack的场景（通常是通过GPIO回复ack） */
-    SYS_INF_SLE_INIT = 0x25,                /* SLE软件初始化完成 */
-    SYS_INF_SLE_EXIT = 0x26,                /* SLE退出 */
-    SYS_INF_REQUEST_SLEEP = 0x27,           /* device请求睡眠 */
-
-    SYS_INF_BUTT /* 枚举定义最大不能超过127，因为128~255被用来当做心跳的时间戳 */
 };
 
 typedef struct {

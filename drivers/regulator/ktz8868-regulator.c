@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (c) 2024 Rockchip Electronics Co. Ltd.
+ * Copyright (C) 2024-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Guochun Huang <hero.huang@rock-chips.com>
  */
@@ -65,9 +66,13 @@ static const struct reg_sequence ktz8868_en_default_reg[] = {
 	{ BL_CFG2,			0x8d },
 	{ BL_EN,			0x3f },
 	{ BL_OPTION2,			0x77 },
-	{ PWM_UP_DOWN_RAMP_AND_IFS,	0x98 },
+	{ PWM_UP_DOWN_RAMP_AND_IFS,	0x58 },
 	{ BACKLIGHT_ENABLE,		0x01 },
 };
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+struct regulator *g_ktz8868_supply = NULL;
+#endif
 
 static int ktz8868_regulator_enable(struct regulator_dev *rdev)
 {
@@ -84,7 +89,7 @@ static int ktz8868_regulator_enable(struct regulator_dev *rdev)
 		if (ret)
 			dev_err(ktz8868->dev, "regmap multi reg write failed\n");
 
-		msleep(10);
+		//msleep(10);
 	}
 
 	if (!IS_ERR(rpdata->en_gpiod)) {
@@ -171,7 +176,7 @@ static int ktz8868_of_parse_cb(struct device_node *np,
 		.n_voltages = KTZ8868_VOUT_N_VOLTAGE,	\
 		.min_uV = KTZ8868_VOUT_VMIN,		\
 		.uV_step = KTZ8868_VOUT_STEP,		\
-		.enable_time = 5000,			\
+		.enable_time = 1000,			\
 		.vsel_mask = KTZ8868_VOUT_MASK,	\
 		.vsel_reg = OUT_CFG_##_id,		\
 		.type = REGULATOR_VOLTAGE,		\
@@ -189,6 +194,16 @@ static const struct regmap_config ktz8868_regmap_config = {
 	.max_register	= PWM_UP_DOWN_RAMP_AND_IFS,
 	.cache_type	= REGCACHE_NONE,
 };
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+bool __maybe_unused shutdown_ktz8868(void)
+{
+	if(!g_ktz8868_supply) return false;
+	regulator_force_disable(g_ktz8868_supply);
+	return true;
+}
+EXPORT_SYMBOL(shutdown_ktz8868);
+#endif
 
 static int ktz8868_probe(struct i2c_client *client,
 			 const struct i2c_device_id *client_id)
@@ -220,6 +235,10 @@ static int ktz8868_probe(struct i2c_client *client,
 	}
 
 	regulator_is_enabled(ktz8868->supply);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	g_ktz8868_supply = ktz8868->supply;
+#endif
 
 	i2c_set_clientdata(client, ktz8868);
 	ktz8868->dev = dev;

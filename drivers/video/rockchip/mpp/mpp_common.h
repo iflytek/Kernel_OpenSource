@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: (GPL-2.0+ OR MIT) */
 /*
  * Copyright (c) 2019 Fuzhou Rockchip Electronics Co., Ltd
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * author:
  *	Alpha Lin, alpha.lin@rock-chips.com
@@ -27,7 +28,7 @@
 #include <uapi/linux/rk-mpp.h>
 
 #define MHZ				(1000 * 1000)
-#define MPP_WORK_TIMEOUT_DELAY		(500)
+#define MPP_WORK_TIMEOUT_DELAY		(3000)
 
 #define MPP_MAX_MSG_NUM			(16)
 #define MPP_MAX_REG_TRANS_NUM		(60)

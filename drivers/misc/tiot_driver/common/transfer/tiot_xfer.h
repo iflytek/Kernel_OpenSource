@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT transfer module. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-04-18, Create file. \n
  */
@@ -15,6 +15,10 @@
 #include "tiot_circ_buf.h"
 #include "tiot_osal.h"
 
+#ifdef __KERNEL__
+#include <linux/poll.h>
+#endif
+
 #ifdef __cplusplus
 #if __cplusplus
 extern "C" {
@@ -26,6 +30,11 @@ extern "C" {
  * @ingroup  tiot_common
  * @{
  */
+
+/* 临时flags, 用于拆分低功耗持锁 & disallow消息. */
+#define TIOT_XFER_RESUME                0U
+#define TIOT_XFER_SUSPEND               ((uint16_t)1 << 1)
+#define TIOT_XFER_DELAY_MSG             ((uint16_t)1 << 2)
 
 #define TIOT_XFER_RECV_NO_WAIT       ((uint32_t)0)
 #define TIOT_XFER_RECV_WAIT_FOREVER  ((uint32_t)0xFFFFFFF)
@@ -60,6 +69,10 @@ typedef struct {
 typedef struct {
     uint32_t timeout;    /* Read timeout by ms, 0 timeout means no wait. */
     uint32_t subsys;     /* subsys info. */
+#ifdef __KERNEL__
+    struct file *filp;
+    poll_table *poll_wait;
+#endif
 } tiot_xfer_rx_param;
 
 struct _tiot_xfer_manager;
@@ -105,6 +118,7 @@ typedef struct _tiot_xfer_manager {
     const tiot_xmit_ops *xmit_ops;    /*!< Board transmit operations. */
     struct tiot_xmit_config config;   /*!< Board transmit config saved. */
     uint16_t xmit_state;              /*!< Board transmit state, close or open. */
+    uint16_t xmit_suspend;            /*!< Tmp flag for suspend, will merge to state. */
 
     /* Mutexes */
     osal_mutex dev_mutex;             /*!< Transmit device mutex. */
@@ -140,7 +154,7 @@ typedef struct _tiot_xfer_manager {
  * @param  [in]  dev_info Device Transfer related info.
  * @return if OK return 0, else return -1.
  */
-int32_t tiot_xfer_init(tiot_xfer_manager *xfer, uint32_t xmit_id, const tiot_xfer_device_info *dev_info);
+int32_t tiot_xfer_init(tiot_xfer_manager *xfer, uintptr_t xmit_id, const tiot_xfer_device_info *dev_info);
 
 /**
  * @brief  TIoT Transfer manager deinit.

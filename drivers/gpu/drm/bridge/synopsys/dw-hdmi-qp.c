@@ -40,10 +40,7 @@
 #include "dw-hdmi-qp-cec.h"
 
 #include <media/cec-notifier.h>
-//#ifdef VENDOR_EDIT
-//Add by zqlin4@iflytek.com
 #include <linux/backlight.h>
-//#endif VENDOR_EDIT
 
 #define DDC_CI_ADDR		0x37
 #define DDC_SEGMENT_ADDR	0x30
@@ -228,12 +225,9 @@ struct dw_hdmi_qp {
 	struct drm_panel *panel;
 	struct platform_device *hdcp_dev;
 
-	//#ifdef VENDOR_EDIT
-	//Add by zqlin4@iflytek.com
 #ifdef CONFIG_DRM_DW_HDMI_PWM_BACKLIGHT
 	struct backlight_device *backlight;
 #endif
-	//#endif VENDOR_EDIT
 
 	struct platform_device *audio;
 	struct platform_device *cec;
@@ -2780,8 +2774,6 @@ static void dw_hdmi_qp_bridge_atomic_disable(struct drm_bridge *bridge,
 	extcon_set_state_sync(hdmi->extcon, EXTCON_DISP_HDMI, false);
 	handle_plugged_change(hdmi, false);
 
-	//#ifdef VENDOR_EDIT
-	//Add by zqlin4@iflytek.com
 	/* disable hdmi backlight */
 #ifdef CONFIG_DRM_DW_HDMI_PWM_BACKLIGHT
 	if (hdmi->backlight) {
@@ -2790,7 +2782,6 @@ static void dw_hdmi_qp_bridge_atomic_disable(struct drm_bridge *bridge,
 		backlight_update_status(hdmi->backlight);
 	}
 #endif
-	//#endif VENDOR_EDIT
 
 	mutex_lock(&hdmi->mutex);
 
@@ -2855,8 +2846,6 @@ static void dw_hdmi_qp_bridge_atomic_enable(struct drm_bridge *bridge,
 	dw_hdmi_qp_audio_enable(hdmi);
 	hdmi_clk_regenerator_update_pixel_clock(hdmi);
 
-	//#ifdef VENDOR_EDIT
-	//Add by zqlin4@iflytek.com
 #ifdef CONFIG_DRM_DW_HDMI_PWM_BACKLIGHT
 	/* enable hdmi backlight */
 	if (hdmi->backlight) {
@@ -2865,7 +2854,6 @@ static void dw_hdmi_qp_bridge_atomic_enable(struct drm_bridge *bridge,
 		backlight_update_status(hdmi->backlight);
 	}
 #endif
-	//#endif VENDOR_EDIT
 
 	extcon_set_state_sync(hdmi->extcon, EXTCON_DISP_HDMI, true);
 	handle_plugged_change(hdmi, true);
@@ -3389,12 +3377,9 @@ __dw_hdmi_probe(struct platform_device *pdev,
 	struct dw_hdmi_qp_cec_data cec;
 	struct resource *iores = NULL;
 	struct drm_panel *panel = NULL;
-	//#ifdef VENDOR_EDIT
-	//Add by zqlin4@iflytek.com
 #ifdef CONFIG_DRM_DW_HDMI_PWM_BACKLIGHT
 	struct device_node *backlight;
 #endif
-	//#endif VENDOR_EDIT
 	int irq;
 	int ret;
 
@@ -3485,8 +3470,6 @@ __dw_hdmi_probe(struct platform_device *pdev,
 			hdmi->i2c->scl_low_ns = 4916;
 	}
 
-	//#ifdef VENDOR_EDIT
-	//Add by zqlin4@iflytek.com
 #ifdef CONFIG_DRM_DW_HDMI_PWM_BACKLIGHT
 	backlight = of_parse_phandle(np, "backlight", 0);
 	if (backlight) {
@@ -3494,7 +3477,6 @@ __dw_hdmi_probe(struct platform_device *pdev,
 		of_node_put(backlight);
 	}
 #endif
-	//#endif VENDOR_EDIT
 
 	/* Reset HDMI DDC I2C master controller and mute I2CM interrupts */
 	if (hdmi->i2c)
@@ -3676,13 +3658,10 @@ static void __dw_hdmi_remove(struct dw_hdmi_qp *hdmi)
 	else
 		i2c_put_adapter(hdmi->ddc);
 
-	//#ifdef VENDOR_EDIT
-	//Add by zqlin4@iflytek.com
 #ifdef CONFIG_DRM_DW_HDMI_PWM_BACKLIGHT
 	if (hdmi->backlight)
         put_device(&hdmi->backlight->dev);
 #endif
-	//#endif VENDOR_EDIT
 }
 
 /* -----------------------------------------------------------------------------

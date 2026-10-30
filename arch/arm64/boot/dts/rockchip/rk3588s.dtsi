@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <dt-bindings/clock/rk3588-cru.h>
@@ -1706,13 +1707,11 @@
 			| RKPM_GPIO_WKUP_EN
 			)
 		>;
-		/* add by zhaosheng for tp */
 		rockchip,sleep-io-ret-config = <
 			(0
 			| RKPM_VCCIO5_RET_EN
 			)
 		>;
-		/*add end */
 	};
 
 	rockchip_system_monitor: rockchip-system-monitor {
@@ -2001,6 +2000,11 @@
 			snps,dis-u2-freeclk-exists-quirk;
 			snps,dis-del-phy-power-chg-quirk;
 			snps,dis-tx-ipgap-linecheck-quirk;
+
+			snps,parkmode-disable-hs-quirk;
+			snps,parkmode-disable-ss-quirk;
+			snps,usb2-gadget-lpm-disable;
+
 			quirk-skip-phy-init;
 			status = "disabled";
 		};

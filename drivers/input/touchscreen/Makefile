@@ -119,12 +119,6 @@ obj-$(CONFIG_TOUCHSCREEN_ROHM_BU21023)	+= rohm_bu21023.o
 obj-$(CONFIG_TOUCHSCREEN_RASPBERRYPI_FW)	+= raspberrypi-ts.o
 obj-$(CONFIG_TOUCHSCREEN_IQS5XX)	+= iqs5xx.o
 obj-$(CONFIG_TOUCHSCREEN_ZINITIX)	+= zinitix.o
-# modified by lifeizhu begin
 obj-$(CONFIG_TOUCHSCREEN_GOODIX_BRL)	+= goodix_gt7896/
-# modified by lifeizhu end
-# add by yanglin for gt9xx
 obj-$(CONFIG_TOUCHSCREEN_GT9XX)	+= gt9xx/
-
-# add by liwang53 for novatek nt36xxx touch
 obj-y	+= novatek_nt36xxx/
-# add end

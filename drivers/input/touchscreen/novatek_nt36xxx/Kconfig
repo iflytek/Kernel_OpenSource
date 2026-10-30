@@ -12,3 +12,11 @@ config TOUCHSCREEN_NT36XXX_HOSTDL_SPI
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called NOVATEK.
+
+config NT36XXX_JUMP_DETECT
+	bool "Novatek NT36xxx jump detect func"
+	default n
+	help
+	  Say Y here if you have want to enable nt36xxx tp jump detect function
+
+	  If unsure, say N.

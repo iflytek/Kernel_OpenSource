@@ -2,6 +2,7 @@
 /* aw883xx.c   aw883xx codec driver
  *
  * Copyright (c) 2020 AWINIC Technology CO., LTD
+ * Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *  Author: Bruce zhao <zhaolei@awinic.com>
  *
@@ -752,6 +753,8 @@ static void aw883xx_start(struct aw883xx *aw883xx, bool sync_start)
 {
 	int ret = -1;
 	int i = 0;
+	bool force_up_en = false;
+	bool up_dsp_fw_en = false;
 
 	if (aw883xx->aw_pa->fw_status == AW_DEV_FW_OK) {
 		if (aw883xx->allow_pw == false) {
@@ -763,8 +766,19 @@ static void aw883xx_start(struct aw883xx *aw883xx, bool sync_start)
 			return;
 
 		for (i = 0; i < AW_START_RETRIES; i++) {
+			/*
 			ret = aw883xx_device_fw_update(aw883xx->aw_pa, AW_DSP_FW_UPDATE_OFF,
 						aw883xx->phase_sync);
+			*/
+			if (aw883xx->aw_pa->is_suspend_happened) {
+				force_up_en = true;
+				up_dsp_fw_en = true;
+				aw883xx->aw_pa->is_suspend_happened = false;
+			} else {
+				force_up_en = aw883xx->phase_sync;
+			}
+			ret = aw883xx_device_fw_update(aw883xx->aw_pa, up_dsp_fw_en,
+						       force_up_en);
 			if (ret < 0) {
 				aw_dev_err(aw883xx->dev, "fw update failed");
 				continue;
@@ -2936,12 +2950,38 @@ static int aw883xx_i2c_remove(struct i2c_client *i2c)
 #endif
 }
 
+static int aw883xx_suspend(struct device *dev)
+{
+
+	struct i2c_client *client = to_i2c_client(dev);
+	struct aw883xx *aw883xx = i2c_get_clientdata(client);
+
+	aw_dev_info(aw883xx->dev, "enter");
+	aw883xx->aw_pa->is_suspend_happened = true;
+
+	return 0;
+}
+
+static int aw883xx_resume(struct device *dev)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct aw883xx *aw883xx = i2c_get_clientdata(client);
+
+	aw_dev_info(aw883xx->dev, "enter");
+
+	return 0;
+}
+
 static const struct i2c_device_id aw883xx_i2c_id[] = {
 	{AW883XX_I2C_NAME, 0},
 	{}
 };
 
 MODULE_DEVICE_TABLE(i2c, aw883xx_i2c_id);
+
+static const struct dev_pm_ops aw883xx_pm_ops = {
+	SET_SYSTEM_SLEEP_PM_OPS(aw883xx_suspend, aw883xx_resume)
+};
 
 static const struct of_device_id aw883xx_dt_match[] = {
 	{.compatible = "awinic,aw883xx_smartpa"},
@@ -2953,6 +2993,7 @@ static struct i2c_driver aw883xx_i2c_driver = {
 		.name = AW883XX_I2C_NAME,
 		.owner = THIS_MODULE,
 		.of_match_table = of_match_ptr(aw883xx_dt_match),
+		.pm = &aw883xx_pm_ops,
 	},
 	.probe = aw883xx_i2c_probe,
 	.remove = aw883xx_i2c_remove,

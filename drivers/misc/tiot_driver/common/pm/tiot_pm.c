@@ -1,17 +1,23 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Power Manager module. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-27, Create file. \n
  */
 
 #include "tiot_pm.h"
+#include "tiot_pm_wakelock.h"
 #include "tiot_osal.h"
 #include "securec.h"
 #include "tiot_controller.h"
 #include "tiot_board_log.h"
+
+typedef struct {
+    tiot_pm *pm;
+    uint16_t state;
+} pm_wait_state;
 
 /* 传入的event_map必须为静态申请数组 */
 int32_t tiot_pm_init(tiot_pm *pm, const uint32_t *pm_info,
@@ -19,6 +25,10 @@ int32_t tiot_pm_init(tiot_pm *pm, const uint32_t *pm_info,
 {
     if ((pm == NULL) || (pm_info == NULL) || (event_map == NULL) || (event_map_size == 0)) {
         tiot_print_dbg("[TIoT][pm]pm or pm info or event_map is NULL.\n");
+        return -1;
+    }
+    if (osal_wait_init(&pm->state_wait) != OSAL_SUCCESS) {
+        tiot_print_err("[TIoT][pm]pm wait init fail.\n");
         return -1;
     }
 
@@ -49,6 +59,9 @@ static int32_t tiot_pm_handle_event(tiot_pm *pm, tiot_pm_event event)
         return 0;
     }
 
+    /* pm处理过程持唤醒锁，防止pm未转换完状态就直接进sleep。 */
+    tiot_pm_wake_lock();
+
     /* 当前状态符合tag mask条件，执行对应事件处理 */
     /* 约定：handler为空不需要处理，例如上报业务消息说明芯片处于WORK状态，只需要切换状态即可 */
     if (entry->handler != NULL) {
@@ -59,14 +72,18 @@ static int32_t tiot_pm_handle_event(tiot_pm *pm, tiot_pm_event event)
         /* 处理成功，设为下一个状态 */
         tiot_print_dbg("[TIoT][pm]evt:%x, st:%x, next_st: %x.\n", event, pm->state, entry->next_state);
         pm->state = entry->next_state;
+        /* 切换状态时保证设置event. */
+        osal_wait_wakeup_interruptible(&pm->state_wait);
     } else if (ret == TIOT_PM_EVTRET_FAIL) {
         /* 处理失败，返回false. */
         tiot_print_dbg("[TIoT][pm]evt:%x, st:%x, event fail.\n", event, pm->state);
+        tiot_pm_wake_unlock();
         return -1;
     } else {   /* ret == TIOT_PM_EVTRET_KEEP_STATE */
         /* 处理成功，保持当前状态 */
         tiot_print_dbg("[TIoT][pm]evt:%x, st:%x, keep state.\n", event, pm->state);
     }
+    tiot_pm_wake_unlock();
 
     return 0;
 }
@@ -75,6 +92,7 @@ int32_t tiot_pm_set_event(tiot_pm *pm, tiot_pm_event event)
 {
     int32_t ret;
     tiot_pm_event *event_node;
+
     if ((pm == NULL) || (event >= TIOT_PM_EVENT_MAX) || (event >= pm->event_map_size)) {
         tiot_print_dbg("[TIoT][pm]pm is NULL or illegal event.\n");
         return -1;
@@ -103,10 +121,42 @@ int32_t tiot_pm_set_event(tiot_pm *pm, tiot_pm_event event)
     return ret;
 }
 
+static int pm_wait_state_condition(const void *param)
+{
+    pm_wait_state *wait_state = (pm_wait_state *)param;
+    return (wait_state->pm->state == wait_state->state);
+}
+
+int32_t tiot_pm_wait_state(tiot_pm *pm, uint16_t state, uint32_t wait_timeout)
+{
+    pm_wait_state wait_state = { 0 };
+    if (state == TIOT_PM_STATE_INVALID) {
+        return -1;
+    }
+    wait_state.pm = pm;
+    wait_state.state = state;
+    return osal_wait_timeout_interruptible(&pm->state_wait, pm_wait_state_condition, &wait_state, wait_timeout);
+}
+
+int32_t tiot_pm_send_sys_msg(tiot_pm *pm, uint8_t sys_msg)
+{
+    tiot_controller *ctrl = tiot_container_of(pm, tiot_controller, pm);
+    tiot_xfer_manager *xfer = &ctrl->transfer;
+
+    const uint8_t cmd[] = { 0x7e, 0x00, 0x06, 0x00, sys_msg, 0x7e };
+    int32_t ret = xfer->xmit_ops->write(&xfer->xmit, cmd, sizeof(cmd));
+    if (ret != sizeof(cmd)) {
+        tiot_print_err("[TIoT][pm]send sys msg 0x%x fail.\n", sys_msg);
+        return -1;
+    }
+    return 0;
+}
+
 void tiot_pm_deinit(tiot_pm *pm)
 {
     tiot_circ_queue_clear(&pm->event_queue);
     osal_spin_lock_destroy(&pm->event_queue.lock);
+    osal_wait_destroy(&pm->state_wait);
     (void)memset_s(pm->event_queue_buff, TIOT_PM_EVENT_BUFF_MAX, 0, TIOT_PM_EVENT_BUFF_MAX);
     pm->state = TIOT_PM_STATE_INVALID;
     pm->work_vote = 0;

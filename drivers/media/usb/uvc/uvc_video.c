@@ -4,6 +4,8 @@
  *
  *      Copyright (C) 2005-2010
  *          Laurent Pinchart (laurent.pinchart@ideasonboard.com)
+ *      Copyright (C) 2024-2025
+ *          Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/kernel.h>
@@ -20,6 +22,7 @@
 #include <media/v4l2-common.h>
 
 #include "uvcvideo.h"
+#include <soc/rockchip/rockchip-system-status.h>
 
 /* ------------------------------------------------------------------------
  * UVC Controls

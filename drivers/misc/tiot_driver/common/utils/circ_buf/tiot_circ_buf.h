@@ -1,5 +1,5 @@
 /*
- * Copyright (c) CompanyNameMagicTag. 2019-2024. All rights reserved.
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd.. 2019-2024. All rights reserved.
  * Description: audio circle buffer function
  * Author: audio
  * Create: 2019-05-30
@@ -41,7 +41,7 @@ static inline void circ_buf_init(tiot_circ_buf *cb, uint32_t *write, uint32_t *r
 {
     cb->write = write;
     cb->read = read;
-    cb->data = data;
+    cb->data = (uint8_t*)data;
     cb->size = len;
 
     *cb->write = 0;

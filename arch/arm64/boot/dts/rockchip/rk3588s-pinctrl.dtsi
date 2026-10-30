@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <dt-bindings/pinctrl/rockchip.h>
@@ -1988,10 +1989,17 @@
 				<0 RK_PC1 1 &pcfg_pull_none>,
 				/* pmic_sleep4 */
 				<0 RK_PC2 1 &pcfg_pull_none>,
+
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 				/* pmic_sleep5 */
 				<0 RK_PC3 1 &pcfg_pull_none>,
 				/* pmic_sleep6 */
 				<0 RK_PD6 1 &pcfg_pull_none>;
+#else
+				/* pmic_sleep5 */
+				<0 RK_PC3 1 &pcfg_pull_none>;
+#endif
+
 		};
 	};
 

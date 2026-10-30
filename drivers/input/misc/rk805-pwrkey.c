@@ -3,6 +3,7 @@
  * Rockchip RK805 PMIC Power Key driver
  *
  * Copyright (c) 2017, Fuzhou Rockchip Electronics Co., Ltd
+ * Copyright (C) 2023-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Joseph Chen <chenjh@rock-chips.com>
  */
@@ -15,9 +16,12 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#ifndef CONFIG_RK805_PWRKEY_NO_PANIC
 #include <linux/kfifo.h>
 #include <linux/workqueue.h>
+#endif
 
+#ifndef CONFIG_RK805_PWRKEY_NO_PANIC
 struct pwrkey_pattern {
 	u64 time_ns;
 };
@@ -135,12 +139,15 @@ static void queue_pwrkey_pattern(int down_up)
 	if (down_up)
 		schedule_delayed_work(&pwrkey_pattern_work, 0);
 }
+#endif
 
 static irqreturn_t pwrkey_fall_irq(int irq, void *_pwr)
 {
 	struct input_dev *pwr = _pwr;
 
+#ifndef CONFIG_RK805_PWRKEY_NO_PANIC
 	queue_pwrkey_pattern(0);
+#endif
 	input_report_key(pwr, KEY_POWER, 1);
 	input_sync(pwr);
 
@@ -152,7 +159,9 @@ static irqreturn_t pwrkey_rise_irq(int irq, void *_pwr)
 {
 	struct input_dev *pwr = _pwr;
 
+#ifndef CONFIG_RK805_PWRKEY_NO_PANIC
 	queue_pwrkey_pattern(1);
+#endif
 	input_report_key(pwr, KEY_POWER, 0);
 	input_sync(pwr);
 
@@ -219,11 +228,13 @@ static int rk805_pwrkey_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, pwr);
 	device_init_wakeup(&pdev->dev, true);
 
+#ifndef CONFIG_RK805_PWRKEY_NO_PANIC
 	INIT_DELAYED_WORK(&pwrkey_pattern_work, pwrkey_pattern_work_func);
 	spin_lock_init(&fifo_lock);
 	err = kfifo_alloc(&pwrkey_fifo, 32 * sizeof(struct pwrkey_pattern), GFP_KERNEL);
 	if (err)
 		dev_err(&pdev->dev, "Alloc kfifo failed\n");
+#endif
 	return 0;
 }
 

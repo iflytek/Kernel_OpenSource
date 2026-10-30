@@ -4,6 +4,7 @@
  *
  * Copyright (c) 2023 Rockchip Electronics Co. Ltd.
  * Author: Jason Zhang <jason.zhang@rock-chips.com>
+ * Copyright (C) 2023-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
@@ -98,6 +99,7 @@ static const struct iio_chan_spec qmi8658_gyro_channels[] = {
 	QMI8658_GYRO_EVENT,
 };
 
+static int debug_on = 0;
 static const int qmi8658_avail_sample_freqs[] = { 28, 56, 448 };
 
 struct qmi8658_sample_config qmi8658_sample_configs[] = {
@@ -392,7 +394,7 @@ static int qmi8658_set_odr(struct qmi8658_data *data, u32 odr)
 			   config->watermark);
 
 	data->odr = odr;
-
+	dev_info(data->dev, "set odr[%d] success\n", odr);
 	return 0;
 }
 
@@ -429,7 +431,8 @@ static int qmi8658_read_raw(struct iio_dev *indio_dev,
 			*val = 0;
 			return IIO_VAL_INT;
 		}
-
+		dev_info(data->dev, "read offset x=%d, y=%d, z=%d\n",
+			sensor->offset.x, sensor->offset.y, sensor->offset.z);
 		switch (chan->channel2) {
 		case IIO_MOD_X:
 			*val = sensor->offset.x;
@@ -669,8 +672,43 @@ static ssize_t qmi8658_calibrate_store(struct device *dev,
 static IIO_DEVICE_ATTR(in_accel_calibrate, 0200, NULL,
 		       qmi8658_calibrate_store, 0);
 
+static ssize_t qmi8658_calibclear_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	int ret;
+	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
+	struct qmi8658_sensor *sensor = iio_priv(indio_dev);
+	struct qmi8658_data *data = sensor->data;
+
+	sensor->offset.x = 0;
+	sensor->offset.y = 0;
+	sensor->offset.z = 0;
+	sensor->calibrated = 0;
+	ret = qmi8658_write_cdata(sensor);
+	if (ret < 0)
+		return ret;
+	iio_push_event(indio_dev, 0, ktime_get_boottime_ns());
+	dev_info(data->dev, "calib data clear success\n");
+	return size;
+}
+
+static IIO_DEVICE_ATTR(in_accel_calibclear, 0200, NULL,
+	qmi8658_calibclear_store, 0);
+
+static ssize_t qmi8658_debug_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	debug_on = 1;
+	return size;
+}
+
+static IIO_DEVICE_ATTR(in_imu_debug, 0200, NULL,
+	qmi8658_debug_store, 0);
+
 static struct attribute *qmi8658_accel_attributes[] = {
 	&iio_dev_attr_in_accel_calibrate.dev_attr.attr,
+	&iio_dev_attr_in_accel_calibclear.dev_attr.attr,
+	&iio_dev_attr_in_imu_debug.dev_attr.attr,
 	NULL,
 };
 
@@ -689,8 +727,12 @@ static const struct iio_info qmi8658_acc_info = {
 static IIO_DEVICE_ATTR(in_anglvel_calibrate, 0200, NULL,
 		       qmi8658_calibrate_store, 0);
 
+static IIO_DEVICE_ATTR(in_anglvel_calibclear, 0200, NULL,
+	qmi8658_calibclear_store, 0);
+
 static struct attribute *qmi8658_anglvel_attributes[] = {
 	&iio_dev_attr_in_anglvel_calibrate.dev_attr.attr,
+	&iio_dev_attr_in_anglvel_calibclear.dev_attr.attr,
 	NULL,
 };
 
@@ -916,6 +958,7 @@ static int qmi8658_read_data(struct qmi8658_data *data)
 	int ret;
 	unsigned int val;
 	unsigned int reg;
+	static unsigned int acce_read_cnt = 1, gyro_read_cnt = 1;
 
 	ret = regmap_read(data->regmap, QMI8658_REG_STATUSINT, &val);
 	if (ret)
@@ -934,23 +977,37 @@ static int qmi8658_read_data(struct qmi8658_data *data)
 		switch (sensor->id) {
 		case QMI8658_ACC:
 			reg = QMI8658_REG_ACC_XOUT_LSB;
+			acce_read_cnt++;
 			break;
 		case QMI8658_GYRO:
 			reg = QMI8658_REG_GYR_XOUT_LSB;
+			gyro_read_cnt++;
 			break;
 		default:
 			return -EINVAL;
 		}
 
 		ret = regmap_bulk_read(data->regmap, reg, sample.channels,
-				       sizeof(sample.channels));
-		if (ret)
+			sizeof(sample.channels));
+		if (ret) {
+			dev_err(data->dev, "irq read err\n");
 			return ret;
-
-		iio_push_to_buffers_with_timestamp(indio_dev, &sample,
-						   ktime_get_boottime_ns());
+		}
+		/* prints one set of raw data per min */
+		if ((acce_read_cnt % 3000 == 0) || (debug_on != 0)) {
+			dev_info(data->dev, "acce cnt=%d, raw=%d,%d,%d\n", acce_read_cnt,
+				sample.channels[0], sample.channels[1], sample.channels[2]);
+			dev_info(data->dev, "acce calib=%d,%d,%d\n",
+				sensor->offset.x, sensor->offset.y, sensor->offset.z);
+		}
+		if ((gyro_read_cnt % 3000 == 0) || (debug_on != 0)) {
+			dev_info(data->dev, "gyro cnt=%d, raw=%d,%d,%d\n", gyro_read_cnt,
+				sample.channels[0], sample.channels[1], sample.channels[2]);
+			dev_info(data->dev, "gyro calib=%d,%d,%d\n",
+				sensor->offset.x, sensor->offset.y, sensor->offset.z);
+		}
+		iio_push_to_buffers_with_timestamp(indio_dev, &sample, ktime_get_boottime_ns());
 	}
-
 	return 0;
 }
 
@@ -1078,9 +1135,10 @@ int qmi8658_core_probe(struct device *dev, struct regmap *regmap, int irq,
 	data->ss_enabled = of_property_read_bool(node, "qst,ss-enabled");
 
 	ret = qmi8658_chip_init(data, use_spi);
-	if (ret)
+	if (ret) {
+		dev_err(data->dev, "chip init fail\n");
 		return ret;
-
+	}
 	for (i = 0; i < QMI8658_NUM_SENSORS; ++i) {
 		data->iio_devs[i] = qmi8658_alloc_iiodev(data, i, "qmi8658");
 		if (!data->iio_devs[i])

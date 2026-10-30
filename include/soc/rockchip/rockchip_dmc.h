@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2017, Fuzhou Rockchip Electronics Co., Ltd
+ * Copyright (C) 2022-2025, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms and conditions of the GNU General Public License,
@@ -84,6 +85,7 @@ int rockchip_dmcfreq_vop_bandwidth_request(struct dmcfreq_vop_info *vop_info);
 void rockchip_dmcfreq_vop_bandwidth_update(struct dmcfreq_vop_info *vop_info);
 int rockchip_dmcfreq_bandwidth_request(struct dmcfreq_bandwidth_info *bw_info,
 				       bool is_requested);
+unsigned int rockchip_dmcfreq_get_stall_time_ns(void);
 #else
 static inline void rockchip_dmcfreq_lock(void)
 {
@@ -130,6 +132,8 @@ rockchip_dmcfreq_vop_bandwidth_init(struct dmcfreq_common_info *info)
 static inline int
 rockchip_dmcfreq_bandwidth_request(struct dmcfreq_bandwidth_info *bw_info,
 				   bool is_requested)
+static inline unsigned int
+rockchip_dmcfreq_get_stall_time_ns(void)
 {
 	return 0;
 }

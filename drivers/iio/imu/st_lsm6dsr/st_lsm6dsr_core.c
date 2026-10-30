@@ -3,6 +3,7 @@
  * STMicroelectronics st_lsm6dsr sensor driver
  *
  * Copyright 2020 STMicroelectronics Inc.
+ * Copyright 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Lorenzo Bianconi <lorenzo.bianconi@st.com>
  */
@@ -21,9 +22,13 @@
 #include <linux/sensor-dev.h>
 
 #include "st_lsm6dsr.h"
+#include "../imu_calibdata_file.h"
 
 #define ST_LSM6DSR_PM_IMPLEMENTED 1
 #define ST_LSM6DSR_PM_REGULATOR_CTL 1
+
+#define LSM6DSR_ACCE_CALIB_RANGE 1000 //0.5m/s2
+#define LSM6DSR_GYRO_CALIB_RANGE 1400 //raw < 1400
 
 struct st_lsm6dsr_hw *hw_input;
 struct delayed_work data_work;
@@ -31,6 +36,7 @@ struct input_dev *acc_input;
 struct input_dev *gyro_input;
 struct st_lsm6dsr_sensor *sensor[16];
 static int lsm6dsr_enable;
+static int debug_on = 0;
 
 static struct st_lsm6dsr_suspend_resume_entry
 	st_lsm6dsr_suspend_resume[ST_LSM6DSR_SUSPEND_RESUME_REGS] = {
@@ -487,7 +493,7 @@ static int st_lsm6dsr_check_whoami(struct st_lsm6dsr_hw *hw)
 		dev_err(hw->dev, "unsupported whoami [%02x]\n", data);
 		return -ENODEV;
 	}
-
+	dev_info(hw->dev, "supported whoami [%02x]\n", data);
 	return 0;
 }
 
@@ -710,6 +716,7 @@ int st_lsm6dsr_sensor_set_enable(struct st_lsm6dsr_sensor *sensor,
 	else
 		sensor->hw->enable_mask &= ~BIT(sensor->id);
 
+	dev_info(sensor->hw->dev, "set enable[%d]\n", enable);
 	return 0;
 }
 
@@ -781,7 +788,7 @@ out:
 static int st_lsm6dsr_read_cdata(struct st_lsm6dsr_sensor *sensor)
 {
 	struct sensor_calibration_data cdata;
-	int ret;
+	int ret, x, y, z, s;
 
 	ret = sensor_calibration_data_read(&cdata);
 	if (ret < 0)
@@ -789,16 +796,60 @@ static int st_lsm6dsr_read_cdata(struct st_lsm6dsr_sensor *sensor)
 
 	switch (sensor->id) {
 	case ST_LSM6DSR_ID_GYRO:
-		sensor->calibrated = cdata.is_gyro_calibrated;
-		sensor->anglvel_offset.x = cdata.gyro_offset[0];
-		sensor->anglvel_offset.y = cdata.gyro_offset[1];
-		sensor->anglvel_offset.z = cdata.gyro_offset[2];
+		s = cdata.is_gyro_calibrated;
+		x = cdata.gyro_offset[0];
+		y = cdata.gyro_offset[1];
+		z = cdata.gyro_offset[2];
+		if (imu_calibdata_is_in_range(x, y, z, LSM6DSR_GYRO_CALIB_RANGE) == 0) {
+			sensor->calibrated = s;
+			sensor->anglvel_offset.x = x;
+			sensor->anglvel_offset.y = y;
+			sensor->anglvel_offset.z = z;
+			dev_info(sensor->hw->dev, "vendor get ycdata ok: %d,%d,%d\n", x, y, z);
+		} else {
+			ret = imu_read_calibration_file(&x, &y, &z, IMU_TYPE_GYRO);
+			if (ret == 0 && imu_calibdata_is_in_range(x, y, z, LSM6DSR_GYRO_CALIB_RANGE) == 0) {
+				sensor->calibrated = 1;
+				sensor->anglvel_offset.x = x;
+				sensor->anglvel_offset.y = y;
+				sensor->anglvel_offset.z = z;
+				dev_info(sensor->hw->dev, "file get ycdata ok: %d,%d,%d\n", x, y, z);
+			} else {
+				sensor->calibrated = 0;
+				sensor->anglvel_offset.x = 0;
+				sensor->anglvel_offset.y = 0;
+				sensor->anglvel_offset.z = 0;
+				dev_err(sensor->hw->dev, "file get ycdata err[%d]: %d,%d,%d\n", ret, x, y, z);
+			}
+		}
 		break;
 	case ST_LSM6DSR_ID_ACC:
-		sensor->calibrated = cdata.is_accel_calibrated;
-		sensor->accel_offset.x = cdata.accel_offset[0];
-		sensor->accel_offset.y = cdata.accel_offset[1];
-		sensor->accel_offset.z = cdata.accel_offset[2];
+		s = cdata.is_accel_calibrated;
+		x = cdata.accel_offset[0];
+		y = cdata.accel_offset[1];
+		z = cdata.accel_offset[2];
+		if (imu_calibdata_is_in_range(x, y, z, LSM6DSR_ACCE_CALIB_RANGE) == 0) {
+			sensor->calibrated = s;
+			sensor->accel_offset.x = x;
+			sensor->accel_offset.y = y;
+			sensor->accel_offset.z = z;
+			dev_info(sensor->hw->dev, "vendor get acdata ok: %d,%d,%d\n", x, y, z);
+		} else {
+			ret = imu_read_calibration_file(&x, &y, &z, IMU_TYPE_ACCE);
+			if (ret == 0 && imu_calibdata_is_in_range(x, y, z, LSM6DSR_ACCE_CALIB_RANGE) == 0) {
+				sensor->calibrated = 1;
+				sensor->accel_offset.x = x;
+				sensor->accel_offset.y = y;
+				sensor->accel_offset.z = z;
+				dev_info(sensor->hw->dev, "file get acdata ok: %d,%d,%d\n", x, y, z);
+			} else {
+				sensor->calibrated = 0;
+				sensor->accel_offset.x = 0;
+				sensor->accel_offset.y = 0;
+				sensor->accel_offset.z = 0;
+				dev_err(sensor->hw->dev, "file get acdata err[%d]: %d,%d,%d\n", ret, x, y, z);
+			}
+		}
 		break;
 	default:
 		return -EINVAL;
@@ -810,6 +861,7 @@ out:
 
 static int st_lsm6dsr_write_cdata(struct st_lsm6dsr_sensor *sensor)
 {
+	int ret, ret2, x, y, z;
 	struct sensor_calibration_data cdata;
 
 	/*
@@ -822,21 +874,37 @@ static int st_lsm6dsr_write_cdata(struct st_lsm6dsr_sensor *sensor)
 	switch (sensor->id) {
 	case ST_LSM6DSR_ID_GYRO:
 		cdata.is_gyro_calibrated = sensor->calibrated;
-		cdata.gyro_offset[0] = sensor->anglvel_offset.x;
-		cdata.gyro_offset[1] = sensor->anglvel_offset.y;
-		cdata.gyro_offset[2] = sensor->anglvel_offset.z;
+		cdata.gyro_offset[0] = x = sensor->anglvel_offset.x;
+		cdata.gyro_offset[1] = y = sensor->anglvel_offset.y;
+		cdata.gyro_offset[2] = z = sensor->anglvel_offset.z;
 		break;
 	case ST_LSM6DSR_ID_ACC:
 		cdata.is_accel_calibrated = sensor->calibrated;
-		cdata.accel_offset[0] = sensor->accel_offset.x;
-		cdata.accel_offset[1] = sensor->accel_offset.y;
-		cdata.accel_offset[2] = sensor->accel_offset.z;
+		cdata.accel_offset[0] = x = sensor->accel_offset.x;
+		cdata.accel_offset[1] = y = sensor->accel_offset.y;
+		cdata.accel_offset[2] = z = sensor->accel_offset.z;
 		break;
 	default:
 		return -EINVAL;
 	}
 
-	return sensor_calibration_data_write(&cdata);
+	ret = sensor_calibration_data_write(&cdata);
+	if (ret == 0) {
+		switch (sensor->id) {
+		case ST_LSM6DSR_ID_GYRO:
+			ret2 = imu_write_calibration_file(x, y, z, IMU_TYPE_GYRO);
+			dev_info(sensor->hw->dev, "ycdata write file, ret=%d\n", ret2);
+			break;
+		case ST_LSM6DSR_ID_ACC:
+			ret2 = imu_write_calibration_file(x, y, z, IMU_TYPE_ACCE);
+			dev_info(sensor->hw->dev, "acdata write file, ret=%d\n", ret2);
+			break;
+		default:
+		return -EINVAL;
+		}
+	}
+
+	return ret;
 }
 
 /**
@@ -1311,24 +1379,84 @@ st_lsm6dsr_sysfs_in_anglvel_calibrate_store(struct device *dev,
 	return size;
 }
 
-static IIO_DEV_ATTR_SAMP_FREQ_AVAIL(st_lsm6dsr_sysfs_sampling_frequency_avail);
+static ssize_t st_lsm6dsr_sysfs_in_accel_calibclear_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	int ret;
+	struct iio_dev *iio_dev = dev_get_drvdata(dev);
+	struct st_lsm6dsr_sensor *sensor = iio_priv(iio_dev);
+
+	sensor->accel_offset.x = 0;
+	sensor->accel_offset.y = 0;
+	sensor->accel_offset.z = 0;
+	sensor->calibrated = 0;
+	ret = st_lsm6dsr_write_cdata(sensor);
+	if (ret < 0) {
+		dev_err(sensor->hw->dev, "accel calib clear fail\n");
+		return ret;
+	}
+
+	iio_push_event(iio_dev, IIO_UNMOD_EVENT_CODE(IIO_ACCEL,
+		0, IIO_EV_TYPE_CALIB, IIO_EV_DIR_NONE), ktime_get_boottime_ns());
+	dev_info(sensor->hw->dev, "accel calib clear success\n");
+	return size;
+}
+
+static ssize_t st_lsm6dsr_sysfs_in_anglvel_calibclear_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	int ret;
+	struct iio_dev *iio_dev = dev_get_drvdata(dev);
+	struct st_lsm6dsr_sensor *sensor = iio_priv(iio_dev);
+
+	sensor->anglvel_offset.x = 0;
+	sensor->anglvel_offset.y = 0;
+	sensor->anglvel_offset.z = 0;
+	sensor->calibrated = 0;
+	ret = st_lsm6dsr_write_cdata(sensor);
+	if (ret < 0) {
+		dev_err(sensor->hw->dev, "gyro calib clear fail\n");
+		return ret;
+	}
+
+	iio_push_event(iio_dev, IIO_UNMOD_EVENT_CODE(IIO_ANGL_VEL,
+		0, IIO_EV_TYPE_CALIB, IIO_EV_DIR_NONE), ktime_get_boottime_ns());
+	dev_info(sensor->hw->dev, "gyro calib clear success\n");
+	return size;
+}
+
+static ssize_t st_lsm6dsr_sysfs_in_imu_debug_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t size)
+{
+	debug_on = 1;
+	return size;
+}
+
+static IIO_DEV_ATTR_SAMP_FREQ_AVAIL(
+	st_lsm6dsr_sysfs_sampling_frequency_avail);
 static IIO_DEVICE_ATTR(in_accel_scale_available, 0444,
-		       st_lsm6dsr_sysfs_scale_avail, NULL, 0);
+	st_lsm6dsr_sysfs_scale_avail, NULL, 0);
 static IIO_DEVICE_ATTR(in_anglvel_scale_available, 0444,
-		       st_lsm6dsr_sysfs_scale_avail, NULL, 0);
+	st_lsm6dsr_sysfs_scale_avail, NULL, 0);
 static IIO_DEVICE_ATTR(in_temp_scale_available, 0444,
-		       st_lsm6dsr_sysfs_scale_avail, NULL, 0);
+	st_lsm6dsr_sysfs_scale_avail, NULL, 0);
 static IIO_DEVICE_ATTR(hwfifo_watermark_max, 0444,
-		       st_lsm6dsr_get_max_watermark, NULL, 0);
+	st_lsm6dsr_get_max_watermark, NULL, 0);
 static IIO_DEVICE_ATTR(hwfifo_flush, 0200, NULL, st_lsm6dsr_flush_fifo, 0);
 static IIO_DEVICE_ATTR(hwfifo_watermark, 0644, st_lsm6dsr_get_watermark,
-		       st_lsm6dsr_set_watermark, 0);
+	st_lsm6dsr_set_watermark, 0);
 static IIO_DEVICE_ATTR(reset_counter, 0200, NULL,
-		       st_lsm6dsr_sysfs_reset_step_counter, 0);
+	st_lsm6dsr_sysfs_reset_step_counter, 0);
 static IIO_DEVICE_ATTR(in_accel_calibrate, 0200, NULL,
-		       st_lsm6dsr_sysfs_in_accel_calibrate_store, 0);
+	st_lsm6dsr_sysfs_in_accel_calibrate_store, 0);
 static IIO_DEVICE_ATTR(in_anglvel_calibrate, 0200, NULL,
-		       st_lsm6dsr_sysfs_in_anglvel_calibrate_store, 0);
+	st_lsm6dsr_sysfs_in_anglvel_calibrate_store, 0);
+static IIO_DEVICE_ATTR(in_accel_calibclear, 0200, NULL,
+	st_lsm6dsr_sysfs_in_accel_calibclear_store, 0);
+static IIO_DEVICE_ATTR(in_anglvel_calibclear, 0200, NULL,
+	st_lsm6dsr_sysfs_in_anglvel_calibclear_store, 0);
+static IIO_DEVICE_ATTR(in_imu_debug, 0200, NULL,
+	st_lsm6dsr_sysfs_in_imu_debug_store, 0);
 
 static struct attribute *st_lsm6dsr_acc_attributes[] = {
 	&iio_dev_attr_sampling_frequency_available.dev_attr.attr,
@@ -1337,6 +1465,8 @@ static struct attribute *st_lsm6dsr_acc_attributes[] = {
 	&iio_dev_attr_hwfifo_watermark.dev_attr.attr,
 	&iio_dev_attr_hwfifo_flush.dev_attr.attr,
 	&iio_dev_attr_in_accel_calibrate.dev_attr.attr,
+	&iio_dev_attr_in_accel_calibclear.dev_attr.attr,
+	&iio_dev_attr_in_imu_debug.dev_attr.attr,
 	NULL,
 };
 
@@ -1361,6 +1491,7 @@ static struct attribute *st_lsm6dsr_gyro_attributes[] = {
 	&iio_dev_attr_hwfifo_watermark.dev_attr.attr,
 	&iio_dev_attr_hwfifo_flush.dev_attr.attr,
 	&iio_dev_attr_in_anglvel_calibrate.dev_attr.attr,
+	&iio_dev_attr_in_anglvel_calibclear.dev_attr.attr,
 	NULL,
 };
 
@@ -2078,6 +2209,7 @@ static void data_work_func(struct work_struct *work)
 #ifdef ST_LSM6DSR_INPUT_TS
 	s64 ts;
 #endif
+	static unsigned int read_cnt = 1;
 
 	if (lsm6dsr_enable == 1) {
 		err = hw_input->tf->read(hw_input->dev,
@@ -2132,6 +2264,13 @@ static void data_work_func(struct work_struct *work)
 		input_report_abs(gyro_input, ABS_THROTTLE, 2); // gyro
 		input_sync(gyro_input);
 
+		read_cnt++;
+		if ((read_cnt % 6000 == 0) || (debug_on != 0)) {
+			dev_info(hw_input->dev,
+				"cnt=%d, raw=%d,%d,%d,%d,%d,%d\n", read_cnt,
+				acc_out[0], acc_out[1], acc_out[2],
+				gyro_out[0], gyro_out[1], gyro_out[2]);
+		}
 	}
 	schedule_delayed_work(&data_work, 10); // ms
 }
@@ -2217,7 +2356,7 @@ static int lsm6dsr_parse_dt(struct device *dev, struct st_lsm6dsr_hw *hw)
 	return 0;
 
 LSM6DSR_PARSE_DT_ERR:
-	dev_info(hw->dev, "imu position sets default %d\n", hw->position);
+	dev_err(hw->dev, "imu position sets default %d\n", hw->position);
 	return -ENODEV;
 }
 
@@ -2317,7 +2456,6 @@ int st_lsm6dsr_probe(struct device *dev, int irq,
 	schedule_delayed_work(&data_work, 10);
 
 	hw_input = hw;
-	dev_info(dev, "Device probed\n");
 
 	return 0;
 }

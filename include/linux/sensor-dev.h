@@ -251,7 +251,6 @@ struct akm_platform_data {
 	int gpio_RST;
 };
 
-/* modified by lifeizhu begin */
 #define SENSOR_CALIBRATION_LEN 128
 
 struct sensor_calibration_data {
@@ -274,8 +273,7 @@ struct sensor_calibration_data {
 
 extern int sensor_calibration_data_write(struct sensor_calibration_data *calibration_data);
 extern int sensor_calibration_data_read(struct sensor_calibration_data *calibration_data);
-/* modified by lifeizhu end */
- 
+
 extern int sensor_register_device(struct i2c_client *client,
 			struct sensor_platform_data *slave_pdata,
 			const struct i2c_device_id *devid,

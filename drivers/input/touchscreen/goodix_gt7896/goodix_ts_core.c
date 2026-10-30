@@ -28,9 +28,7 @@
 
 #include "goodix_ts_core.h"
 
-// add by zhaosheng Low power report event
 #define LOW_POER_ADDR 0x10278
-// add end
 
 #define GOODIX_DEFAULT_CFG_NAME		"goodix_cfg_group.cfg"
 #define GOOIDX_INPUT_PHYS		"goodix_ts/input0"
@@ -43,76 +41,6 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data);
 struct goodix_module goodix_modules;
 int core_module_prob_sate = CORE_MODULE_UNPROBED;
 DEFINE_MUTEX(report_lock);
-
-#ifdef CONFIG_IFLYTEK_HARDWARE_CHECK
-struct goodix_ts_core *g_core_data;
-static int g_tp_hardware_check_flag = -2;
-
-static int tp_hardware_file_store(int data)
-{
-
-	struct file *pfile = NULL;
-	int err, nwrite = 0;
-	loff_t pos = 0;
-	int count = 0;
-
-	ts_info("wbw_test_tp %s  %d", __func__, __LINE__);
-
-	pfile = filp_open("/mnt/vendor/productinfo/sensor_calibration_data/hw_check/tp_hardware_check",
-			  O_WRONLY | O_TRUNC, 0666);
-	if (IS_ERR(pfile)) {
-		err = PTR_ERR(pfile);
-		ts_err("open file error=%d", err);
-		return -1;
-	}
-
-	count = 1;
-	if (data == 0)
-		nwrite = kernel_write(pfile, "0", count, &pos);
-	else
-		nwrite = kernel_write(pfile, "1", count, &pos);
-
-	if (nwrite < 0)
-		ts_err("nwrite=%d", nwrite);
-
-	if (pfile)
-		filp_close(pfile, NULL);
-
-	return 0;
-}
-
-static void tp_hardware_self_check_work(void)
-{
-
-	struct goodix_ts_hw_ops *hw_ops = g_core_data->hw_ops;
-	int ret;
-	u32 addr;
-	u32 len;
-	u8 buf[1];
-
-	addr = 0x10014;
-	len = 1;
-	ret = hw_ops->read(g_core_data, addr, buf, len);
-	if (ret < 0) {
-		if (g_tp_hardware_check_flag != -1) {
-			ret = tp_hardware_file_store(1);
-			if (ret < 0)
-				return;
-		}
-
-		g_tp_hardware_check_flag = -1;
-	} else {
-
-		if (g_tp_hardware_check_flag != 0) {
-			ret = tp_hardware_file_store(0);
-			if (ret < 0)
-				return;
-		}
-		g_tp_hardware_check_flag = 0;
-	}
-}
-#endif
-
 
 int goodix_get_core_module_state(void)
 {
@@ -858,7 +786,6 @@ static ssize_t goodix_ts_esd_info_store(struct device *dev,
 	return count;
 }
 
-//fpwang5@iflytek.com 20210421 add for TP suspend and resume
 static ssize_t goodix_suspend_node_show(struct kobject *kobj,
 					struct kobj_attribute *attr, char *buf)
 {
@@ -1259,30 +1186,26 @@ static void goodix_ts_report_pen(struct input_dev *dev,
 	mutex_lock(&report_lock);
 
 	if (pen_data->coords.status == TS_TOUCH) {
-		hw_ops->read(core_data, LOW_POER_ADDR, (unsigned char*)&pen_battery_flag, 1); // add by zhaosheng for pen low power report event
+		hw_ops->read(core_data, LOW_POER_ADDR, (unsigned char*)&pen_battery_flag, 1);
 		input_report_key(dev, BTN_TOUCH, 1);
 		input_report_key(dev, pen_data->coords.tool_type, 1);
 	} else if (pen_data->coords.status == TS_RELEASE) {
-		hw_ops->read(core_data, LOW_POER_ADDR, (unsigned char*)&pen_battery_flag, 1); // add by zhaosheng for pen low power report event
+		hw_ops->read(core_data, LOW_POER_ADDR, (unsigned char*)&pen_battery_flag, 1);
 		input_report_key(dev, BTN_TOUCH, 0);
 		input_report_key(dev, pen_data->coords.tool_type, 0);
 	}
 	if (pen_data->coords.status) {
-		// modified by zhaosheng for pen begin
 		input_report_abs(dev, ABS_X, 1600 - pen_data->coords.y);
 		input_report_abs(dev, ABS_Y, pen_data->coords.x);
 		input_report_abs(dev, ABS_PRESSURE, pen_data->coords.p);
-		// modified by zhaosheng for pen end
 	}
 
-	// add by zhaosheng for pen low power report event
 	if(1 == pen_battery_flag){
 		char *envp[2];
 		envp[0] = "battery=low";
 		envp[1] = NULL;
 		kobject_uevent_env(&core_data->bus->dev->kobj, KOBJ_CHANGE, envp);
 	}
-	// add end
 
 	/* report pen button */
 	for (i = 0; i < GOODIX_MAX_PEN_KEY; i++) {
@@ -1938,9 +1861,6 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 	int ret;
 
 	ts_info("Resume start---");
-#ifdef CONFIG_IFLYTEK_HARDWARE_CHECK
-		tp_hardware_self_check_work();
-#endif
 	goodix_ts_release_connects(core_data);
 
 	mutex_lock(&goodix_modules.mutex);
@@ -2354,11 +2274,9 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	core_data->ts_notifier.notifier_call = goodix_generic_noti_callback;
 	goodix_ts_register_notifier(&core_data->ts_notifier);
 
-	//fpwang5@iflytek.com 20210421 add for TP suspend and resume
 	ret = tp_suspend_node();
 		if (ret < 0)
 			ts_err("failur to tp_suspend_nodet obj");
-	//end
 	tp_chipid_node_obj = kobject_create_and_add("tp_test", sys_kobj);
 	sysfs_create_group(tp_chipid_node_obj, &tp_test_id_node_attr_group);
 
@@ -2383,9 +2301,6 @@ static int goodix_ts_probe(struct platform_device *pdev)
 
 	complete_all(&goodix_modules.core_comp);
 	ts_info("goodix_ts_core probe success");
-#ifdef CONFIG_IFLYTEK_HARDWARE_CHECK
-	g_core_data = core_data;
-#endif
 
 	return 0;
 

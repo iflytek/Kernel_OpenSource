@@ -1,6 +1,7 @@
 /******************************************************************************
  *
  * Copyright(c) 2007 - 2023 Realtek Corporation.
+ * Copyright(C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of version 2 of the GNU General Public License as
@@ -1214,7 +1215,8 @@ void dump_arp_pkt(void *sel, u8 *da, u8 *sa, u8 *arp, bool tx);
 #ifdef CONFIG_STA_CMD_DISPR
 enum rtw_phl_status rtw_connect_cmd(struct _ADAPTER *a,
 				    struct _WLAN_BSSID_EX *network);
-void rtw_connect_abort(struct _ADAPTER *a);
+//void rtw_connect_abort(struct _ADAPTER *a);
+void rtw_connect_abort(struct _ADAPTER *a, bool isFromJoinTimeout);
 int rtw_connect_abort_wait(struct _ADAPTER *a);
 void rtw_connect_req_free(struct _ADAPTER *a);
 void rtw_connect_req_init(struct _ADAPTER *a);

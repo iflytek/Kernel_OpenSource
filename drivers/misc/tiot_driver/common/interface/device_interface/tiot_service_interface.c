@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description:  \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-10-28, Create file. \n
  */
@@ -10,6 +10,7 @@
 #include "tiot_service_interface.h"
 #include "tiot_service_interface_ext.h"
 #include "tiot_controller.h"
+#include "tiot_pm_wakelock.h"
 #include "tiot_board_log.h"
 #ifdef CONFIG_DEV_GNSS
 #include "gnss_service.h"
@@ -69,6 +70,7 @@ static const tiot_service_desc tiot_service_desc_list[] = {
 #endif
 #ifdef CONFIG_DEV_BSXX
     { "bs21", CONFIG_BSXX_DEV_NUM, bsxx_service_get_ctrl },
+    { "bs25", CONFIG_BSXX_DEV_NUM, bsxx_service_get_ctrl },
 #endif
 #ifdef CONFIG_DEV_TIOT_SLAVE
     { "tiot_slave", CONFIG_TIOT_SLAVE_DEV_NUM, tiot_slave_service_get_ctrl },
@@ -124,18 +126,22 @@ int32_t tiot_service_init(void)
     int32_t ret;
     uint32_t i;
     uint32_t j;
+    if (tiot_pm_wake_lock_init() != 0) {
+        return -1;
+    }
     for (i = 0; i < (sizeof(tiot_service_list) / sizeof(tiot_service_entry)); i++) {
         ret = tiot_service_list[i].init();
         if (ret != 0) {
-            tiot_print_err("[TIoT]service init fail @%d", i);
+            tiot_print_err("[TIoT]service init fail @%d\n", i);
             goto fail;
         }
     }
     return 0;
 fail:
     for (j = 0; j < i; j++) {
-        tiot_service_list[i].deinit();
+        tiot_service_list[j].deinit();
     }
+    tiot_pm_wake_lock_destroy();
     return ret;
 }
 
@@ -145,18 +151,19 @@ void tiot_service_deinit(void)
     for (i = 0; i < (sizeof(tiot_service_list) / sizeof(tiot_service_entry)); i++) {
         tiot_service_list[i].deinit();
     }
+    tiot_pm_wake_lock_destroy();
 }
 
 tiot_handle tiot_service_open(const char *device_name, void *param)
 {
     tiot_controller *ctrl = NULL;
     uint8_t dev_id = 0;
-
+    const tiot_service_desc *desc;
     if (device_name == NULL) {
         tiot_print_err("[TIoT]device_name is NULL.\r\n");
         return 0;
     }
-    const tiot_service_desc *desc = tiot_service_get_description(device_name, &dev_id);
+    desc = tiot_service_get_description(device_name, &dev_id);
     if (desc == NULL) {
         return 0;
     }
@@ -196,9 +203,20 @@ int32_t tiot_service_write(tiot_handle handle, const uint8_t *data, uint32_t len
 
 int32_t tiot_service_read_ext(tiot_handle handle, uint8_t *buff, uint32_t buff_len, const tiot_service_rx_param *param)
 {
+    int32_t buff_invalid;
     tiot_controller *ctrl = (tiot_controller *)handle;
-    if ((buff == NULL) || (buff_len == 0) || (param == NULL)) {
-        tiot_print_dbg("[TIoT]read buff or param invalid.\n");
+    if (param == NULL) {
+        tiot_print_dbg("[TIoT]rx param invalid.\n");
+        return -1;
+    }
+    buff_invalid = (buff == NULL) || (buff_len == 0);
+#ifdef __KERNEL__
+    /* 用作poll接口时，buff & buff_len可以为空. */
+    if (((param->filp == NULL) || (param->poll_wait == NULL)) && (buff_invalid != 0)) {
+#else
+    if (buff_invalid != 0) {
+#endif
+        tiot_print_dbg("[TIoT]read buff invalid.\n");
         return -1;
     }
     if (tiot_controller_check_opened(ctrl) != true) {
@@ -210,6 +228,21 @@ int32_t tiot_service_read_ext(tiot_handle handle, uint8_t *buff, uint32_t buff_l
 int32_t tiot_service_read(tiot_handle handle, uint8_t *buff, uint32_t buff_len, uint32_t timeout_ms)
 {
     /* 默认接收queueID为0的数据 */
-    const tiot_service_rx_param param = { timeout_ms, 0 };
+    /* tiot_service_rx_para结构体有kernel编译宏区分, 不能列表初始化, 否则参数未知. */
+    tiot_service_rx_param param = { 0 };
+    param.timeout_ms = timeout_ms;
     return tiot_service_read_ext(handle, buff, buff_len, &param);
+}
+
+int32_t tiot_service_pm_ctrl(tiot_handle handle, tiot_service_pm_ctrl_cmd cmd)
+{
+    tiot_controller *ctrl = (tiot_controller *)handle;
+    if (tiot_controller_check_opened(ctrl) != true) {
+        return -1;
+    }
+    if (ctrl->ops.pm_ctrl == NULL) {
+        tiot_print_err("[TIoT]not support pm_ctrl.\n");
+        return -1;
+    }
+    return ctrl->ops.pm_ctrl(ctrl, (uint8_t)cmd);
 }

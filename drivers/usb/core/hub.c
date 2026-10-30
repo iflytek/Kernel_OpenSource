@@ -49,12 +49,9 @@
 #define USB_TP_TRANSMISSION_DELAY_MAX	65535	/* ns */
 #define USB_PING_RESPONSE_TIME		400	/* ns */
 
-//#ifdef VENDOR_EDIT
-//Add by zqlin4@iflytek.com
 #ifdef CONFIG_GPIO_CSK6002
 extern void csk6002_reset(void);
 #endif
-//#endif VENDOR_EDIT
 
 /* Protect struct usb_device->state and ->children members
  * Note: Both are also protected by ->dev.sem, except that ->state can
@@ -5325,12 +5322,9 @@ loop:
 		if (status != -ENOTCONN && status != -ENODEV) {
 			dev_err(&port_dev->dev,
 					"unable to enumerate USB device\n");
-			//#ifdef VENDOR_EDIT
-			//Add by zqlin4@iflytek.com, reset again cause csk6000 issue
 #ifdef CONFIG_GPIO_CSK6002
 			csk6002_reset();
 #endif
-			//#endif VENDOR_EDIT
 		}
 	}
 

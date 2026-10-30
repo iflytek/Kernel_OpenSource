@@ -196,7 +196,7 @@ struct analogix_dp_device {
 	struct extcon_dev *extcon;
 	struct analogix_dp_compliance compliance;
 
-	u16 product_id;  //add by yanglin
+	u16 product_id;
 };
 
 /* analogix_dp_reg.c */

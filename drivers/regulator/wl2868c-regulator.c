@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (c) 2021 Rockchip Electronics Co. Ltd.
+ * Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Shunqing Chen <csq@rock-chips.com>
  */
@@ -57,6 +58,7 @@
 #define RESERVED_2			0x25
 
 #define WL2868C_VSEL_MASK		0xff
+static bool is_suspend = false;
 
 enum wl2868c_regulators {
 	WL2868C_REGULATOR_LDO1 = 0,
@@ -188,11 +190,11 @@ static const struct regmap_config wl2868c_regmap_config = {
 static void wl2868c_reset(struct wl2868c *wl2868c)
 {
 	gpiod_set_value_cansleep(wl2868c->reset_gpio, 0);
-	usleep_range(10000, 11000);
+	usleep_range(1000, 1100);
 	gpiod_set_value_cansleep(wl2868c->reset_gpio, 1);
-	usleep_range(10000, 11000);
+	usleep_range(1000, 1100);
 	gpiod_set_value_cansleep(wl2868c->reset_gpio, 0);
-	usleep_range(10000, 11000);
+	usleep_range(1000, 1100);
 }
 
 static int wl2868c_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id)
@@ -251,6 +253,13 @@ static void wl2868c_regulator_shutdown(struct i2c_client *client)
 		regmap_write(wl2868c->regmap, WL2868C_LDO_EN, 0x80);
 }
 
+bool __maybe_unused is_wl2868c_suspend(void)
+{
+	return is_suspend;
+}
+
+EXPORT_SYMBOL(is_wl2868c_suspend);
+
 static int __maybe_unused wl2868c_suspend(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
@@ -262,6 +271,7 @@ static int __maybe_unused wl2868c_suspend(struct device *dev)
 		regmap_read(wl2868c->regmap, WL2868C_LDO1_VOUT + i,
 			    &wl2868c->ldo_vout[i]);
 
+	is_suspend = true;
 	return 0;
 }
 
@@ -276,6 +286,7 @@ static int __maybe_unused wl2868c_resume(struct device *dev)
 		regmap_write(wl2868c->regmap, WL2868C_LDO1_VOUT + i,
 			     wl2868c->ldo_vout[i]);
 	regmap_write(wl2868c->regmap, WL2868C_LDO_EN, wl2868c->ldo_en);
+	is_suspend = false;
 
 	return 0;
 }

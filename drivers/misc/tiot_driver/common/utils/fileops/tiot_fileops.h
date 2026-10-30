@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Tiot file types. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-04-12, Create file. \n
  */
@@ -29,7 +29,7 @@ extern "C" {
  */
 typedef struct {
     const char name[TIOT_FILE_NAME_MAX];
-    const int len;
+    int len;
     const char *data;
 } tiot_file;
 

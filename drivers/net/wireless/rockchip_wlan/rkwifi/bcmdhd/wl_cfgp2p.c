@@ -935,10 +935,8 @@ exit:
 
 /* Scan parameters */
 #define P2PAPI_SCAN_NPROBES 1
-// add patch for speed wifi display scan by lqzhang7 on 20230201 begin
 #define P2PAPI_SCAN_DWELL_TIME_MS 160
 #define P2PAPI_SCAN_SOCIAL_DWELL_TIME_MS 80
-// add patch for speed wifi display scan by lqzhang7 on 20230201 end
 #define P2PAPI_SCAN_HOME_TIME_MS 60
 #define P2PAPI_SCAN_NPROBS_TIME_MS 30
 #define P2PAPI_SCAN_AF_SEARCH_DWELL_TIME_MS 100

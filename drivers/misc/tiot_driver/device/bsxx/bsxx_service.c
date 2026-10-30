@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: BSXX service interface. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-31, Create file. \n
  */
@@ -11,13 +11,19 @@
 #include "bsxx_board_port.h"
 #include "tiot_board_log.h"
 #include "tiot_controller.h"
+#include "tiot_controller_helper.h"
+#include "tiot_pm_wakelock.h"
 #include "tiot_packet.h"
+#include "tiot_sys_msg_types.h"
 #include "tiot_board_pin_port.h"
 #include "tiot_board_uart_port.h"
 #include "tiot_board_misc_port.h"
 #include "tiot_board.h"
 #include "tiot_service_interface.h"
-#include <linux/kthread.h>
+#include "tiot_service_interface_ext.h"
+#ifdef CONFIG_FILE_BY_ARRAY
+#include "bsxx_fw_file_array.h"
+#endif
 
 #ifndef CONFIG_BOARD_DYNAMIC_ALLOC
 /* 加载 & 数据收发复用，不同时使用 */
@@ -33,7 +39,9 @@
                                  CONFIG_BSXX_PACKET_BUFF_MAX : BSXX_FW_LOAD_REUSE_BUFF_END)
 #endif
 
-#define BSXX_PACKET_QUEUE_NODES    8
+#define BSXX_OPEN_FLAGS_FLOWCTRL_BIT   0
+
+#define BSXX_PACKET_QUEUE_NODES    64
 
 typedef enum {
     BSXX_RX_SUBSYS_0 = 0,
@@ -41,8 +49,6 @@ typedef enum {
     BSXX_RX_SUBSYS_MAX
 } bsxx_rx_subsys_id;
 
-static struct task_struct *test_kthread = NULL;
-struct mutex open_lock;
 static tiot_controller g_bsxx_controllers[CONFIG_BSXX_DEV_NUM] = { 0 };
 /* 仅UART需要，使用SPI可优化. */
 static tiot_packet_context g_bsxx_pkt_ctx[CONFIG_BSXX_DEV_NUM];
@@ -54,6 +60,7 @@ static uint8_t g_bsxx_common_buff_mem[CONFIG_BSXX_DEV_NUM][BSXX_COMMON_BUFF_MAX]
 #endif
 
 void bsxx_service_close_ext(uint8_t dev_id);
+int32_t tiot_pm_check_sleeped(uint32_t wakein_pin, uint8_t check_times);
 
 static uint16_t bsxx_packet_manager_match_func(uint32_t subsys_code)
 {
@@ -78,22 +85,10 @@ static void bsxx_device_wakeup_host_cb(uint32_t pin)
     (void)tiot_board_pin_enable_int(pin, TIOT_PIN_INT_ENABLE);
 }
 
-static inline int32_t bsxx_send_host_need_wakeup(tiot_controller *ctrl)
-{
-    int32_t ret;
-    const uint8_t host_need_wakeup_cmd = 0x30;
-    const tiot_xfer_tx_param param = { SUBSYS_SYS };
-    ret = tiot_xfer_send(&ctrl->transfer, &host_need_wakeup_cmd, sizeof(uint8_t), &param);
-    if (ret != sizeof(uint8_t)) {
-        tiot_print_err("[TIOT]set host need wakeup cmd fail.\r\n");
-        return -1;
-    }
-    return 0;
-}
-
 static int32_t bsxx_service_packet_init(tiot_controller *ctrl, uint8_t dev_id)
 {
     int32_t ret;
+    tiot_packet_context *pkt_ctx = NULL;
 #ifndef CONFIG_BOARD_DYNAMIC_ALLOC
     tiot_packet_buffer pkt_buff = { g_bsxx_common_buff_mem[dev_id], CONFIG_BSXX_PACKET_BUFF_MAX, 0 };
 #endif
@@ -109,7 +104,7 @@ static int32_t bsxx_service_packet_init(tiot_controller *ctrl, uint8_t dev_id)
     g_bsxx_pkt_queues[dev_id][BSXX_RX_SUBSYS_0].queue_size = BSXX_PACKET_QUEUE_NODES;
     g_bsxx_pkt_queues[dev_id][BSXX_RX_SUBSYS_1].queue_nodes = g_bsxx_oml_pkt_queue_nodes[dev_id];
     g_bsxx_pkt_queues[dev_id][BSXX_RX_SUBSYS_1].queue_size = BSXX_PACKET_QUEUE_NODES;
-    tiot_packet_context *pkt_ctx = &g_bsxx_pkt_ctx[dev_id];
+    pkt_ctx = &g_bsxx_pkt_ctx[dev_id];
     ret = tiot_packet_init(pkt_ctx, &ctrl->transfer, &param);
     if (ret != 0) {
         tiot_print_err("[TIOT]packet init fail.\r\n");
@@ -124,6 +119,7 @@ static int32_t bsxx_service_install_packet(tiot_controller *ctrl, uint8_t dev_id
         .rx_data_store = tiot_packet_rx_data_store,
         .tx_push = tiot_packet_tx_push,
     };
+    uint32_t power_ctrl_pin;
     const tiot_device_timings *timings = &ctrl->dev_info->timings;
     /* 收发模块注册包格式 */
     if (tiot_xfer_install_packet(&ctrl->transfer, (tiot_xfer_packet_ops *)&bsxx_packet_ops,
@@ -131,30 +127,27 @@ static int32_t bsxx_service_install_packet(tiot_controller *ctrl, uint8_t dev_id
         tiot_print_err("[TIOT]packet install fail.\r\n");
         return -1;
     }
-    /* 必须等待device UART初始化后才能接收消息, 待确认时间. */
-    osal_msleep(timings->init_time_ms);
+    power_ctrl_pin = ctrl->pm.pm_info[TIOT_PIN_POWER_CTRL];
+    /* 主控不控制上下电时，不需要等待UART状态. */
+    if (power_ctrl_pin != TIOT_PIN_NONE) {
+        /* 必须等待device UART初始化后才能接收消息, 待确认时间. */
+        osal_msleep(timings->init_time_ms);
+    }
     return 0;
 }
 
-static inline int32_t bsxx_service_custom_msg_send(tiot_controller *ctrl, uint32_t dev_wkup_host_pin)
+static int32_t service_register_packet(tiot_controller *ctrl, uint8_t dev_id)
 {
-    /* 通过管脚有无判断host是否需要唤醒 */
-    if (dev_wkup_host_pin == TIOT_PIN_NONE) {
-        return 0;
-    }
-    if (bsxx_send_host_need_wakeup(ctrl) != 0) {
+    int32_t ret;
+    ret = bsxx_service_packet_init(ctrl, dev_id);
+    if (ret != 0) {
         return -1;
     }
-    /* 暂不支持切换波特率 */
-    return 0;
-}
-
-static inline void bsxx_enable_device_wakeup_host_int(uint32_t dev_wkup_host_pin)
-{
-    if (dev_wkup_host_pin != TIOT_PIN_NONE) {
-        (void)tiot_board_pin_register_int_callback(dev_wkup_host_pin, bsxx_device_wakeup_host_cb);
-        (void)tiot_board_pin_enable_int(dev_wkup_host_pin, TIOT_PIN_INT_ENABLE);
+    ret = bsxx_service_install_packet(ctrl, dev_id);
+    if (ret != 0) {
+        tiot_packet_deinit(&g_bsxx_pkt_ctx[dev_id]);
     }
+    return ret;
 }
 
 static inline int32_t bsxx_get_dev_id(tiot_controller *ctrl, uint8_t *dev_id)
@@ -180,130 +173,153 @@ static inline void bsxx_set_open_param(tiot_xfer_open_param *xfer_open_param, ti
     xfer_open_param->rx_cbk_param.rx_callback = param->rx_callback;
 }
 
-static int kthread_firmware_load_func(void *data)
+static void service_reset_flow_ctrl(tiot_xfer_manager *xfer, tiot_service_open_param *param)
+{
+    struct tiot_xmit_config config;
+    uint32_t new_flow_ctrl;
+    if (param == NULL) {
+        return;
+    }
+    /* 如果入参存在，则按入参重新配置xmit. */
+    new_flow_ctrl = (param->flags & (1u << BSXX_OPEN_FLAGS_FLOWCTRL_BIT)) ?
+                    TIOT_UART_ATTR_FLOW_CTRL_ENABLE : TIOT_UART_ATTR_FLOW_CTRL_DISABLE;
+    (void)tiot_xfer_get_config(xfer, &config);
+    if (config.attr.flow_ctrl == new_flow_ctrl) {
+        return;
+    }
+    config.attr.flow_ctrl = new_flow_ctrl;
+    (void)tiot_xfer_set_config(xfer, &config);
+}
+
+static int32_t bsxx_set_initial_pm_state(tiot_pm *pm)
+{
+    int32_t ret = 0;
+    uint32_t power_ctrl_pin = pm->pm_info[TIOT_PIN_POWER_CTRL];
+    /* 主机侧如果控制上电，切换为WORK状态，不释放唤醒锁. */
+    /* 主机侧如果不控制上电，仅进行通信和低功耗，切换为SLEEP状态，释放唤醒锁. */
+    if (power_ctrl_pin == TIOT_PIN_NONE) {
+        ret = tiot_pm_set_event(pm, TIOT_PM_EVENT_SLEEP_ACK);
+        if (ret != 0) {
+            tiot_print_err("host set default state sleep fail.\r\n");
+        }
+    } else {
+        (void)tiot_pm_set_event(pm, TIOT_PM_EVENT_REPORT_WORK);
+    }
+    return ret;
+}
+
+static inline int32_t bsxx_firmware_load(tiot_fw *firmware, bool enable_at)
 {
     int ret = -1;
-    uint8_t dev_id;
-    uint32_t dev_wkup_host_pin;
-    tiot_controller *ctrl = (tiot_controller *)data;
-
-    if (bsxx_get_dev_id(ctrl, &dev_id) != 0) {
-        ctrl->if_downloading = false;
-        mutex_unlock(&open_lock);
-        return -1;
-    }
-
-    /* 使能中断 */
-    dev_wkup_host_pin = ctrl->pm.pm_info[TIOT_PIN_DEVICE_WAKEUP_HOST];
-    bsxx_enable_device_wakeup_host_int(dev_wkup_host_pin);
-    /* 上电 */
-    if (tiot_pm_set_event(&ctrl->pm, TIOT_PM_EVENT_POWERON) != 0) {
-        /* 上电失败 */
-        tiot_print_err("[TIoT]Power on fail\n");
-        goto kthread_power_on_fail;
-    }
-
-    /* 加载固件 */
-    ret = tiot_firmware_load(&ctrl->firmware);
+#ifdef CONFIG_FILE_BY_ARRAY
+    ret = tiot_firmware_load(firmware, bsxx_fw_file_path_get(), TIOT_FW_FILE_ARRAY_CFG_NAME);
+#else
+    const bsxx_board_info *board_info = bsxx_board_get_info();
+    ret = tiot_firmware_load(firmware, NULL, enable_at ? board_info->at_cfg_path : board_info->cfg_path);
+#endif
     if (ret != 0) {
-        tiot_print_err("[TIoT]Firmware load fail\n");
-        goto kthread_fw_load_fail;
+        tiot_print_err("[TIoT] Bsxx firmware load fail.\n");
     }
-
-    ret = bsxx_service_packet_init(ctrl, dev_id);
-    if (ret != 0) {
-        goto kthread_fw_load_fail;
-    }
-
-    ret = bsxx_service_install_packet(ctrl, dev_id);
-    if (ret != 0) {
-        goto kthread_pkt_install_fail;
-    }
-    ret = bsxx_service_custom_msg_send(ctrl, dev_wkup_host_pin);
-    if (ret != 0) {
-        goto kthread_pkt_install_fail;
-    }
-
-    /* 打开OK */
-    tiot_print_suc("[TIoT]success...\n");
-    ctrl->if_downloading = false;
-    mutex_unlock(&open_lock);
-    return 0;
-kthread_pkt_install_fail:
-    tiot_packet_deinit(&g_bsxx_pkt_ctx[dev_id]);
-kthread_fw_load_fail:
-    (void)tiot_pm_set_event(&ctrl->pm, TIOT_PM_EVENT_POWEROFF);
-kthread_power_on_fail:
-    (void)tiot_board_pin_enable_int(dev_wkup_host_pin, TIOT_PIN_INT_DISABLE);
-    tiot_xfer_close(&ctrl->transfer);
-    ctrl->if_downloading = false;
-    mutex_unlock(&open_lock);
     return ret;
 }
 
 static int32_t bsxx_service_open(tiot_controller *ctrl, void *param)
 {
+    int ret = -1;
+    uint8_t dev_id;
+    uint32_t dev_wkup_host_pin;
     tiot_xfer_open_param xfer_open_param = { 0 };
-
-    bsxx_set_open_param(&xfer_open_param, param);
+    tiot_service_open_param *service_param = (tiot_service_open_param *)param;
+    if (bsxx_get_dev_id(ctrl, &dev_id) != 0) {
+        return -1;
+    }
+    bsxx_set_open_param(&xfer_open_param, service_param);
+    /* open流程主机保持唤醒. */
+    tiot_pm_wake_lock();
     /* 传输启动 */
     if (tiot_xfer_open(&ctrl->transfer, &xfer_open_param) != 0) {
         /* 通信接口打开失败 */
         goto xfer_open_fail;
     }
-
-    mutex_lock(&open_lock);
-    ctrl->if_downloading = true;
-    test_kthread = kthread_run(kthread_firmware_load_func, (void *)ctrl, "kthread-tiot");  //创建线程kthread-tiot，并且运行
-    if (!test_kthread) {
-        ctrl->if_downloading = false;
-        mutex_unlock(&open_lock);
-        tiot_print_err("[TIoT]kthread_run fail");
-        goto xfer_open_fail;
+    if (tiot_pm_set_event(&ctrl->pm, TIOT_PM_EVENT_POWERON) != 0) {
+        /* 上电失败 */
+        goto power_on_fail;
+    }
+    /* 加载固件 */
+    ret = bsxx_firmware_load(&ctrl->firmware, service_param->enable_at);
+    if (ret != 0) {
+        goto fw_load_fail;
     }
 
+    /* 加载后重新设置流控. */
+    service_reset_flow_ctrl(&ctrl->transfer, service_param);
+    ret = service_register_packet(ctrl, dev_id);
+    if (ret != 0) {
+        goto fw_load_fail;
+    }
+    if (bsxx_set_initial_pm_state(&ctrl->pm) != 0) {
+        goto pm_state_init_fail;
+    }
+    /* 使能中断 */
+    dev_wkup_host_pin = ctrl->pm.pm_info[TIOT_PIN_DEVICE_WAKEUP_HOST];
+    tiot_pin_int_request(dev_wkup_host_pin, bsxx_device_wakeup_host_cb);
+    /* open流程结束主机允许睡眠. */
+    tiot_pm_wake_unlock();
     /* 打开OK */
     tiot_print_suc("[TIoT]Controller open succ.\n");
     return 0;
 
+pm_state_init_fail:
+    tiot_xfer_uninstall_packet(&ctrl->transfer);
+    tiot_packet_deinit(&g_bsxx_pkt_ctx[dev_id]);
+fw_load_fail:
+    (void)tiot_pm_set_event(&ctrl->pm, TIOT_PM_EVENT_POWEROFF);
+power_on_fail:
+    tiot_xfer_close(&ctrl->transfer);
 xfer_open_fail:
-    return -1;
+    tiot_pm_wake_unlock();
+    return ret;
 }
 
 static void bsxx_service_close(tiot_controller *ctrl)
 {
     uint8_t dev_id;
+    uint32_t dev_wkup_host_pin;
     if (bsxx_get_dev_id(ctrl, &dev_id) != 0) {
         return;
     }
+    dev_wkup_host_pin = ctrl->pm.pm_info[TIOT_PIN_DEVICE_WAKEUP_HOST];
+    /* 驱动不控制上下电时，host上层先复位，再close，此时不下发allow sleep，待优化. */
     (void)tiot_pm_set_event(&ctrl->pm, TIOT_PM_EVENT_POWEROFF);
     tiot_xfer_close(&ctrl->transfer);
     tiot_xfer_uninstall_packet(&ctrl->transfer);
     tiot_packet_deinit(&g_bsxx_pkt_ctx[dev_id]);
+    tiot_pin_int_release(dev_wkup_host_pin);
 }
 
 static int32_t bsxx_service_write(tiot_controller *ctrl, const uint8_t *data,
                                   uint32_t len, const tiot_xfer_tx_param *param)
 {
-    tiot_unused(param);
     uint8_t dev_id;
+    int32_t ret;
+    tiot_pm *pm = NULL;
     const tiot_xfer_tx_param tx_param = { SUBSYS_GNSS };
-
-    if (true == ctrl->if_downloading) {
-        mutex_lock(&open_lock);
-        mutex_unlock(&open_lock);
-    }
-
+    tiot_unused(param);
     if (bsxx_get_dev_id(ctrl, &dev_id) != 0) {
         return -1;
     }
-    tiot_pm *pm = &ctrl->pm;
+    pm = &ctrl->pm;
     (void)tiot_pm_set_event(pm, TIOT_PM_EVENT_WORK_VOTE_UP);
     /* 尝试唤醒device */
-    int32_t ret = tiot_pm_set_event(pm, TIOT_PM_EVENT_WAKEUP);
+    ret = tiot_pm_set_event(pm, TIOT_PM_EVENT_WAKEUP);
     if (ret != 0) {
         tiot_print_err("[TIoT]wake up error\n");
         goto vote_down;
+    }
+    /* 等待成功唤醒device */
+    ret = tiot_pm_wait_state(&ctrl->pm, TIOT_PM_STATE_WORK, ctrl->dev_info->timings.wakeup_wait_ms);
+    if (ret <= 0) {
+        tiot_print_warning("[TIoT]wakeup device fail, pm state is 0x%x.\n", pm->state);
     }
     ret = tiot_xfer_send(&ctrl->transfer, data, len, &tx_param);
 vote_down:
@@ -315,16 +331,85 @@ static int32_t bsxx_service_read(tiot_controller *ctrl, uint8_t *buff, uint32_t 
                                  const tiot_xfer_rx_param *param)
 {
     uint8_t dev_id;
-
-    if (true == ctrl->if_downloading) {
-        mutex_lock(&open_lock);
-        mutex_unlock(&open_lock);
-    }
-
     if (bsxx_get_dev_id(ctrl, &dev_id) != 0) {
         return -1;
     }
     return tiot_xfer_recv(&ctrl->transfer, buff, buff_len, param);
+}
+
+static int32_t bsxx_pm_suspend_prepare(tiot_controller *ctrl)
+{
+    const uint8_t sleep_check_times = 50;
+    uint32_t wakein_pin = ctrl->pm.pm_info[TIOT_PIN_DEVICE_WAKEUP_HOST];
+
+    tiot_print_info("[TIoT]suspend prepare, pm state is 0x%x\n", ctrl->pm.state);
+    tiot_pm_check_sleeped(wakein_pin, sleep_check_times);
+    return 0;
+}
+
+static int32_t bsxx_pm_resume_prepare(tiot_controller *ctrl)
+{
+    tiot_unused(ctrl);
+    /* Host下发数据时再自然唤醒device */
+    return 0;
+}
+
+static int32_t bsxx_pm_suspend(tiot_controller *ctrl)
+{
+    /* 主机侧UART下电情况下, suspend前关闭uart. */
+    ctrl->transfer.xmit_suspend = TIOT_XFER_SUSPEND;
+    tiot_xfer_close(&ctrl->transfer);
+    return 0;
+}
+
+static int32_t bsxx_pm_resume(tiot_controller *ctrl)
+{
+    uint16_t suspend_state;
+    /* 主机侧UART下电情况下, resume后重新打开uart，并恢复uart配置. */
+    tiot_uart_config config;
+    (void)tiot_xfer_open(&ctrl->transfer, NULL);
+    (void)tiot_xfer_get_config(&ctrl->transfer, &config);
+    (void)tiot_xfer_set_config(&ctrl->transfer, &config);
+    suspend_state = ctrl->transfer.xmit_suspend;
+    ctrl->transfer.xmit_suspend = TIOT_XFER_RESUME;
+
+    /* UART恢复后执行推迟的disallow. */
+    if (suspend_state & TIOT_XFER_DELAY_MSG) {
+        tiot_print_info("[TIoT]send disallow sleep msg in resume.\r\n");
+        if (tiot_pm_send_sys_msg(&ctrl->pm, SYS_PL_BFGNI_HOST_DISALLOW_DEVSLP) != 0) {
+            /* 对应收到wakein intr持的唤醒锁 */
+            tiot_pm_wake_unlock();
+        }
+    }
+    return 0;
+}
+
+/*                   进程冻结
+ * SUSPEND_PREPARE  --------> SUSPEND
+ *                               |
+ *                   进程恢复     v
+ * RESUME_PREPARE  <--------  RESUME
+ */
+static int32_t bsxx_service_pm_ctrl(tiot_controller *ctrl, uint8_t cmd)
+{
+    uint8_t dev_id;
+    if (bsxx_get_dev_id(ctrl, &dev_id) != 0) {
+        return -1;
+    }
+    tiot_print_info("[TIoT]pm ctrl cmd: %d\n", cmd);
+    switch (cmd) {
+        case TIOT_PM_CTRL_SUSPEND_PREPARE:
+            return bsxx_pm_suspend_prepare(ctrl);
+        case TIOT_PM_CTRL_RESUME_PREPARE:
+            return bsxx_pm_resume_prepare(ctrl);
+        case TIOT_PM_CTRL_SUSPEND:
+            return bsxx_pm_suspend(ctrl);
+        case TIOT_PM_CTRL_RESUME:
+            return bsxx_pm_resume(ctrl);
+        default:
+            tiot_print_err("[TIoT]unknown pm ctrl cmd: %d\n", cmd);
+            return -1;
+    }
 }
 
 int32_t bsxx_service_init(void)
@@ -346,7 +431,6 @@ int32_t bsxx_service_init(void)
         goto deinit;
     }
     for (i = 0; i < CONFIG_BSXX_DEV_NUM; i++) {
-        per_board_info.fw_info.cfg_path = board_info->cfg_path;
         per_board_info.hw_info.xmit_id = board_info->hw_infos[i].xmit_id;
         per_board_info.hw_info.pm_info = board_info->hw_infos[i].pm_info;
         ctrl_info.board_info = &per_board_info;
@@ -356,15 +440,14 @@ int32_t bsxx_service_init(void)
             tiot_print_err("[TIoT]controller init fail\n");
             goto deinit;
         }
-        g_bsxx_controllers[i].if_downloading = false;
     }
     for (i = 0; i < CONFIG_BSXX_DEV_NUM; i++) {
         g_bsxx_controllers[i].ops.open = bsxx_service_open;
         g_bsxx_controllers[i].ops.close = bsxx_service_close;
         g_bsxx_controllers[i].ops.write = bsxx_service_write;
         g_bsxx_controllers[i].ops.read = bsxx_service_read;
+        g_bsxx_controllers[i].ops.pm_ctrl = bsxx_service_pm_ctrl;
     }
-    mutex_init(&open_lock);
     return 0;
 deinit:
     bsxx_service_deinit();
@@ -380,7 +463,6 @@ void bsxx_service_deinit(void)
     for (i = 0; i < CONFIG_BSXX_DEV_NUM; i++) {
         bsxx_board_deinit(&i);
     }
-    mutex_destroy(&open_lock);
 }
 
 uintptr_t bsxx_service_get_ctrl(uint8_t dev_id)

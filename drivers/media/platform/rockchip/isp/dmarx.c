@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /* Copyright (c) 2019 Fuzhou Rockchip Electronics Co., Ltd. */
+/* Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd. */
 
 #include <linux/delay.h>
 #include <linux/pm_runtime.h>
@@ -507,7 +508,7 @@ static void dmarx_stop(struct rkisp_stream *stream)
 	    !dev->hw_dev->is_shutdown) {
 		ret = wait_event_timeout(stream->done,
 					 !stream->streaming,
-					 msecs_to_jiffies(100));
+					 msecs_to_jiffies(200));
 		if (!ret)
 			v4l2_warn(v4l2_dev,
 				  "dmarx:%d waiting on event return error %d\n",
@@ -1069,6 +1070,7 @@ void rkisp2_rawrd_isr(u32 mis_val, struct rkisp_device *dev)
 		if (stream->stopping) {
 			stream->stopping = false;
 			stream->streaming = false;
+			dev->isp_state = ISP_STOP;
 			wake_up(&stream->done);
 		} else {
 			dmarx_frame_end(stream);

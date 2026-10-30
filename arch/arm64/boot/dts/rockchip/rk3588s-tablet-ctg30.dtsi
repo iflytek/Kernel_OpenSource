@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  */
 
@@ -118,16 +119,17 @@
 
 	charge-animation {
 		compatible = "rockchip,uboot-charge";
-		/* modified by lifeizhu 20220808 begin */
 		rockchip,uboot-charge-on = <0>;
 		rockchip,android-charge-on = <1>;
 		rockchip,uboot-low-power-voltage = <3400>;
 		rockchip,screen-on-voltage = <3600>;
-		/* modified by lifeizhu 20220808 end */
 		rockchip,uboot-exit-charge-level = <0>;
 		rockchip,uboot-exit-charge-auto = <1>;
 		rockchip,uboot-exit-charge-voltage = <3500>;
 		rockchip,system-suspend = <0>;
+		/** check poweron reason when charger offline*/
+		rockchip,poweron-reason-check = <0x80>; //0x80: PRESS PWRON to turn on PMU
+
 		regulator-on-in-mem = <&vdd_log_s0>, <&vcc_2v0_pldo_s3>,
 			<&vdd2_ddr_s3>, <&vcc_1v8_s3>, <&vcc_1v8_s0>,
 			<&vdd_0v75_s3>, <&pldo6_s3>;
@@ -143,7 +145,6 @@
 		status = "okay";
 	};
 
-	/* modified by lifeizhu 20220809 for rk bt hfp patch begin */
 	bt-sound {
 		compatible = "simple-audio-card";
 		simple-audio-card,format = "dsp_a";
@@ -163,7 +164,6 @@
 		#sound-dai-cells = <0>;
 		status = "okay";
 	};
-	/* modified by lifeizhu 20220809 for rk bt hfp patch end */
 
 	bat: battery {
 		compatible = "simple-battery";
@@ -193,9 +193,15 @@
 		monitored-battery = <&bat>;
 		extcon = <&u2phy0>;
 		cm-jeita-temp-charge-table = <0 15 2400000 4400000>, <15 45 10000000 4400000>, <45 60 6000000 4200000>;
+
+		/**
+		 * charge may cannot terminate normally when default 500mA
+		 * because the charging ic caused by system power
+		 * consumption triggers iindpm.
+		 **/
+		sdp-default-input-current-ua = <700000>;
 	};
 
-	/* modified by lifeizhu 20220825 for rk bt dp patch begin */
 	dp0_sound: dp0-sound {
 		status = "okay";
 		compatible = "rockchip,hdmi";
@@ -205,7 +211,6 @@
 		rockchip,codec = <&dp0 1>;
 		rockchip,jack-det;
 	};
-	/* modified by lifeizhu 20220825 for rk bt dp patch end */
 
 	es7202_sound_micarray: es7202-sound-micarray {
 		status = "disabled";
@@ -262,7 +267,6 @@
 		width-mm = <254>;
 		height-mm = <169>;
 
-		/* zhaosheng change to 90hz */
 		panel-timing {
 			clock-frequency = <401472000>;
 			hactive = <2560>;
@@ -278,7 +282,6 @@
 			de-active = <0>;
 			pixelclk-active = <0>;
 		};
-		/* zhaosheng change end */
 
 		port {
 			panel_in_edp: endpoint {
@@ -417,7 +420,6 @@
 
 &hdptxphy0 {
 	/* Single Vdiff Training Table for power reduction (optional) */
-	/* modified by lifeizhu 20220812 for rk bt hfp patch begin */
 	training-table = /bits/ 8 <
 		/* voltage swing 0, pre-emphasis 0->3 */
 		0x0d 0x05 0x00 0x00 0x00 0x00
@@ -434,7 +436,6 @@
 		/* voltage swing 3, pre-emphasis 0 */
 		0x0d 0x05 0x00 0x00 0x00 0x00
 	>;
-	/* modified by lifeizhu 20220812 for rk bt hfp patch end */
 	status = "okay";
 };
 
@@ -606,10 +607,15 @@
 		};
 	};
 
-	cw221X@64 { 
+	cw221X@64 {
 		compatible = "cellwise,cw221X";
 		io-channels = <&saradc 2>;
 		reg = <0x64>;
+		monitored-battery = <&bat>;
+
+		/** charger ic, same as charger-manager */
+		cm-chargers = "sgm4154x-charger";
+		cm-charge-pump = "sc8551-standalone";
 	};
 
 	sc89890: sc89890@6a {
@@ -894,11 +900,9 @@
 		&i2s1m0_sdo1>;
 };
 
-/* modified by lifeizhu 20220809 for rk bt hfp patch begin */
 &i2s2_2ch {
 	status = "okay";
 };
-/* modified by lifeizhu 20220809 for rk bt hfp patch end */
 
 &iep {
 	status = "okay";
@@ -1117,11 +1121,9 @@
 	status = "okay";
 };
 
-/* added by lifeizhu 20220808 for power on time begin */
 &rk806single {
 	pwron-on-time-500ms;
 };
-/* added by lifeizhu 20220808 for power on time end */
 
 &rknpu {
 	rknpu-supply = <&vdd_npu_s0>;
@@ -1180,6 +1182,8 @@
 
 &route_edp0 {
 	connect = <&vp2_out_edp0>;
+	logo,uboot-charge = "logo_charge.bmp";
+	logo,kernel-charge = "logo_kernel_charge.bmp";
 	status = "okay";
 };
 
@@ -1198,11 +1202,9 @@
 	status = "okay";
 };
 
-/* modified by lifeizhu 20220825 for rk bt dp patch begin */
 &spdif_tx2 {
 	status = "okay";
 };
-/* modified by lifeizhu 20220825 for rk bt dp patch end */
 
 &tsadc {
 	status = "okay";

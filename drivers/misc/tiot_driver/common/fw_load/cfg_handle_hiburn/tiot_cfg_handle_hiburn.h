@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT firmware load module hiburn cfg handle. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-12-05, Create file. \n
  */

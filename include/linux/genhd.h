@@ -4,7 +4,7 @@
 
 /*
  * 	genhd.h Copyright (C) 1992 Drew Eckhardt
- *	Generic hard disk header file by  
+ *	Generic hard disk header file by
  * 		Drew Eckhardt
  *
  *		<drew@colorado.edu>
@@ -200,10 +200,7 @@ struct gendisk {
 	void *private_data;
 
 	int flags;
-	//#ifdef VENDOR_EDIT
-	//xhmeng2 add rk patch for gallery anr when tf card hot plug 20230218
 	int disk_insert;              /*  removable disk insert flag: 1 insert; 0 not insert */
-	//#endif VENDOR_EDIT
 	unsigned long state;
 #define GD_NEED_PART_SCAN		0
 	struct rw_semaphore lookup_sem;

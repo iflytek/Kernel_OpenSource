@@ -2,6 +2,7 @@
  * DHD Bus Module for PCIE
  *
  * Copyright (C) 2020, Broadcom.
+ * Copyright (C) 2022-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -363,6 +364,9 @@ static bool dhd_bus_tcm_test(struct dhd_bus *bus);
 static int dhd_bus_dump_fws(dhd_bus_t *bus, struct bcmstrbuf *strbuf);
 #endif
 static void dhdpcie_pme_stat_clear(dhd_bus_t *bus);
+#ifdef CONFIG_ARCH_ROCKCHIP
+#include <linux/aspm_ext.h>
+#endif
 
 /* IOVar table */
 enum {
@@ -7638,6 +7642,17 @@ dhd_bus_devreset(dhd_pub_t *dhdp, uint8 flag)
 			DHD_ERROR(("%s: == Power ON ==\n", __FUNCTION__));
 			/* PCIe RC Turn on */
 			do {
+#ifdef CONFIG_ARCH_ROCKCHIP
+				if (bus->rc_dev) {
+					bcmerror = rockchip_dw_pcie_pm_ctrl_for_user(bus->rc_dev, ROCKCHIP_PCIE_PM_CTRL_RESET);
+					if (bcmerror) {
+						DHD_ERROR(("%s Failed to bring up PCIe link\n", __FUNCTION__));
+						OSL_SLEEP(10);
+						continue;
+					}
+
+				}
+#endif /* CONFIG_ARCH_ROCKCHIP */
 				bcmerror = dhdpcie_bus_start_host_dev(bus);
 				if (!bcmerror) {
 					DHD_ERROR(("%s: dhdpcie_bus_start_host_dev OK\n",

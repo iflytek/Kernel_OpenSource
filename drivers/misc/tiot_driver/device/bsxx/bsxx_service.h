@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2024-2024. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2024-2024. All rights reserved.
  *
  * Description: BSXX service header. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2024-01-02, Create file. \n
  */

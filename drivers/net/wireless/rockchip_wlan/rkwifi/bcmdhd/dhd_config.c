@@ -2264,7 +2264,8 @@ dhd_conf_add_pkt_filter(dhd_pub_t *dhd)
 	 */
 	for(i=0; i<dhd->conf->pkt_filter_add.count; i++) {
 		dhd->pktfilter[i+dhd->pktfilter_count] = dhd->conf->pkt_filter_add.filter[i];
-		CONFIG_MSG("%s\n", dhd->pktfilter[i+dhd->pktfilter_count]);
+		//CONFIG_MSG("%s\n", dhd->pktfilter[i+dhd->pktfilter_count]);
+		printk("%s\n", dhd->pktfilter[i+dhd->pktfilter_count]);
 	}
 	dhd->pktfilter_count += i;
 
@@ -2924,9 +2925,6 @@ dhd_conf_suspend_resume_bus(dhd_pub_t *dhd, int suspend)
 #ifdef WL_EXT_WOWL
 			hostsleep = 1;
 #endif
-			//add xts patch by lqzhang7 for 80mA current when wifi disconnect on 20221101begin
-			//dhd_conf_set_intiovar(dhd, 0, WLC_SET_VAR, "hostsleep", hostsleep, 0, FALSE);
-			//add xts patch by lqzhang7 for 80mA current when wifi disconnect on 20221101 end
 #ifdef BCMSDIO
 			ret = dhd_bus_sleep(dhd, TRUE, &intstatus);
 			CONFIG_TRACE("ret = %d, intstatus = 0x%x\n", ret, intstatus);
@@ -3694,7 +3692,8 @@ dhd_conf_read_pkt_filter(dhd_pub_t *dhd, char *full_param, uint len_param)
 	else if (!strncmp("pkt_filter_add=", full_param, len_param)) {
 		pick_tmp = data;
 		pch = bcmstrtok(&pick_tmp, ",.-", 0);
-		i=0;
+		//i=0;
+		i=conf->pkt_filter_add.count;
 		while (pch != NULL && i<DHD_CONF_FILTER_MAX) {
 			strcpy(&conf->pkt_filter_add.filter[i][0], pch);
 			CONFIG_MSG("pkt_filter_add[%d][] = %s\n",
@@ -4956,7 +4955,7 @@ dhd_conf_preinit(dhd_pub_t *dhd)
 #endif
 #endif
 #ifdef BCMPCIE
-	conf->bus_deepsleep_disable = 0;/* 1, modified by lifeizhu begin */
+	conf->bus_deepsleep_disable = 0;
 	conf->flow_ring_queue_threshold = FLOW_RING_QUEUE_THRESHOLD;
 	conf->d2h_intr_method = -1;
 	conf->d2h_intr_control = -1;

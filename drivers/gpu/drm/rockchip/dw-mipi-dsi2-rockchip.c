@@ -3,6 +3,7 @@
  * Copyright (C) Rockchip Electronics Co.Ltd
  * Author:
  *      Guochun Huang <hero.huang@rock-chips.com>
+ * Copyright (C) 2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/clk.h>
@@ -476,10 +477,20 @@ static void dw_mipi_dsi2_encoder_atomic_disable(struct drm_encoder *encoder,
 	if (!(dsi2->mode_flags & MIPI_DSI_MODE_VIDEO))
 		rockchip_drm_crtc_standby(encoder->crtc, 0);
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->panel)
+		drm_panel_xfer(dsi2->panel, false);
+
+	dw_mipi_dsi2_post_disable(dsi2);
+
+	if (dsi2->panel)
+		drm_panel_unprepare(dsi2->panel);
+#else
 	if (dsi2->panel)
 		drm_panel_unprepare(dsi2->panel);
 
 	dw_mipi_dsi2_post_disable(dsi2);
+#endif
 
 	if (!crtc->state->active_changed)
 		return;
@@ -957,10 +968,20 @@ static void dw_mipi_dsi2_encoder_atomic_enable(struct drm_encoder *encoder,
 	if (dsi2->slave && dsi2->slave->dcphy)
 		dw_mipi_dsi2_set_lane_rate(dsi2->slave);
 
-	dw_mipi_dsi2_pre_enable(dsi2);
-
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
 	if (dsi2->panel)
 		drm_panel_prepare(dsi2->panel);
+#endif
+
+	dw_mipi_dsi2_pre_enable(dsi2);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->panel)
+		drm_panel_xfer(dsi2->panel, true);
+#else
+	if (dsi2->panel)
+		drm_panel_prepare(dsi2->panel);
+#endif
 
 	dw_mipi_dsi2_enable(dsi2);
 
@@ -1678,6 +1699,14 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 			   msg->flags & MIPI_DSI_MSG_USE_LPM ?
 			   LPDT_DISPLAY_CMD_EN : 0);
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->slave) {
+		pm_runtime_get_sync(dsi2->slave->dev);
+		regmap_update_bits(dsi2->slave->regmap, DSI2_DSI_VID_TX_CFG, LPDT_DISPLAY_CMD_EN,
+				   msg->flags & MIPI_DSI_MSG_USE_LPM ? LPDT_DISPLAY_CMD_EN : 0);
+	}
+#endif
+
 	/* create a packet to the DSI protocol */
 	ret = mipi_dsi_create_packet(&packet, msg);
 	if (ret) {
@@ -1689,6 +1718,14 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 	if (ret)
 		return ret;
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->slave) {
+		ret = cri_fifos_wait_avail(dsi2->slave);
+		if (ret)
+			return ret;
+	}
+#endif
+
 	/* Send payload */
 	while (DIV_ROUND_UP(packet.payload_length, 4)) {
 		/* check cri interface is not busy */
@@ -1697,10 +1734,22 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 			val = 0;
 			memcpy(&val, packet.payload, packet.payload_length);
 			regmap_write(dsi2->regmap, DSI2_CRI_TX_PLD, val);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+			if (dsi2->slave)
+				regmap_write(dsi2->slave->regmap, DSI2_CRI_TX_PLD, val);
+#endif
+
 			packet.payload_length = 0;
 		} else {
 			val = get_unaligned_le32(packet.payload);
 			regmap_write(dsi2->regmap, DSI2_CRI_TX_PLD, val);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+			if (dsi2->slave)
+				regmap_write(dsi2->slave->regmap, DSI2_CRI_TX_PLD, val);
+#endif
+
 			packet.payload += 4;
 			packet.payload_length -= 4;
 		}
@@ -1712,9 +1761,14 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 
 	regmap_write(dsi2->regmap, DSI2_CRI_TX_HDR, mode | val);
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->slave)
+		regmap_write(dsi2->slave->regmap, DSI2_CRI_TX_HDR, mode | val);
+#else
 	ret = cri_fifos_wait_avail(dsi2);
 	if (ret)
 		return ret;
+#endif
 
 	if (msg->rx_len) {
 		ret = dw_mipi_dsi2_read_from_fifo(dsi2, msg);
@@ -1722,8 +1776,13 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 			return ret;
 	}
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->slave)
+		pm_runtime_put(dsi2->slave->dev);
+#else
 	if (dsi2->slave)
 		dw_mipi_dsi2_transfer(dsi2->slave, msg);
+#endif
 
 	return msg->tx_len;
 }

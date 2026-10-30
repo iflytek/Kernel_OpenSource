@@ -4,6 +4,7 @@
  *
  * Copyright (C) 2018 Rockchip Electronics Co., Ltd.
  *		http://www.rock-chips.com
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Simon Xue <xxm@rock-chips.com>
  */
@@ -42,6 +43,7 @@
 #include <linux/types.h>
 #include <linux/uaccess.h>
 #include <linux/pci-epf.h>
+#include <linux/aspm_ext.h>
 
 #include "pcie-designware.h"
 #include "../../pci.h"
@@ -165,6 +167,7 @@ struct rk_pcie {
 	unsigned int			num_ib_windows;
 	unsigned int			num_ob_windows;
 	void __iomem			*dbi_base;
+	u32				rasdes_off;
 	void __iomem			*apb_base;
 	struct phy			*phy;
 	struct clk_bulk_data		*clks;
@@ -190,6 +193,7 @@ struct rk_pcie {
 	raw_spinlock_t			intx_lock;
 	u16				aspm;
 	u32				l1ss_ctl1;
+	u32				l1ss_ctl2;
 	struct dentry			*debugfs;
 	u32				suspend_add_ms;
 	u32				msi_vector_num;
@@ -707,6 +711,24 @@ static inline void rk_pcie_enable_ltssm(struct rk_pcie *rk_pcie)
 	rk_pcie_writel_apb(rk_pcie, 0x0, 0xC000C);
 }
 
+static int rk_pcie_link_up(struct dw_pcie *pci)
+{
+	struct rk_pcie *rk_pcie = to_rk_pcie(pci);
+	u32 val;
+
+	if (rk_pcie->is_rk1808) {
+		val = rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_GENERAL_DEBUG);
+		if ((val & (PCIE_PHY_LINKUP | PCIE_DATA_LINKUP)) == 0x3)
+			return 1;
+	} else {
+		val = rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS);
+		if ((val & (RDLH_LINKUP | SMLH_LINKUP)) == 0x30000)
+			return 1;
+	}
+
+	return 0;
+}
+
 static void rk_pcie_enable_debug(struct rk_pcie *rk_pcie)
 {
 	if (!IS_ENABLED(CONFIG_DEBUG_FS))
@@ -726,11 +748,14 @@ static void rk_pcie_enable_debug(struct rk_pcie *rk_pcie)
 			   PCIE_CLIENT_DBF_EN);
 }
 
-static void rk_pcie_debug_dump(struct rk_pcie *rk_pcie)
+static void rk_pcie_debug_dump(struct rk_pcie *rk_pcie, bool verbose)
 {
 #if RK_PCIE_DBG
 	u32 loop;
 	struct dw_pcie *pci = rk_pcie->pci;
+
+	if (!verbose)
+		return;
 
 	dev_info(pci->dev, "ltssm = 0x%x\n",
 		 rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
@@ -818,17 +843,18 @@ static int rk_pcie_establish_link(struct dw_pcie *pci)
 				if (dw_pcie_link_up(pci)) {
 					dev_info(pci->dev, "PCIe Link up, LTSSM is 0x%x\n",
 						rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
-					rk_pcie_debug_dump(rk_pcie);
+					rk_pcie_debug_dump(rk_pcie, false);
 					return 0;
 				}
 			}
 
 			dev_info_ratelimited(pci->dev, "PCIe Linking... LTSSM is 0x%x\n",
 					rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
-			rk_pcie_debug_dump(rk_pcie);
+			rk_pcie_debug_dump(rk_pcie, hw_retries);
 			msleep(20);
 		}
 
+		rk_pcie_debug_dump(rk_pcie, true);
 		/*
 		 * In response to the situation where PCIe peripherals cannot be
 		 * enumerated due tosignal abnormalities, reset PERST# and reset
@@ -836,7 +862,7 @@ static int rk_pcie_establish_link(struct dw_pcie *pci)
 		 */
 		ltssm = rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS);
 		dev_err(pci->dev, "PCIe Link Fail, LTSSM is 0x%x, hw_retries=%d\n", ltssm, hw_retries);
-		if (ltssm >= 3 && !rk_pcie->is_signal_test) {
+		if ((ltssm >= 3 || ltssm == 0) && !rk_pcie->is_signal_test && !rk_pcie->in_suspend) {
 			rk_pcie_disable_power(rk_pcie);
 			msleep(1000);
 			rk_pcie_enable_power(rk_pcie);
@@ -1168,6 +1194,15 @@ static int rk_add_pcie_port(struct rk_pcie *rk_pcie, struct platform_device *pde
 	}
 
 	pp->ops = &rk_pcie_host_ops;
+
+	/* Enable RASDES Error event by default */
+	rk_pcie->rasdes_off = dw_pcie_find_ext_capability(rk_pcie->pci, PCI_EXT_CAP_ID_VNDR);
+	if (!rk_pcie->rasdes_off) {
+		dev_err(dev, "Unable to find RASDES CAP!\n");
+	} else {
+		dw_pcie_writel_dbi(rk_pcie->pci, rk_pcie->rasdes_off + 8, 0x1c);
+		dw_pcie_writel_dbi(rk_pcie->pci, rk_pcie->rasdes_off + 8, 0x3);
+	}
 
 	ret = dw_pcie_host_init(pp);
 	if (ret) {
@@ -1605,6 +1640,7 @@ MODULE_DEVICE_TABLE(of, rk_pcie_of_match);
 
 static const struct dw_pcie_ops dw_pcie_ops = {
 	.start_link = rk_pcie_establish_link,
+	.link_up = rk_pcie_link_up,
 };
 
 static int rk1808_pcie_fixup(struct rk_pcie *rk_pcie, struct device_node *np)
@@ -1640,14 +1676,21 @@ static int rk1808_pcie_fixup(struct rk_pcie *rk_pcie, struct device_node *np)
 	return ret;
 }
 
-static void rk_pcie_fast_link_setup(struct rk_pcie *rk_pcie)
+static void rk_pcie_fast_link_setup(struct rk_pcie *rk_pcie, bool enable_dly2_en)
 {
 	u32 val;
 
 	/* LTSSM EN ctrl mode */
 	val = rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_HOT_RESET_CTRL);
-	val |= (PCIE_LTSSM_ENABLE_ENHANCE | PCIE_LTSSM_APP_DLY2_EN)
-		| ((PCIE_LTSSM_APP_DLY2_EN | PCIE_LTSSM_ENABLE_ENHANCE) << 16);
+	val |= PCIE_LTSSM_ENABLE_ENHANCE | (PCIE_LTSSM_ENABLE_ENHANCE << 16);
+
+	if (enable_dly2_en) {
+		val |= PCIE_LTSSM_APP_DLY2_EN | (PCIE_LTSSM_APP_DLY2_EN << 16);
+	} else {
+		val &= ~PCIE_LTSSM_APP_DLY2_EN;
+		val |= PCIE_LTSSM_APP_DLY2_EN << 16;
+	}
+
 	rk_pcie_writel_apb(rk_pcie, PCIE_CLIENT_HOT_RESET_CTRL, val);
 }
 
@@ -1804,12 +1847,9 @@ static int rockchip_pcie_rasdes_show(struct seq_file *s, void *unused)
 
 	seq_printf(s, "Common event signal status: 0x%s\n", pm);
 
-	cap_base = dw_pcie_find_ext_capability(pcie->pci, PCI_EXT_CAP_ID_VNDR);
-	if (!cap_base) {
-		dev_err(pcie->pci->dev, "Not able to find RASDES CAP!\n");
-		return 0;
-	}
+	cap_base = pcie->rasdes_off;
 
+	seq_printf(s, "CTRL: 0x%x\n", dw_pcie_readl_dbi(pcie->pci, cap_base + 8));
 	RAS_DES_EVENT("EBUF Overflow: ", 0);
 	RAS_DES_EVENT("EBUF Under-run: ", 0x0010000);
 	RAS_DES_EVENT("Decode Error: ", 0x0020000);
@@ -1840,6 +1880,75 @@ static int rockchip_pcie_rasdes_show(struct seq_file *s, void *unused)
 
 	return 0;
 }
+
+#define RAS_DES_EVENT_PRINT(ss, v) \
+do { \
+	dw_pcie_writel_dbi(pcie->pci, cap_base + 8, v); \
+	dev_err(pcie->pci->dev, "[PCIDBG-RASDES] %s 0x%x\n", ss, dw_pcie_readl_dbi(pcie->pci, cap_base + 0xc)); \
+} while (0)
+
+int rockchip_pcie_err_event_dump(struct pci_dev *dev)
+{
+	struct dw_pcie *pci;
+	struct rk_pcie *pcie;
+	int cap_base;
+
+	if (!dev || !dev->bus || !dev->bus->sysdata) {
+		pr_err("[PCIDBG] input invalid\n");
+		return -EINVAL;
+	}
+
+	pci = to_dw_pcie_from_pp((struct pcie_port *)(dev->bus->sysdata));
+	pcie = to_rk_pcie(pci);
+	if (!pcie) {
+		pr_err("[PCIDBG] invalid\n");
+		return -EINVAL;
+	}
+
+	cap_base = pcie->rasdes_off;
+
+	dev_err(pcie->pci->dev, "[PCIDBG-RASDES] CTRL: 0x%x\n", dw_pcie_readl_dbi(pcie->pci, cap_base + 8));
+	RAS_DES_EVENT_PRINT("EBUF Overflow: ", 0);
+	RAS_DES_EVENT_PRINT("EBUF Under-run: ", 0x0010000);
+	RAS_DES_EVENT_PRINT("Decode Error: ", 0x0020000);
+	RAS_DES_EVENT_PRINT("Running Disparity Error: ", 0x0030000);
+	RAS_DES_EVENT_PRINT("SKP OS Parity Error: ", 0x0040000);
+	RAS_DES_EVENT_PRINT("SYNC Header Error: ", 0x0050000);
+	RAS_DES_EVENT_PRINT("CTL SKP OS Parity Error: ", 0x0060000);
+	RAS_DES_EVENT_PRINT("Detect EI Infer: ", 0x1050000);
+	RAS_DES_EVENT_PRINT("Receiver Error: ", 0x1060000);
+	RAS_DES_EVENT_PRINT("Rx Recovery Request: ", 0x1070000);
+	RAS_DES_EVENT_PRINT("N_FTS Timeout: ", 0x1080000);
+	RAS_DES_EVENT_PRINT("Framing Error: ", 0x1090000);
+	RAS_DES_EVENT_PRINT("Deskew Error: ", 0x10a0000);
+	RAS_DES_EVENT_PRINT("BAD TLP: ", 0x2000000);
+	RAS_DES_EVENT_PRINT("LCRC Error: ", 0x2010000);
+	RAS_DES_EVENT_PRINT("BAD DLLP: ", 0x2020000);
+	RAS_DES_EVENT_PRINT("Replay Number Rollover: ", 0x2030000);
+	RAS_DES_EVENT_PRINT("Replay Timeout: ", 0x2040000);
+	RAS_DES_EVENT_PRINT("Rx Nak DLLP: ", 0x2050000);
+	RAS_DES_EVENT_PRINT("Tx Nak DLLP: ", 0x2060000);
+	RAS_DES_EVENT_PRINT("Retry TLP: ", 0x2070000);
+	RAS_DES_EVENT_PRINT("FC Timeout: ", 0x3000000);
+	RAS_DES_EVENT_PRINT("Poisoned TLP: ", 0x3010000);
+	RAS_DES_EVENT_PRINT("ECRC Error: ", 0x3020000);
+	RAS_DES_EVENT_PRINT("Unsupported Request: ", 0x3030000);
+	RAS_DES_EVENT_PRINT("Completer Abort: ", 0x3040000);
+	RAS_DES_EVENT_PRINT("Completion Timeout: ", 0x3050000);
+
+	dev_err(pcie->pci->dev, "[PCIDBG-CTRL] LTSSM 0x%x\n", rk_pcie_readl_apb(pcie, PCIE_CLIENT_LTSSM_STATUS));
+	dev_err(pcie->pci->dev, "[PCIDBG-CFG] STATUS_COMMAND_REG: 0x%0x\n", dw_pcie_readl_dbi(pcie->pci, PCI_COMMAND));
+	cap_base = dw_pcie_find_ext_capability(pcie->pci, PCI_EXT_CAP_ID_ERR);
+	if (!cap_base) {
+		dev_err(pcie->pci->dev, "Not able to find RASDES CAP!\n");
+		return 0;
+	}
+	print_hex_dump(KERN_WARNING, "[PCIDBG-AER]: ", DUMP_PREFIX_OFFSET, 4, 4, pcie->dbi_base + cap_base, 0x48, 0);
+	print_hex_dump(KERN_WARNING, "[PCIDBG-APB]: ", DUMP_PREFIX_OFFSET, 4, 4, pcie->apb_base, 0x34, 0);
+
+	return 0;
+}
+
 static int rockchip_pcie_rasdes_open(struct inode *inode, struct file *file)
 {
 	return single_open(file, rockchip_pcie_rasdes_show,
@@ -1858,11 +1967,7 @@ static ssize_t rockchip_pcie_rasdes_write(struct file *file,
 	if (copy_from_user(&buf, ubuf, min_t(size_t, sizeof(buf) - 1, count)))
 		return -EFAULT;
 
-	cap_base = dw_pcie_find_ext_capability(pcie->pci, PCI_EXT_CAP_ID_VNDR);
-	if (!cap_base) {
-		dev_err(pcie->pci->dev, "Not able to find RASDES CAP!\n");
-		return 0;
-	}
+	cap_base = pcie->rasdes_off;
 
 	if (!strncmp(buf, "enable", 6))	{
 		dev_info(pcie->pci->dev, "RAS DES Event: Enable ALL!\n");
@@ -2066,7 +2171,7 @@ retry_regulator:
 		if (ret)
 			goto deinit_clk;
 	} else {
-		rk_pcie_fast_link_setup(rk_pcie);
+		rk_pcie_fast_link_setup(rk_pcie, true);
 	}
 
 	/* Legacy interrupt is optional */
@@ -2171,20 +2276,10 @@ retry_regulator:
 	/* Enable async system PM for multiports SoC */
 	device_enable_async_suspend(dev);
 
-	if (IS_ENABLED(CONFIG_DEBUG_FS)) {
+	if (IS_ENABLED(CONFIG_DEBUG_FS) && rk_pcie->rasdes_off) {
 		ret = rockchip_pcie_debugfs_init(rk_pcie);
 		if (ret < 0)
 			dev_err(dev, "failed to setup debugfs: %d\n", ret);
-
-		/* Enable RASDES Error event by default */
-		val = dw_pcie_find_ext_capability(rk_pcie->pci, PCI_EXT_CAP_ID_VNDR);
-		if (!val) {
-			dev_err(dev, "Not able to find RASDES CAP!\n");
-			return 0;
-		}
-
-		dw_pcie_writel_dbi(rk_pcie->pci, val + 8, 0x1c);
-		dw_pcie_writel_dbi(rk_pcie->pci, val + 8, 0x3);
 	}
 
 	return 0;
@@ -2248,45 +2343,61 @@ static void rk_pcie_downstream_dev_to_d0(struct rk_pcie *rk_pcie, bool enable)
 	}
 
 	/* Save and restore root bus ASPM */
-	if (enable) {
-		if (rk_pcie->l1ss_ctl1)
-			dw_pcie_writel_dbi(rk_pcie->pci, bridge->l1ss + PCI_L1SS_CTL1, rk_pcie->l1ss_ctl1);
-
-		/* rk_pcie->aspm woule be saved in advance when enable is false */
-		dw_pcie_writel_dbi(rk_pcie->pci, bridge->pcie_cap + PCI_EXP_LNKCTL, rk_pcie->aspm);
-	} else {
+	if (!enable) {
 		val = dw_pcie_readl_dbi(rk_pcie->pci, bridge->l1ss + PCI_L1SS_CTL1);
-		if (val & PCI_L1SS_CTL1_L1SS_MASK)
+		if (val & PCI_L1SS_CTL1_L1SS_MASK) {
 			rk_pcie->l1ss_ctl1 = val;
-		else
+			rk_pcie->l1ss_ctl2 = dw_pcie_readl_dbi(rk_pcie->pci, bridge->l1ss + PCI_L1SS_CTL2);
+		} else {
 			rk_pcie->l1ss_ctl1 = 0;
+			rk_pcie->l1ss_ctl2 = 0;
+		}
 
 		val = dw_pcie_readl_dbi(rk_pcie->pci, bridge->pcie_cap + PCI_EXP_LNKCTL);
 		rk_pcie->aspm = val & PCI_EXP_LNKCTL_ASPMC;
-		val &= ~(PCI_EXP_LNKCAP_ASPM_L1 | PCI_EXP_LNKCAP_ASPM_L0S);
-		dw_pcie_writel_dbi(rk_pcie->pci, bridge->pcie_cap + PCI_EXP_LNKCTL, val);
 	}
+
+	if (enable) {
+		if (rk_pcie->l1ss_ctl1) {
+			dw_pcie_writel_dbi(rk_pcie->pci, bridge->l1ss + PCI_L1SS_CTL2, rk_pcie->l1ss_ctl2);
+			dw_pcie_writel_dbi(rk_pcie->pci, bridge->l1ss + PCI_L1SS_CTL1, rk_pcie->l1ss_ctl1);
+			if (bridge->ltr_path)
+				pcie_capability_set_word(bridge, PCI_EXP_DEVCTL2, 0x0400);
+		}
+	}
+
+	if (enable) {
+		list_for_each_entry(pdev, &root_bus->devices, bus_list) {
+			if (PCI_SLOT(pdev->devfn) == 0) {
+				if (rk_pcie->l1ss_ctl1) {
+					pci_write_config_dword(pdev, pdev->l1ss + PCI_L1SS_CTL2, rk_pcie->l1ss_ctl2);
+					pci_write_config_dword(pdev, pdev->l1ss + PCI_L1SS_CTL1, rk_pcie->l1ss_ctl1);
+				}
+			}
+		}
+	}
+
+	if (enable)
+		dw_pcie_writel_dbi(rk_pcie->pci, bridge->pcie_cap + PCI_EXP_LNKCTL, rk_pcie->aspm);
 
 	list_for_each_entry(pdev, &root_bus->devices, bus_list) {
 		if (PCI_SLOT(pdev->devfn) == 0) {
 			if (pci_set_power_state(pdev, PCI_D0))
 				dev_err(rk_pcie->pci->dev,
-					"Failed to transition %s to D3hot state\n",
+					"Failed to transition %s to D0 state\n",
 					dev_name(&pdev->dev));
-			if (enable) {
-				if (rk_pcie->l1ss_ctl1) {
-					pci_read_config_dword(pdev, pdev->l1ss + PCI_L1SS_CTL1, &val);
-					val &= ~PCI_L1SS_CTL1_L1SS_MASK;
-					val |= (rk_pcie->l1ss_ctl1 & PCI_L1SS_CTL1_L1SS_MASK);
-					pci_write_config_dword(pdev, pdev->l1ss + PCI_L1SS_CTL1, val);
-				}
-
+			if (enable)
 				pcie_capability_clear_and_set_word(pdev, PCI_EXP_LNKCTL,
 								   PCI_EXP_LNKCTL_ASPMC, rk_pcie->aspm);
-			} else {
+			else
 				pci_disable_link_state(pdev, PCIE_LINK_STATE_L0S | PCIE_LINK_STATE_L1);
-			}
 		}
+	}
+
+	if (!enable) {
+		val = dw_pcie_readl_dbi(rk_pcie->pci, bridge->pcie_cap + PCI_EXP_LNKCTL);
+		val &= ~(PCI_EXP_LNKCTL_ASPM_L1 | PCI_EXP_LNKCTL_ASPM_L0S);
+		dw_pcie_writel_dbi(rk_pcie->pci, bridge->pcie_cap + PCI_EXP_LNKCTL, val);
 	}
 }
 #endif
@@ -2404,12 +2515,12 @@ static int __maybe_unused rockchip_dw_pcie_resume(struct device *dev)
 	struct rk_pcie *rk_pcie = dev_get_drvdata(dev);
 	bool std_rc = rk_pcie->mode == RK_PCIE_RC_TYPE && !rk_pcie->dma_obj;
 	int ret;
+	bool try_again = true;
 
 	dev_err(rk_pcie->pci->dev, "ldd %s\n", __func__);
 
+start_resume:
 	reset_control_assert(rk_pcie->rsts);
-	udelay(10);
-	reset_control_deassert(rk_pcie->rsts);
 
 	pr_err("%s %d lt rst_gpio low patch\n", __func__, __LINE__);
 	gpiod_set_value_cansleep(rk_pcie->rst_gpio, 0);
@@ -2441,6 +2552,9 @@ static int __maybe_unused rockchip_dw_pcie_resume(struct device *dev)
 
 	phy_power_on(rk_pcie->phy);
 
+	/* Release after phy finish initialization */
+	reset_control_deassert(rk_pcie->rsts);
+
 	dw_pcie_dbi_ro_wr_en(rk_pcie->pci);
 
 	if (rk_pcie->is_rk1808) {
@@ -2449,7 +2563,7 @@ static int __maybe_unused rockchip_dw_pcie_resume(struct device *dev)
 		if (ret)
 			return ret;
 	} else {
-		rk_pcie_fast_link_setup(rk_pcie);
+		rk_pcie_fast_link_setup(rk_pcie, false);
 	}
 
 	/* Set PCIe mode */
@@ -2481,6 +2595,7 @@ static int __maybe_unused rockchip_dw_pcie_resume(struct device *dev)
 	rk_pcie->in_suspend = false;
 
 std_rc_done:
+	rk_pcie_fast_link_setup(rk_pcie, true);
 	dw_pcie_dbi_ro_wr_dis(rk_pcie->pci);
 	/* hold link reset grant after link-up */
 	if (rk_pcie->is_rk1808) {
@@ -2492,19 +2607,76 @@ std_rc_done:
 	if (rk_pcie->pci->pp.msi_irq > 0)
 		dw_pcie_msi_init(&rk_pcie->pci->pp);
 
+	if (IS_ENABLED(CONFIG_DEBUG_FS) && rk_pcie->rasdes_off) {
+		/* Enable RASDES Error event by default */
+		if (rk_pcie->rasdes_off) {
+			dw_pcie_writel_dbi(rk_pcie->pci, rk_pcie->rasdes_off + 8, 0x1c);
+			dw_pcie_writel_dbi(rk_pcie->pci, rk_pcie->rasdes_off + 8, 0x3);
+		}
+	}
+
+
 	return 0;
 err:
 	rk_pcie_disable_power(rk_pcie);
+	if (try_again) {
+		phy_power_off(rk_pcie->phy);
+		phy_exit(rk_pcie->phy);
+		clk_bulk_disable_unprepare(rk_pcie->clk_cnt, rk_pcie->clks);
+		msleep(1000);
+		try_again = false;
+		pr_err("%s %d lt:try_again \n", __func__, __LINE__);
+		goto start_resume;
+	}
 
 	return ret;
 }
+
+int rockchip_dw_pcie_pm_ctrl_for_user(struct pci_dev *dev, enum rockchip_pcie_pm_ctrl_flag flag)
+{
+	struct dw_pcie *pci;
+	struct rk_pcie *rk_pcie;
+	u32 intr_mask;
+
+	if (!dev || !dev->bus || !dev->bus->sysdata) {
+		pr_err("%s input invalid\n", __func__);
+		return -EINVAL;
+	}
+
+	pci = to_dw_pcie_from_pp((struct pcie_port *)(dev->bus->sysdata));
+	rk_pcie = to_rk_pcie(pci);
+
+	switch (flag) {
+	case ROCKCHIP_PCIE_PM_CTRL_RESET:
+		/*
+		 * suspend and resume should be called in noirq context, masking and
+		 * unmasking local irq to prevent hunging for accessing died controller
+		 * if serving irq, for instance, hot reset case.
+		 */
+		intr_mask = rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_INTR_MASK);
+		rk_pcie_writel_apb(rk_pcie, PCIE_CLIENT_INTR_MASK, 0xffffffff);
+		rockchip_dw_pcie_suspend(rk_pcie->pci->dev);
+		rockchip_dw_pcie_resume(rk_pcie->pci->dev);
+		rk_pcie_writel_apb(rk_pcie, PCIE_CLIENT_INTR_MASK, intr_mask | 0xffff0000);
+		break;
+	default:
+		dev_err(rk_pcie->pci->dev, "%s flag=%d invalid\n", __func__, flag);
+		return -EINVAL;
+	}
+
+	dev_info(rk_pcie->pci->dev, "%s ltssm=%x\n", __func__,
+		 rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
+
+	return 0;
+}
+EXPORT_SYMBOL(rockchip_dw_pcie_pm_ctrl_for_user);
 
 #ifdef CONFIG_PCIEASPM
 static int rockchip_dw_pcie_prepare(struct device *dev)
 {
 	struct rk_pcie *rk_pcie = dev_get_drvdata(dev);
 
-	dev_err(rk_pcie->pci->dev, "ldd %s ltssm %x\n", __func__, rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
+	dev_info(rk_pcie->pci->dev, "ldd %s ltssm %x\n", __func__, rk_pcie_readl_apb(rk_pcie, PCIE_CLIENT_LTSSM_STATUS));
 	dw_pcie_dbi_ro_wr_en(rk_pcie->pci);
 	rk_pcie_downstream_dev_to_d0(rk_pcie, false);
 	dw_pcie_dbi_ro_wr_dis(rk_pcie->pci);

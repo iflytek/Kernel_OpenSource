@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description:  \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-07-04, Create file. \n
  */
@@ -34,17 +34,10 @@ typedef enum {
 } tiot_board_pin;
 
 /**
- * @brief  Board Firmware info.
- */
-typedef struct {
-    const char *cfg_path;   /*!< Config file path, if use file array, set NULL. */
-} tiot_board_fw_info;
-
-/**
  * @brief  Board hardware infomations.
  */
 typedef struct {
-    uint32_t xmit_id;          /*!< Transmit(UART/I2C/SPI/...) port index. */
+    uintptr_t xmit_id;         /*!< Transmit(UART/I2C/SPI/...) port index. */
     const uint32_t *pm_info;   /*!< Power manager related infomations. */
 } tiot_board_hw_info;
 
@@ -52,7 +45,6 @@ typedef struct {
  * @brief  Board infomations, includes hardware infos and firmware info.
  */
 typedef struct {
-    tiot_board_fw_info fw_info;
     tiot_board_hw_info hw_info;       /*!< Power manager related infomations. */
 } tiot_board_info;
 

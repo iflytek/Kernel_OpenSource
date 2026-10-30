@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 Novatek, Inc.
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * $Revision: 132694 $
  * $Date: 2024-01-16 08:16:46 +0800 (週二, 16 一月 2024) $
@@ -22,6 +23,11 @@
 #include "nt36xxx.h"
 
 #if BOOT_UPDATE_FIRMWARE
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+extern atomic_t g_flag_nvt_jump_detect_func;
+extern volatile u64 g_tp_reset_time_ms;
+#endif
 
 static ktime_t start, end;
 const struct firmware *fw_entry = NULL;
@@ -908,5 +914,13 @@ void Boot_Update_Firmware(struct work_struct *work)
 	mutex_lock(&ts->lock);
 	nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME);
 	mutex_unlock(&ts->lock);
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	if (ts && ts->jump_detect_switch) {
+		g_tp_reset_time_ms = jiffies64_to_msecs(get_jiffies_64());
+		atomic_set(&g_flag_nvt_jump_detect_func, 1);
+		schedule_work(&ts->jump_detect_work);
+	}
+#endif
 }
 #endif /* BOOT_UPDATE_FIRMWARE */

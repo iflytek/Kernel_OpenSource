@@ -3,6 +3,7 @@
  * This driver enables to monitor battery health and control charger
  *
  * Copyright (c) 2022 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Xu Shengfei <xsf@rock-chips.com>
  *
@@ -77,6 +78,18 @@ module_param_named(dbg_level, dbg_enable, int, 0644);
 
 #define FC_VOLTAGE_THRESHOLD_VALUE	(50 * 1000)
 
+enum cm_pd_charger_states {
+	CM_PD_OFFLINE = 0,
+	CM_PPS_DSIABLE,
+	CM_PPS_ENABLE,
+};
+
+enum cm_charge_control_type {
+	CM_CHG_TYPE_NONE,
+	CM_CHG_TYPE_OTHER,
+	CM_CHG_TYPE_SOFT_CTRL,
+};
+
 enum polling_modes {
 	CM_POLL_DISABLE = 0,
 	CM_POLL_ALWAYS,
@@ -90,6 +103,14 @@ enum jeita_status {
 	CM_JEITA_GOOD,
 	CM_JEITA_WARM,
 	CM_JEITA_HOT,
+};
+
+enum jeita_temp {
+	CM_JEITA_COLD_TEMP = 0,		//less than this temp is cold state
+	CM_JEITA_COOL_TEMP = 150,	//same above
+	CM_JEITA_GOOD_TEMP = 450,
+	CM_JEITA_WARM_TEMP = 600,
+	CM_JEITA_HOT_TEMP,
 };
 
 enum cm_batt_temp {
@@ -281,6 +302,8 @@ struct charger_desc {
 
 	u32 charging_max_duration_ms;
 	u32 discharging_max_duration_ms;
+
+	u32 sdp_default_input_current;
 };
 
 /**
@@ -396,6 +419,160 @@ static struct fastcharge_config fc_config_parameter = {
 	.min_vbat_for_cp = 3600,
 	.fc_disable_sw = true,
 };
+
+struct cm_chg_data {
+	struct power_supply_desc psd;
+	struct power_supply *psy;
+	struct charger_manager *cm;
+	int ONLINE;
+};
+
+static enum power_supply_property cm_chg_data_props[] = {
+	POWER_SUPPLY_PROP_ONLINE,
+	POWER_SUPPLY_PROP_CURRENT_MAX,
+	POWER_SUPPLY_PROP_VOLTAGE_MAX,
+};
+
+static int cm_get_chg_property(struct power_supply *psy,
+			       enum power_supply_property psp,
+			       union power_supply_propval *val);
+
+static struct cm_chg_data ac_chg = {
+	.psd = {
+		.name = "cm_ac",
+		.type = POWER_SUPPLY_TYPE_MAINS,
+		.properties = cm_chg_data_props,
+		.num_properties = ARRAY_SIZE(cm_chg_data_props),
+		.get_property = cm_get_chg_property,
+	},
+	.ONLINE = 0,
+};
+
+static struct cm_chg_data usb_chg = {
+	.psd = {
+		.name = "cm_usb",
+		.type = POWER_SUPPLY_TYPE_USB,
+		.properties = cm_chg_data_props,
+		.num_properties = ARRAY_SIZE(cm_chg_data_props),
+		.get_property = cm_get_chg_property,
+	},
+	.ONLINE = 0,
+};
+
+static void cm_get_chg_current_max(struct charger_manager *cm, int *current_max)
+{
+	union power_supply_propval val;
+
+	switch (cm->fc_config->charge_type) {
+	case CHARGE_TYPE_PD:
+	case CHARGE_TYPE_PPS:
+	case CHARGE_TYPE_TYPE_C:
+		power_supply_get_property(cm->desc->tcpm_psy,
+					  POWER_SUPPLY_PROP_CURRENT_MAX,
+					  &val);
+		*current_max = val.intval;
+		break;
+	default:
+		*current_max = 0;
+		break;
+	}
+}
+
+static void cm_get_chg_voltage_max(struct charger_manager *cm, int *voltage_max)
+{
+	union power_supply_propval val;
+
+	switch (cm->fc_config->charge_type) {
+	case CHARGE_TYPE_PD:
+	case CHARGE_TYPE_PPS:
+	case CHARGE_TYPE_TYPE_C:
+		power_supply_get_property(cm->desc->tcpm_psy,
+					  POWER_SUPPLY_PROP_VOLTAGE_MAX,
+					  &val);
+		*voltage_max = val.intval;
+		break;
+	default:
+		*voltage_max = 0;
+		break;
+	}
+}
+static int cm_get_chg_property(struct power_supply *psy,
+			       enum power_supply_property psp,
+			       union power_supply_propval *val)
+{
+	int ret = 0;
+	struct cm_chg_data *data =
+		container_of(psy->desc, struct cm_chg_data, psd);
+	union power_supply_propval val_temp;
+	int online = 0;
+	int current_max = 0;
+
+	if (!data || !data->cm)
+		return -ENOMEM;
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_ONLINE:
+		if (data->ONLINE)
+			val->intval = data->ONLINE;
+		else {
+			/*
+			 * maybe charger-manger have not received the online
+			 * info, try get latest status from tcpm.
+			 **/
+			ret = power_supply_get_property(data->cm->desc->tcpm_psy,
+							POWER_SUPPLY_PROP_ONLINE,
+							&val_temp);
+			if (ret) {
+				dev_err(data->cm->dev,
+					"Failed to get POWER_SUPPLY_PROP_ONLINE of tcpm\n");
+				val->intval = 0;
+				break;
+			}
+			online = val_temp.intval;
+
+			ret = power_supply_get_property(data->cm->desc->tcpm_psy,
+							POWER_SUPPLY_PROP_CURRENT_MAX,
+							&val_temp);
+			if (ret) {
+				dev_err(data->cm->dev,
+					"Failed to get POWER_SUPPLY_PROP_CURRENT_MAX of tcpm\n");
+				val->intval = 0;
+				break;
+			}
+			current_max = val_temp.intval;
+
+			CM_DBG("%s, online = %d, current_max=%d\n",
+			       __func__, online, current_max);
+			/*
+			 * normal usb type such as sdp, cdp, dcp will
+			 * not use pd communication, so if current is
+			 * not 0, it isn't normal usb charger.
+			 **/
+			if (CM_PD_OFFLINE == online)
+				val->intval = 0;
+			else if (data->psd.type == POWER_SUPPLY_TYPE_MAINS &&
+				 (CM_PPS_ENABLE == online || current_max > 0))
+				val->intval = 1;
+			else if (data->psd.type == POWER_SUPPLY_TYPE_USB &&
+				 (CM_PPS_DSIABLE == online && current_max == 0))
+				val->intval = 1;
+			else
+				val->intval = 0;
+		}
+		break;
+	case POWER_SUPPLY_PROP_CURRENT_MAX:
+		cm_get_chg_current_max(data->cm, &val->intval);
+		break;
+	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
+		cm_get_chg_voltage_max(data->cm, &val->intval);
+		break;
+	default:
+		ret = -EINVAL;
+		break;
+	}
+
+	return ret;
+}
 
 static int get_battery_temperature(struct charger_manager *cm)
 {
@@ -835,7 +1012,17 @@ static void cm_update_jeita_charge_info(struct charger_manager *cm)
 				cm->desc->jeita_charge_table[i].chrg_current;
 			cm->fc_config->jeita_charge_voltage =
 				cm->desc->jeita_charge_table[i].chrg_voltage;
-			cm->fc_config->jeita_status = CM_JEITA_COOL + i;
+
+			if (temperature < CM_JEITA_COLD_TEMP)
+				cm->fc_config->jeita_status = CM_JEITA_COLD;
+			else if (temperature < CM_JEITA_COOL_TEMP)
+				cm->fc_config->jeita_status = CM_JEITA_COOL;
+			else if (temperature < CM_JEITA_GOOD_TEMP)
+				cm->fc_config->jeita_status = CM_JEITA_GOOD;
+			else if (temperature <= CM_JEITA_WARM_TEMP)
+				cm->fc_config->jeita_status = CM_JEITA_WARM;
+			else
+				cm->fc_config->jeita_status = CM_JEITA_HOT;
 			return;
 		}
 	}
@@ -1016,6 +1203,7 @@ static void cm_charge_limit_update(struct charger_manager *cm)
 	struct power_supply_battery_info info;
 	union power_supply_propval val;
 	int ibus_dcdc_lmt;
+	int curr_power = 0;
 
 	info = cm->desc->info;
 	fc_config = cm->fc_config;
@@ -1068,6 +1256,24 @@ static void cm_charge_limit_update(struct charger_manager *cm)
 				  &val);
 
 	fc_config->adaper_power_lmt = val.intval * 1000;
+
+	/**
+	 * POWER_SUPPLY_PROP_INPUT_POWER_LIMIT is calculate by fixed pdo,
+	 * if the power of pdo and apdo is diffrent, that result is incorrect.
+	 * So calculate power of apdo that PPS charger's.
+	 **/
+	if (CHARGE_TYPE_PPS == fc_config->charge_type) {
+		curr_power = fc_config->adapter_volt_max_lmt / 1000 *
+			(fc_config->adapter_curr_max_lmt / 1000);	//uV uA to uW
+		CM_DBG("PPS adapter, max power is %d*%d=%d, "
+		       "fixed power limit is %d\n",
+		       fc_config->adapter_volt_max_lmt,
+		       fc_config->adapter_curr_max_lmt,
+		       curr_power, fc_config->adaper_power_lmt);
+
+		if (fc_config->adaper_power_lmt != curr_power)
+			fc_config->adaper_power_lmt = curr_power;
+	}
 
 	fc_config->ibus_lmt = fc_config->ibat_lmt >> 1;
 
@@ -1387,6 +1593,7 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 	int bat_res = 0;
 	int ibat_max;
 	int ret;
+	int tmp = 0;
 
 	info = cm->desc->info;
 	fc_config = cm->fc_config;
@@ -1424,20 +1631,20 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 
 		if (0)
 			cm_sw_fast_charge_entry(cm);
-		if (cm->cp.vbat_volt < info.precharge_voltage_max_uv) {
+		if (fc_config->vbat_now < info.precharge_voltage_max_uv) {
 			power_supply_get_property(cm->desc->tcpm_psy,
 						  POWER_SUPPLY_PROP_CURRENT_MAX,
 						  &val);
 			set_sw_charger_input_limit_current(cm, val.intval);
 			CM_DBG("batt_volt-%d, waiting... > %d\n",
-			       cm->cp.vbat_volt, info.precharge_voltage_max_uv);
-		} else if (cm->cp.vbat_volt > cm->fc_config->vbat_lmt - 100 * 1000) {
+			       fc_config->vbat_now, info.precharge_voltage_max_uv);
+		} else if (fc_config->vbat_now > cm->fc_config->vbat_lmt - 100 * 1000) {
 			pr_info("batt_volt-%d is too high for cp, charging with switch charger(%duv)\n",
-				cm->cp.vbat_volt, cm->fc_config->vbat_lmt - 100 * 1000);
+				fc_config->vbat_now, cm->fc_config->vbat_lmt - 100 * 1000);
 			cm_charge_pump_move_state(cm, PPS_PM_STATE_FC_EXIT);
 		} else {
 			pr_info("CM: batt_volt-%d is ok, start flash charging\n",
-				cm->cp.vbat_volt);
+				fc_config->vbat_now);
 			cm->fc_config->charge_type = CHARGE_TYPE_PPS;
 
 			cm->desc->polling_interval_ms = 300;
@@ -1473,6 +1680,14 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 
 		adapter_volt_max = fc_config->adaper_power_lmt / (cm->cp.request_current / 1000);
 		cm->cp.request_voltage = min(cm->cp.request_voltage, adapter_volt_max * 1000);
+		CM_DBG("PPS_PM_STATE_FC_ENTRY: original final cm->cp.request_voltage: %d\n", cm->cp.request_voltage);
+
+		if (cm->cp.vbus_volt > fc_config->vbat_now * 2)
+			tmp = cm->cp.vbus_volt;
+		else
+			tmp = fc_config->vbat_now * 2;
+		cm->cp.request_voltage = min(cm->cp.request_voltage, tmp + 5 * FC_VOLTAGE_STEP);
+		CM_DBG("PPS_PM_STATE_FC_ENTRY: modified final cm->cp.request_voltage: %d\n", cm->cp.request_voltage);
 
 		set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
 		if (fc_config->jeita_charge_support) {
@@ -1516,10 +1731,18 @@ static int cm_charge_pump_sm(struct charger_manager *cm)
 		CM_DBG("PPS_PM_STATE_FC_ENTRY_1: old cm->cp.request_voltage: %d\n", cm->cp.request_voltage);
 		set_sw_charger_input_limit_current(cm, USB_PPS_INPUT_CURRENT);
 
+		if (cm->cp.request_voltage > 0)
+			tmp = cm->cp.request_voltage;
 		cm->cp.request_voltage += cm->cp.request_voltage - cm->cp.vbus_volt;
 
 		adapter_volt_max = fc_config->adaper_power_lmt / (cm->cp.request_current / 1000);
 		cm->cp.request_voltage = min(cm->cp.request_voltage, adapter_volt_max * 1000);
+		CM_DBG("PPS_PM_STATE_FC_ENTRY_1: original final cm->cp.request_voltage: %d\n", cm->cp.request_voltage);
+
+		if (tmp > 0)
+			cm->cp.request_voltage = min(cm->cp.request_voltage, tmp + 5 * FC_VOLTAGE_STEP);
+		CM_DBG("PPS_PM_STATE_FC_ENTRY_1: modified final cm->cp.request_voltage: %d\n", cm->cp.request_voltage);
+
 		set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt + 200 * 1000);
 		if (fc_config->jeita_charge_support) {
 			fc_config->sw_charge_current = min(fc_config->jeita_charge_current,
@@ -1816,6 +2039,10 @@ static void cm_jeita_poller(struct work_struct *work)
 						  cm_jeita_work.work);
 	static int status = CM_JEITA_GOOD;
 
+	CM_DBG("%s, enter, jeita_status = %d, status = %d, sw_charge_status = %d, attached = %d\n",
+		__func__, cm->fc_config->jeita_status, status,
+		cm->fc_config->sw_charge_status, cm->attached);
+
 	cm_update_jeita_charge_info(cm);
 	if (cm->fc_config->jeita_status != status) {
 		set_sw_charger_voltage(cm, cm->fc_config->jeita_charge_voltage);
@@ -1895,7 +2122,7 @@ static int charger_extcon_notifier(struct notifier_block *self,
 	cm->attached = event;
 	fc_config = cm->fc_config;
 
-	printk("%s, %d\n", __func__, cm->attached);
+	printk("enter %s, %d\n", __func__, cm->attached);
 	if (event) {
 		cm->is_charge = 1;
 		pm_stay_awake(cm->dev);
@@ -1942,6 +2169,9 @@ static int charger_extcon_notifier(struct notifier_block *self,
 			CM_DBG("adapter_curr_max_lmt:%d\n", fc_config->adapter_curr_max_lmt);
 			set_sw_charger_input_limit_current(cm, fc_config->adapter_curr_max_lmt);
 			CM_DBG("USB-TYPE: POWER_SUPPLY_USB_TYPE_PD\n");
+
+			ac_chg.ONLINE = 1;
+			usb_chg.ONLINE = 0;
 		break;
 		case POWER_SUPPLY_USB_TYPE_PD_PPS:
 			cm->is_fast_charge = 1;
@@ -1957,6 +2187,9 @@ static int charger_extcon_notifier(struct notifier_block *self,
 			 */
 			//mdelay(500);
 			queue_work(cm->cm_wq, &cm->wq);
+
+			ac_chg.ONLINE = 1;
+			usb_chg.ONLINE = 0;
 		break;
 		default:
 			fc_config->adaper_power_init_flag = 0;
@@ -1971,19 +2204,31 @@ static int charger_extcon_notifier(struct notifier_block *self,
 				fc_config->adapter_curr_max_lmt = val.intval;
 				set_sw_charger_input_limit_current(cm, USB_TYPE_C_INPUT_CURRENT);
 				CM_DBG("USB-TYPE: POWER_SUPPLY_USB_TYPE_C\n");
+
+				ac_chg.ONLINE = 1;
+				usb_chg.ONLINE = 0;
 			} else {
 				if (extcon_get_state(desc->extcon_dev, EXTCON_CHG_USB_SDP) > 0) {
 					CM_DBG("EXTCON_CHG_USB_SDP\n");
 					fc_config->charge_type = CHARGE_TYPE_NORMAL;
-					set_sw_charger_input_limit_current(cm, USB_SDP_INPUT_CURRENT);
+					set_sw_charger_input_limit_current(cm, desc->sdp_default_input_current);
+
+					ac_chg.ONLINE = 0;
+					usb_chg.ONLINE = 1;
 				} else if (extcon_get_state(desc->extcon_dev, EXTCON_CHG_USB_DCP) > 0) {
 					CM_DBG("EXTCON_CHG_USB_DCP\n");
 					fc_config->charge_type = CHARGE_TYPE_NORMAL;
 					set_sw_charger_input_limit_current(cm, USB_DCP_INPUT_CURRENT);
+
+					ac_chg.ONLINE = 0;
+					usb_chg.ONLINE = 1;
 				} else if (extcon_get_state(desc->extcon_dev, EXTCON_CHG_USB_CDP) > 0) {
 					CM_DBG("EXTCON_CHG_USB_CDP\n");
 					fc_config->charge_type = CHARGE_TYPE_NORMAL;
 					set_sw_charger_input_limit_current(cm, USB_CDP_INPUT_CURRENT);
+
+					ac_chg.ONLINE = 0;
+					usb_chg.ONLINE = 1;
 				}
 			}
 		break;
@@ -1996,9 +2241,16 @@ static int charger_extcon_notifier(struct notifier_block *self,
 			}
 		}
 	} else {
+		int count = 0;
+
 		while ((!cm->fc_charger_poller_status) && (fc_config->charge_type == CHARGE_TYPE_PPS))  {
 			CM_DBG("%s, %d wait pps finish..............\n", __func__, cm->attached);
+
 			mdelay(10);
+			if (count++ > 100) {
+				printk("%s, %d wait pps finish timeout..............\n", __func__, cm->attached);
+				break;
+			}
 		}
 
 #if defined(CONFIG_TOUCHSCREEN_NT36XXX_HOSTDL_SPI)
@@ -2008,10 +2260,9 @@ static int charger_extcon_notifier(struct notifier_block *self,
 		cm->is_charge = 0;
 		cm->is_fast_charge = 0;
 		fc_config->charge_type = CHARGE_TYPE_DISCHARGE;
-		printk("%s, %d\n", __func__, cm->attached);
 		//cancel_delayed_work_sync(&cm->cm_monitor_work);
 		//cancel_delayed_work_sync(&cm->cm_jeita_work);
-		set_sw_charger_input_limit_current(cm, USB_SDP_INPUT_CURRENT);
+		set_sw_charger_input_limit_current(cm, desc->sdp_default_input_current);
 		cm_charge_limit_update(cm);
 		set_sw_charger_disable(cm);
 		set_sw_charger_voltage(cm, cm->fc_config->vbat_lmt);
@@ -2022,30 +2273,58 @@ static int charger_extcon_notifier(struct notifier_block *self,
 		pm_relax(cm->dev);
 		cm->fc_charger_enabled = 0;
 		cm->fc_config->sw_ovp_flag = 0;
+
+		if (ptr && CM_CHG_TYPE_SOFT_CTRL == *(int *)ptr) {
+			pr_info("%s, soft control stop, try disable pps.\n", __func__);
+			/* when soft to stop, we need talk adaptor switch to
+			 * fixed pdo to avoide hardreset that after stop pps
+			 * communication.
+			 */
+			if (cm->desc->tcpm_psy) {
+				val.intval = CM_PPS_DSIABLE;/* pps --> pd */
+				power_supply_set_property(cm->desc->tcpm_psy,
+							  POWER_SUPPLY_PROP_ONLINE,
+							  &val);
+			} else
+				dev_err(cm->dev, "power supply tcpm_psy is NULL!\n");
+		} else {
+			ac_chg.ONLINE = 0;
+			usb_chg.ONLINE = 0;
+		}
 	}
+
+	printk("exit %s, %d\n", __func__, cm->attached);
+
+	/** trigger uevent to update state */
+	if (ptr && CM_CHG_TYPE_SOFT_CTRL == *(int*)ptr &&
+	    cm->desc->tcpm_psy)
+		power_supply_changed(cm->desc->tcpm_psy);
+
 
 	return NOTIFY_DONE;
 }
 
 void cm_disable_charge(struct charger_manager *cm)
 {
+	int par = CM_CHG_TYPE_SOFT_CTRL;
+
 	cancel_delayed_work_sync(&cm->cm_monitor_work);
 	cancel_delayed_work_sync(&cm->cm_jeita_work);
 
-	charger_extcon_notifier(&cm->nb, 0, NULL);
+	charger_extcon_notifier(&cm->nb, 0, &par);
 }
 
 void cm_enable_charge(struct charger_manager *cm)
 {
-	charger_extcon_notifier(&cm->nb, 1, NULL);
+	int par = CM_CHG_TYPE_SOFT_CTRL;
+
+	charger_extcon_notifier(&cm->nb, 1, &par);
 }
 
-// add by zhaosheng
 static ssize_t chg_en_show(struct device *dev,
                   struct device_attribute *attr,
                   char *buf)
 {	int len = 0;
-	int ret = 0;
 	int tmpbuf = 0;
 	struct charger_manager *cm = dev_get_drvdata(dev);
 	int val =  cm->is_fast_charge + cm->is_charge;
@@ -2063,12 +2342,39 @@ static ssize_t chg_en_store(struct device *dev,
 	int en = 0;
 	int ret = 0;
 	struct charger_manager *cm = dev_get_drvdata(dev);
+	union power_supply_propval val_temp;
 
 	ret = sscanf(buf, "%x", &en);
 
-	if (en)
+	if (en) {
+		ret = power_supply_get_property(cm->desc->tcpm_psy,
+						POWER_SUPPLY_PROP_ONLINE,
+						&val_temp);
+		if (ret) {
+			dev_err(cm->dev,
+				"%s, Failed to get POWER_SUPPLY_PROP_ONLINE of tcpm\n",
+				__func__);
+			return count;
+		}
+
+		if (CM_PD_OFFLINE == val_temp.intval) {
+			dev_info(cm->dev, "Charger not online, ignore it\n");
+			return count;
+		}
+
+		if (cm->is_charge) {
+			/**
+			 * when charging on pps, rewrite chg_en node may lead
+			 * to pps start again, and charge current will drop and
+			 * rise.
+			 **/
+			CM_DBG("%s, have charging already, do nothing.\n",
+				 __func__);
+			return count;
+		}
+		dev_info(cm->dev, "%s, enable\n", __func__);
 		cm_enable_charge(cm);
-	else
+	} else
 		cm_disable_charge(cm);
 
 	return count;
@@ -2081,7 +2387,6 @@ static void chg_en_create_device_node(struct device *dev)
 {
 	device_create_file(dev, &dev_attr_chg_en);
 }
-// add end
 
 /**
  * charger_extcon_init - register external connector to use it
@@ -2219,6 +2524,15 @@ static struct charger_desc *of_cm_parse_desc(struct device *dev)
 		desc->measure_battery_temp = true;
 	}
 
+	/** if sdp-default-input-current-ua is defined, it will be used first,
+	 * otherwise the default value will be used.
+	 **/
+	if (of_property_read_u32(np, "sdp-default-input-current-ua",
+				 &desc->sdp_default_input_current) < 0) {
+		desc->sdp_default_input_current = USB_SDP_INPUT_CURRENT;
+	}
+	CM_DBG("SDP default input current: %d\n", desc->sdp_default_input_current);
+
 	return desc;
 }
 
@@ -2329,7 +2643,23 @@ static int charger_manager_probe(struct platform_device *pdev)
 	device_init_wakeup(&pdev->dev, true);
 	device_set_wakeup_capable(&pdev->dev, false);
 
-	chg_en_create_device_node(&pdev->dev); //add by zhaosheng
+	chg_en_create_device_node(&pdev->dev);
+
+	ac_chg.cm = cm;
+	ac_chg.psy = power_supply_register(&pdev->dev, &ac_chg.psd, NULL);
+	if (IS_ERR(ac_chg.psy)) {
+		dev_err(&pdev->dev, "Cannot register ac_chg.psy with name \"%s\"\n",
+			ac_chg.psd.name);
+		return PTR_ERR(ac_chg.psy);
+	}
+
+	usb_chg.cm = cm;
+	usb_chg.psy = power_supply_register(&pdev->dev, &usb_chg.psd, NULL);
+	if (IS_ERR(usb_chg.psy)) {
+		dev_err(&pdev->dev, "Cannot register usb_chg.psy with name \"%s\"\n",
+			usb_chg.psd.name);
+		return PTR_ERR(usb_chg.psy);
+	}
 
 	return 0;
 err_reg_extcon:

@@ -442,10 +442,7 @@ static const struct sensor_register bf3925_init_regs[] = {
 	{0x3e, 0x02}, //
 	{0x3e, 0x82}, //do not change
 	{0x38, 0x40},
-//yang add start switch to 1600*1200 UXGA
-//1600*1200
-//window
-//yang add end switch to 1600*1200 UXGA
+	//switch to 1600*1200 UXGA
 	{REG_NULL, 0x00},
 };
 

@@ -1339,12 +1339,22 @@ config VIDEO_OV08D10
 	  This is a Video4Linux2 sensor driver for the OmniVision
 	  OV08D10 camera.
 
-#added by lifeizhu for ov08d10 su30pro config
 config VIDEO_OV08D10_SU30PRO_CONFIG
 	tristate "OmniVision OV08D10 sensor support for su30pro"
 	depends on VIDEO_OV08D10
 	help
 	  This is a OV08D10 camera config for su30pro.
+
+config VIDEO_OV16880
+	tristate "OmniVision OV16880 sensor support"
+	depends on I2C && VIDEO_DEV
+	depends on MEDIA_CAMERA_SUPPORT
+	select MEDIA_CONTROLLER
+	select VIDEO_V4L2_SUBDEV_API
+	select V4L2_FWNODE
+	help
+	  This is a Video4Linux2 sensor driver for the OmniVision
+	  OV16880 camera.
 
 config VIDEO_OV16885
 	tristate "OmniVision OV16885 sensor support"

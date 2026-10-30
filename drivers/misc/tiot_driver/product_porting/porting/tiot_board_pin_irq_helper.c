@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description:  \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-12-26, Create file. \n
  */
@@ -18,10 +18,11 @@ static uint32_t g_tiot_board_irq_pin_num = 0;
 
 int32_t tiot_board_irq_pin_register(uint32_t irq_pin, uint32_t irq_flags)
 {
+    tiot_irq_pin_node *cur_node = NULL;
     if (g_tiot_board_irq_pin_num >= TIOT_PIN_IRQ_MAX) {
         return -1;
     }
-    tiot_irq_pin_node *cur_node = &g_tiot_board_irq_pin_map[g_tiot_board_irq_pin_num];
+    cur_node = &g_tiot_board_irq_pin_map[g_tiot_board_irq_pin_num];
     cur_node->pin = irq_pin;
     cur_node->irq = gpio_to_irq(irq_pin);
     cur_node->irq_flags = irq_flags;

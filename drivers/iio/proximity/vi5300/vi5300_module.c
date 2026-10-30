@@ -52,6 +52,7 @@
 #include "vi5300_api.h"
 
 #define VI5300_DRV_NAME "vi5300"
+#ifdef VI5300_USING_IO_CTRL
 #define VI5300_IOCTL_XTALK_CALIB _IOR('p', 0x02, struct VI5300_XTALK_Calib_Data)
 #define VI5300_IOCTL_XTALK_CONFIG _IOW('p', 0x03, int8_t)
 #define VI5300_IOCTL_POWER_ON _IO('p', 0x04)
@@ -64,43 +65,57 @@
 #define VI5300_IOCTL_OFFSET_CONFIG _IOW('p', 0x0d, int16_t)
 #define VI5300_IOCTL_OFFSET_CALIB _IOR('p', 0x09, struct VI5300_OFFSET_Calib_Data)
 #define VI5300_IOCTL_REFTOF_CONFIG _IOW('p', 0x0e, int16_t)
+#endif
 
 // #define VI5300_INPUT 1
 #define VI5300_IIO 1
+#define VI5300_XTALK_MAXRATIO_LIMIT_DEFAULT 45
+#define VI5300_FILE_BUF_SIZE 16
 
-static int xtalk_mark;
-static int offset_mark;
+static VI5300_Error vi5300_read_file_value(const char *filepath, int16_t *value);
+static VI5300_Error vi5300_sensor_enable(struct vi5300_data *data, uint8_t is_read_calib_file);
+static VI5300_Error vi5300_sensor_disable(struct vi5300_data *data);
+
+static int xtalk_mark = 0;
+static int offset_mark = 0;
+static int maxratio_limit = VI5300_XTALK_MAXRATIO_LIMIT_DEFAULT;
 
 struct vi5300_api_fn_t {
 	int32_t (*Power_ON)(VI5300_DEV dev);
 	int32_t (*Power_OFF)(VI5300_DEV dev);
 	void (*Chip_Register_Init)(VI5300_DEV dev);
+	void (*Set_Period)(VI5300_DEV dev, uint32_t period);
 	int32_t (*Single_Measure)(VI5300_DEV dev);
 	int32_t (*Start_Continuous_Measure)(VI5300_DEV dev);
 	int32_t (*Stop_Continuous_Measure)(VI5300_DEV dev);
 	int32_t (*Get_Measure_Data)(VI5300_DEV dev);
+	int32_t (*Get_Interrupt_State)(VI5300_DEV dev);
 	int32_t (*Chip_Init)(VI5300_DEV dev);
 	int32_t (*Start_XTalk_Calibration)(VI5300_DEV dev);
 	int32_t (*Start_Offset_Calibration)(VI5300_DEV dev);
 	int32_t (*Get_XTalk_Parameter)(VI5300_DEV dev);
 	int32_t (*Config_XTalk_Parameter)(VI5300_DEV dev);
 	int32_t (*Config_RefTof_Parameter)(VI5300_DEV dev);
+	void (*Read_ChipID)(VI5300_DEV dev, uint8_t *chipid);
 };
 
 static struct vi5300_api_fn_t vi5300_api_func_tbl = {
 	.Power_ON = VI5300_Chip_PowerON,
 	.Power_OFF = VI5300_Chip_PowerOFF,
 	.Chip_Register_Init = VI5300_Chip_Register_Init,
+	.Set_Period = VI5300_Set_Period,
 	.Single_Measure = VI5300_Single_Measure,
 	.Start_Continuous_Measure = VI5300_Start_Continuous_Measure,
 	.Stop_Continuous_Measure = VI5300_Stop_Continuous_Measure,
 	.Get_Measure_Data = VI5300_Get_Measure_Data,
+	.Get_Interrupt_State = VI5300_Get_Interrupt_State,
 	.Chip_Init = VI5300_Chip_Init,
 	.Start_XTalk_Calibration = VI5300_Start_XTalk_Calibration,
 	.Start_Offset_Calibration = VI5300_Start_Offset_Calibration,
 	.Get_XTalk_Parameter = VI5300_Get_XTalk_Parameter,
 	.Config_XTalk_Parameter = VI5300_Config_XTalk_Parameter,
 	.Config_RefTof_Parameter = VI5300_Config_RefTof_Parameter,
+	.Read_ChipID = VI5300_Read_ChipID,
 };
 
 struct vi5300_api_fn_t *vi5300_func_tbl;
@@ -113,13 +128,26 @@ static void vi5300_setupAPIFunctions(void)
 	vi5300_func_tbl->Single_Measure = VI5300_Single_Measure;
 	vi5300_func_tbl->Start_Continuous_Measure = VI5300_Start_Continuous_Measure;
 	vi5300_func_tbl->Stop_Continuous_Measure = VI5300_Stop_Continuous_Measure;
-	vi5300_func_tbl->Get_Measure_Data = VI5300_Get_Measure_Data;
-	vi5300_func_tbl->Chip_Init = VI5300_Chip_Init;
 	vi5300_func_tbl->Start_XTalk_Calibration = VI5300_Start_XTalk_Calibration;
-	vi5300_func_tbl->Start_Offset_Calibration = VI5300_Start_Offset_Calibration;
-	vi5300_func_tbl->Get_XTalk_Parameter = VI5300_Get_XTalk_Parameter;
-	vi5300_func_tbl->Config_XTalk_Parameter = VI5300_Config_XTalk_Parameter;
-	vi5300_func_tbl->Config_RefTof_Parameter = VI5300_Config_RefTof_Parameter;
+	vi5300_func_tbl->Set_Period = VI5300_Set_Period;
+	vi5300_func_tbl->Get_Interrupt_State = VI5300_Get_Interrupt_State;
+	vi5300_func_tbl->Read_ChipID = VI5300_Read_ChipID;
+
+	if (vi5300_api_get_version_value() == VI5300_API_VERSION_V3_2) {
+		vi5300_func_tbl->Get_Measure_Data = VI5300_Get_Measure_Data;
+		vi5300_func_tbl->Chip_Init = VI5300_Chip_Init;
+		vi5300_func_tbl->Start_Offset_Calibration = VI5300_Start_Offset_Calibration;
+		vi5300_func_tbl->Get_XTalk_Parameter = VI5300_Get_XTalk_Parameter;
+		vi5300_func_tbl->Config_XTalk_Parameter = VI5300_Config_XTalk_Parameter;
+		vi5300_func_tbl->Config_RefTof_Parameter = VI5300_Config_RefTof_Parameter;
+	} else {
+		vi5300_func_tbl->Get_Measure_Data = VI5300_Get_Measure_Data_v3_3;
+		vi5300_func_tbl->Chip_Init = VI5300_Chip_Init_v3_3;
+		vi5300_func_tbl->Start_Offset_Calibration = VI5300_Start_Offset_Calibration_v3_3;
+		vi5300_func_tbl->Get_XTalk_Parameter = VI5300_Get_XTalk_Parameter_v3_3;
+		vi5300_func_tbl->Config_XTalk_Parameter = VI5300_Config_XTalk_Parameter_v3_3;
+		vi5300_func_tbl->Config_RefTof_Parameter = VI5300_Config_RefTof_Parameter_v3_3;
+	}
 }
 
 static void vi5300_enable_irq(struct  vi5300_data *data)
@@ -144,208 +172,183 @@ static void vi5300_disable_irq(struct  vi5300_data *data)
 	}
 }
 
-static void vi5300_read_config_calibration_file(struct  vi5300_data *data)
+static void vi5300_switch_api_vfuncs(int version)
 {
-	struct file *pfile = NULL;
-	char buf[8];
-	mm_segment_t fs;
-	loff_t pos;
-	VI5300_Error Status = VI5300_ERROR_NONE;
+	if (version != VI5300_API_VERSION_V3_2 && version != VI5300_API_VERSION_V3_3)
+		return;
+	vi5300_api_set_version_value(version);
+	vi5300_setupAPIFunctions();
+}
 
-	int8_t xtalk = 0;
-	int16_t offset = 0;
-	int16_t reftof = 0;
-	int i, is_sign = 0;
-	int ret = -1;
+static VI5300_Error vi5300_is_file_exist(const char *filepath)
+{
+	int trycnt = 3;
+	int16_t value = 0;
+	VI5300_Error status;
+
+	do {
+		status = vi5300_read_file_value(filepath, &value);
+		mdelay(5);
+		trycnt--;
+	} while (status != VI5300_ERROR_NONE && trycnt > 0);
+
+	if (status == VI5300_ERROR_NONE) {
+		vi5300_infomsg("%s exists, value=%d\n", filepath, value);
+	} else {
+		vi5300_errmsg("%s do not exists\n", filepath);
+	}
+	return status;
+}
+
+static void vi5300_probe_api_version(void)
+{
+	int probe_version;
+	int result_flag, maxratio_flag, xtalk_flag, offset_flag, reftof_flag;
+
+	result_flag = vi5300_is_file_exist("/mnt/vendor/productinfo/tof_calib_result");
+	maxratio_flag = vi5300_is_file_exist("/mnt/vendor/productinfo/tof_maxratio");
+	if (result_flag == VI5300_ERROR_NONE || maxratio_flag == VI5300_ERROR_NONE) {
+		probe_version = VI5300_API_VERSION_V3_3;
+		vi5300_switch_api_vfuncs(probe_version);
+		return;
+	}
+
+	xtalk_flag = vi5300_is_file_exist("/mnt/vendor/productinfo/tof_xtalk");
+	offset_flag = vi5300_is_file_exist("/mnt/vendor/productinfo/tof_offset");
+	reftof_flag = vi5300_is_file_exist("/mnt/vendor/productinfo/tof_reftof");
+	if (xtalk_flag  == VI5300_ERROR_NONE && offset_flag == VI5300_ERROR_NONE && reftof_flag == VI5300_ERROR_NONE) {
+		probe_version = VI5300_API_VERSION_V3_2;
+	} else {
+		probe_version = VI5300_API_VERSION_V3_3;
+	}
+	vi5300_switch_api_vfuncs(probe_version);
+}
+
+static VI5300_Error vi5300_read_file_value(const char *filepath, int16_t *value)
+{
+	loff_t pos;
+	uint32_t ret;
+	mm_segment_t fs;
+	int16_t tempdata = 0;
+	struct file *pfile = NULL;
+	VI5300_Error status = -EINVAL;
+	char buf[VI5300_FILE_BUF_SIZE] = { 0 };
+
+	pfile = filp_open(filepath, O_RDONLY, 0);
+	if (pfile != NULL && !IS_ERR(pfile)) {
+		fs = get_fs();
+		set_fs(KERNEL_DS);
+		pos = 0;
+		ret = vfs_read(pfile, buf, VI5300_FILE_BUF_SIZE, &pos);
+		filp_close(pfile, NULL);
+		set_fs(fs);
+		if (ret) {
+			sscanf(buf, "%d\n", &tempdata);
+			(*value) = tempdata;
+			status = VI5300_ERROR_NONE;
+			vi5300_infomsg("get %s value = %d\n", filepath, tempdata);
+		} else {
+			vi5300_infomsg("%s is empty\n", filepath);
+			status = -EINVAL;
+		}
+	} else {
+		status = -EINVAL;
+	}
+	return status;
+}
+
+static void vi5300_read_config_calibration_file(struct vi5300_data *data)
+{
+	VI5300_Error status = VI5300_ERROR_NONE;
+	int16_t xtalk_int16 = 0, maxratio_int16 = 0, offset = 0, reftof = 0;
 
 	if (!data)
 		return;
 
-	/* Read Xtalk */
-	memset((char *)buf, 0, 8);
-	pfile = filp_open("/mnt/vendor/productinfo/sensor_calibration_data/tof_xtalk", O_RDONLY, 0);
-	if (pfile != NULL && !IS_ERR(pfile)) {
-		fs = get_fs();
-		set_fs(KERNEL_DS);
-		pos = 0;
-		/* Read file to get data */
-		ret = vfs_read(pfile, buf, 8, &pos);
-		if (ret == 8) {
-			vi5300_infomsg("ret: %d, vfs read success, xtalk buf as: %s\n", ret, buf);
-			/* data processing */
-			for (i = 0; i < 8; i++) {
-				vi5300_infomsg("buf[%d]: %c\n", i, buf[i]);
-				if (i == 0 && buf[0] == '-')
-					is_sign = 1;
-				else if (buf[i] >= '0' && buf[i] <= '9')
-					xtalk = xtalk * 10 + (buf[i] - '0');
-				else
-					break;
-			}
-			if (is_sign == 1)
-				xtalk = -xtalk;
-			vi5300_infomsg("Get xtalk as: %d\n", xtalk);
+	/* Read xtalk and maxratio */
+	status = vi5300_read_file_value("/mnt/vendor/productinfo/tof_xtalk", &xtalk_int16);
+	if (status == VI5300_ERROR_NONE && xtalk_int16 != 0 &&
+		vi5300_api_get_version_value() == VI5300_API_VERSION_V3_3) {
+		vi5300_read_file_value("/mnt/vendor/productinfo/tof_maxratio", &maxratio_int16);
+		data->XtalkConfig.xtalk_config = (int8_t)xtalk_int16;
+		data->XtalkConfig.maxratio = (uint8_t)maxratio_int16;
+		status = vi5300_func_tbl->Config_XTalk_Parameter(data);
+		if (status) {
+			vi5300_errmsg("config xtalk data fail %d\n", status);
 		} else {
-			vi5300_errmsg("ret: %d, vfs read fail. \n", ret);
+			vi5300_infomsg("config xtalk data success\n");
 		}
-		filp_close(pfile, NULL);
-		set_fs(fs);
-	} else {
-		vi5300_errmsg("no xtalk calibration file exist!\n");
 	}
-
-	/* SetXtalkCalibration */
-	if (xtalk != 0) {
-		data->xtalk_config = xtalk;
-		Status = vi5300_func_tbl->Config_XTalk_Parameter(data);
-		if (Status) {
-			vi5300_errmsg("config xtalk calibration data fail %d\n", Status);
-		}
-		vi5300_infomsg("Xtalk parameter config success. \n");
-	}
-
-	/* Read Offset */
-	is_sign = 0;
-	memset((char *)buf, 0, 8);
-	pfile = filp_open("/mnt/vendor/productinfo/sensor_calibration_data/tof_offset", O_RDONLY, 0);
-	if (pfile != NULL && !IS_ERR(pfile)) {
-		fs = get_fs();
-		set_fs(KERNEL_DS);
-		pos = 0;
-		/* Read file to get data */
-		ret = vfs_read(pfile, buf, 8, &pos);
-		if (ret == 8) {
-			vi5300_infomsg("ret: %d, vfs read success, offset buf as: %s\n", ret, buf);
-			/* data processing */
-			for (i = 0; i < 8; i++) {
-				vi5300_infomsg("buf[%d]: %c\n", i, buf[i]);
-				if (i == 0 && buf[0] == '-')
-					is_sign = 1;
-				else if (buf[i] >= '0' && buf[i] <= '9')
-					offset = offset * 10 + (buf[i] - '0');
-				else
-					break;
-			}
-			if (is_sign == 1)
-				offset = -offset;
-			vi5300_infomsg("Get offset as: %d\n", offset);
-		} else {
-			vi5300_errmsg("ret: %d, vfs read fail. \n", ret);
-		}
-		filp_close(pfile, NULL);
-		set_fs(fs);
-	} else {
-		vi5300_errmsg("no offset calibration file exist!\n");
-	}
-
-	/* SetOffsetCalibration */
-	if (offset != 0)
-		data->offset_config = offset;
-
-	/* Read Reftof */
-	is_sign = 0;
-	memset((char *)buf, 0, 8);
-	pfile = filp_open("/mnt/vendor/productinfo/sensor_calibration_data/tof_reftof", O_RDONLY, 0);
-	if (pfile != NULL && !IS_ERR(pfile)) {
-		fs = get_fs();
-		set_fs(KERNEL_DS);
-		pos = 0;
-		/* Read file to get data */
-		ret = vfs_read(pfile, buf, 8, &pos);
-		if (ret == 8) {
-			vi5300_infomsg("ret: %d, vfs read success, reftof buf as: %s\n", ret, buf);
-			/* data processing */
-			for (i = 0; i < 8; i++) {
-				vi5300_infomsg("buf[%d]: %c\n", i, buf[i]);
-				if (i == 0 && buf[0] == '-')
-					is_sign = 1;
-				else if (buf[i] >= '0' && buf[i] <= '9')
-					reftof = reftof * 10 + (buf[i] - '0');
-				else
-					break;
-			}
-			if (is_sign == 1)
-				reftof = -reftof;
-			vi5300_infomsg("Get reftof as: %d\n", reftof);
-		} else {
-			vi5300_errmsg("ret: %d, vfs read fail. \n", ret);
-		}
-		filp_close(pfile, NULL);
-		set_fs(fs);
-	} else {
-		vi5300_errmsg("no reftof calibration file exist!\n");
-	}
-
-	/* SetReftofCalibration */
-	if (reftof != 0) {
+	/* Read Offset and reftof */
+	vi5300_read_file_value("/mnt/vendor/productinfo/tof_offset", &offset);
+	data->offset_config = (offset != 0) ? offset : data->offset_config;
+	status = vi5300_read_file_value("/mnt/vendor/productinfo/tof_reftof", &reftof);
+	if (status == VI5300_ERROR_NONE && reftof != 0) {
 		data->reftof_config = reftof;
-		Status = vi5300_func_tbl->Config_RefTof_Parameter(data);
-		if (Status) {
-			vi5300_errmsg("config reftof calibration data fail %d\n", Status);
-		}
-		vi5300_infomsg("Reftof parameter config success. \n");
+		vi5300_func_tbl->Config_RefTof_Parameter(data);
+		vi5300_infomsg("reftof parameter config success\n");
+	} else {
+		vi5300_errmsg("reftof parameter config fail %d\n", status);
 	}
 }
 
-static void vi5300_write_calibration_file(struct  vi5300_data *data, int calib_flag)
+static VI5300_Error vi5300_write_calibration_file(struct  vi5300_data *data, int calib_type)
 {
-	struct file *pfile = NULL;
-	char buf[8];
 	mm_segment_t fs;
 	struct inode *inode;
+	struct file *pfile = NULL;
+	char buf[VI5300_FILE_BUF_SIZE] = { 0 };
+	VI5300_Error status = -EINVAL;
 
 	if (!data)
-		return;
+		return -EINVAL;
 
-	if (calib_flag == 0) {
-		memset((char *)buf, 0, 8);
-		pfile = filp_open("/mnt/vendor/productinfo/sensor_calibration_data/tof_xtalk",O_WRONLY | O_CREAT | O_TRUNC, 0644);
-		if (pfile != NULL ) {
-			inode = pfile->f_inode;
-			pfile->f_pos=inode->i_size;
-			fs = get_fs();
-			set_fs(KERNEL_DS);
-			snprintf(buf, 4, "%d", data->XtalkData.xtalk_cal);
-			vfs_write(pfile, buf, 8, &pfile->f_pos);
-			vi5300_infomsg("Save xtalk to file : %s\n", buf);
-			set_fs(fs);
-		}
-		filp_close(pfile, NULL);
+	if (calib_type == VI5300_WRITE_CALIB_FILE_TYEP_XTALK) {
+		pfile = filp_open("/mnt/vendor/productinfo/tof_xtalk",
+			O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		snprintf(buf, VI5300_FILE_BUF_SIZE, "%d\n", data->XtalkData.xtalk_cal);
+	} else if (calib_type == VI5300_WRITE_CALIB_FILE_TYEP_MAXRATIO) {
+		pfile = filp_open("/mnt/vendor/productinfo/tof_maxratio",
+			O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		snprintf(buf, VI5300_FILE_BUF_SIZE, "%d\n", data->XtalkData.xtalk_maxratio);
+	} else if (calib_type == VI5300_WRITE_CALIB_FILE_TYEP_PEAK) {
+		pfile = filp_open("/mnt/vendor/productinfo/tof_peak",
+			O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		snprintf(buf, VI5300_FILE_BUF_SIZE, "%d\n", data->XtalkData.xtalk_peak);
+	} else if (calib_type == VI5300_WRITE_CALIB_FILE_TYEP_OFFSET) {
+		pfile = filp_open("/mnt/vendor/productinfo/tof_offset",
+			O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		snprintf(buf, VI5300_FILE_BUF_SIZE, "%d\n", data->OffsetData.offset_cal);
+	} else if (calib_type == VI5300_WRITE_CALIB_FILE_TYEP_REFTOF) {
+		pfile = filp_open("/mnt/vendor/productinfo/tof_reftof",
+			O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		snprintf(buf, VI5300_FILE_BUF_SIZE, "%d\n", data->OffsetData.ref_tof);
+	} else if (calib_type == VI5300_WRITE_CALIB_FILE_TYEP_CALIB_RESULT) {
+		pfile = filp_open("/mnt/vendor/productinfo/tof_calib_result",
+			O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		snprintf(buf, VI5300_FILE_BUF_SIZE, "%d\n", data->calib_result);
+	} else {
+		return -EINVAL;
 	}
 
-	if (calib_flag == 1) {
-		memset((char *)buf, 0, 8);
-		pfile = filp_open("/mnt/vendor/productinfo/sensor_calibration_data/tof_offset", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-		if (pfile != NULL) {
-			inode = pfile->f_inode;
+	if (pfile != NULL) {
+		inode = pfile->f_inode;
+		if (inode != NULL) {
 			pfile->f_pos=inode->i_size;
 			fs = get_fs();
 			set_fs(KERNEL_DS);
-			snprintf(buf, 5, "%d\n", data->OffsetData.offset_cal);
-			vfs_write(pfile, buf, 8, &pfile->f_pos);
-			vi5300_infomsg("Save offset to file : %s\n", buf);
+			vfs_write(pfile, buf, strlen(buf), &pfile->f_pos);
 			set_fs(fs);
+			vi5300_infomsg("write calib file type = %d, save to file : %s\n", calib_type, buf);
 		}
 		filp_close(pfile, NULL);
-
-		memset((char *)buf, 0, 8);
-		pfile = filp_open("/mnt/vendor/productinfo/sensor_calibration_data/tof_reftof", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-		if (pfile != NULL) {
-			inode = pfile->f_inode;
-			pfile->f_pos=inode->i_size;
-			fs = get_fs();
-			set_fs(KERNEL_DS);
-			snprintf(buf, 5, "%d\n", data->OffsetData.ref_tof);
-			vfs_write(pfile, buf, 8, &pfile->f_pos);
-			vi5300_infomsg("Save reftof to file : %s\n", buf);
-			set_fs(fs);
-		}
-		filp_close(pfile, NULL);
+		status = VI5300_ERROR_NONE;
 	}
+	return status;
 }
 
 static ssize_t vi5300_chip_enable_show(struct device *dev,
-				struct device_attribute *attr, char *buf)
+	struct device_attribute *attr, char *buf)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 
@@ -356,7 +359,7 @@ static ssize_t vi5300_chip_enable_show(struct device *dev,
 }
 
 static ssize_t vi5300_chip_enable_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	VI5300_Error Status = VI5300_ERROR_NONE;
@@ -380,7 +383,6 @@ static ssize_t vi5300_chip_enable_store(struct device *dev,
 				data->chip_enable = 1;
 				vi5300_enable_irq(data);
 				Status = vi5300_func_tbl->Power_ON(data);
-				vi5300_errmsg("Power_ON return status : %d\n", Status);
 			} else {
 				vi5300_errmsg("already enabled!!\n");
 			}
@@ -395,7 +397,7 @@ static ssize_t vi5300_chip_enable_store(struct device *dev,
 			}
 		}
 		mutex_unlock(&data->work_mutex);
-		return Status ? -1 : count;
+		return (Status ? -1 : count);
 	}
 
 	return -EPERM;
@@ -405,7 +407,7 @@ static DEVICE_ATTR(chip_enable, 0664, vi5300_chip_enable_show, vi5300_chip_enabl
 
 /* for debug */
 static ssize_t vi5300_enable_debug_show(struct device *dev,
-				struct device_attribute *attr, char *buf)
+	struct device_attribute *attr, char *buf)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 
@@ -416,15 +418,14 @@ static ssize_t vi5300_enable_debug_show(struct device *dev,
 }
 
 static ssize_t vi5300_enable_debug_store(struct device *dev,
-					struct device_attribute *attr, const
-					char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	unsigned int on = 0;
 
 	if (NULL != data) {
 		mutex_lock(&data->work_mutex);
-		if(sscanf(buf, "%u\n", &on) != 1) {
+		if (sscanf(buf, "%u\n", &on) != 1) {
 			mutex_unlock(&data->work_mutex);
 			return -1;
 		}
@@ -438,14 +439,13 @@ static ssize_t vi5300_enable_debug_store(struct device *dev,
 		data->enable_debug = on;
 		return count;
 	}
-
 	return -EINVAL;
 }
 
 static DEVICE_ATTR(enable_debug, 0664, vi5300_enable_debug_show, vi5300_enable_debug_store);
 
 static ssize_t vi5300_chip_init_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	VI5300_Error Status = VI5300_ERROR_NONE;
@@ -467,7 +467,7 @@ static ssize_t vi5300_chip_init_store(struct device *dev,
 			return -EINVAL;
 		}
 		mutex_unlock(&data->work_mutex);
-		return Status ? -1 : count;
+		return (Status ? -1 : count);
 	}
 
 	return -EPERM;
@@ -475,8 +475,73 @@ static ssize_t vi5300_chip_init_store(struct device *dev,
 
 static DEVICE_ATTR(chip_init, 0220, NULL, vi5300_chip_init_store);
 
+static ssize_t vi5300_period_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	struct vi5300_data *data = dev_get_drvdata(dev);
+
+	if (data != NULL)
+		return scnprintf(buf, PAGE_SIZE, "%u\n", data->period);
+
+	return -EINVAL;
+}
+
+static ssize_t vi5300_period_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	uint32_t val = 0;
+	struct vi5300_data *data = dev_get_drvdata(dev);
+
+	if (data != NULL) {
+		mutex_lock(&data->work_mutex);
+		if (sscanf(buf, "%u\n", &val) != 1) {
+			mutex_unlock(&data->work_mutex);
+			return -EINVAL;
+		}
+
+		data->period = val;
+		if (vi5300_func_tbl->Set_Period != NULL) {
+			vi5300_func_tbl->Set_Period(data, data->period);
+		}
+		mutex_unlock(&data->work_mutex);
+		return count;
+	}
+	return -EPERM;
+}
+
+static DEVICE_ATTR(period, 0664, vi5300_period_show, vi5300_period_store);
+
+static ssize_t vi5300_api_version_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", vi5300_api_get_version_value());
+}
+
+static ssize_t vi5300_api_version_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	int version = 0;
+	struct vi5300_data *data = dev_get_drvdata(dev);
+
+	mutex_lock(&data->work_mutex);
+	if (sscanf(buf, "%d\n", &version) != 1) {
+		mutex_unlock(&data->work_mutex);
+		return -EINVAL;
+	}
+	if (version == 0) {
+		vi5300_probe_api_version();
+	}
+	if (version == VI5300_API_VERSION_V3_2 || version == VI5300_API_VERSION_V3_3) {
+		vi5300_switch_api_vfuncs(version);
+	}
+	mutex_unlock(&data->work_mutex);
+	return count;
+}
+
+static DEVICE_ATTR(api_version, 0664, vi5300_api_version_show, vi5300_api_version_store);
+
 static ssize_t vi5300_capture_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	VI5300_Error Status = VI5300_ERROR_NONE;
@@ -502,7 +567,7 @@ static ssize_t vi5300_capture_store(struct device *dev,
 			Status = vi5300_func_tbl->Stop_Continuous_Measure(data);
 		}
 		mutex_unlock(&data->work_mutex);
-		return Status ? -1 : count;
+		return (Status ? -1 : count);
 	}
 
 	return -EPERM;
@@ -511,18 +576,19 @@ static ssize_t vi5300_capture_store(struct device *dev,
 static DEVICE_ATTR(capture, 0220, NULL, vi5300_capture_store);
 
 static ssize_t vi5300_xtalk_calib_show(struct device *dev,
-				struct device_attribute *attr, char *buf)
+	struct device_attribute *attr, char *buf)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 
 	if (data != NULL)
-		return scnprintf(buf, PAGE_SIZE, "%d.%u\n", data->XtalkData.xtalk_cal, data->XtalkData.xtalk_peak);
+		return scnprintf(buf, PAGE_SIZE, "%d %u %u\n", data->XtalkData.xtalk_cal,
+			data->XtalkData.xtalk_peak, data->XtalkData.xtalk_maxratio);
 
 	return -EPERM;
 }
 
 static ssize_t vi5300_xtalk_calib_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	VI5300_Error Status = VI5300_ERROR_NONE;
@@ -545,7 +611,7 @@ static ssize_t vi5300_xtalk_calib_store(struct device *dev,
 		mdelay(600);
 		xtalk_mark = 0;
 		mutex_unlock(&data->work_mutex);
-		return Status ? -1 : count;
+		return (Status ? -1 : count);
 	}
 
 	return -EPERM;
@@ -554,7 +620,7 @@ static ssize_t vi5300_xtalk_calib_store(struct device *dev,
 static DEVICE_ATTR(xtalk_calib, 0664, vi5300_xtalk_calib_show, vi5300_xtalk_calib_store);
 
 static ssize_t vi5300_offset_calib_show(struct device *dev,
-				struct device_attribute *attr, char *buf)
+	struct device_attribute *attr, char *buf)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 
@@ -565,7 +631,7 @@ static ssize_t vi5300_offset_calib_show(struct device *dev,
 }
 
 static ssize_t vi5300_offset_calib_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	VI5300_Error Status = VI5300_ERROR_NONE;
@@ -586,7 +652,7 @@ static ssize_t vi5300_offset_calib_store(struct device *dev,
 		Status = vi5300_func_tbl->Start_Offset_Calibration(data);
 		offset_mark = 0;
 		mutex_unlock(&data->work_mutex);
-		return Status ? -1 : count;
+		return (Status ? -1 : count);
 	}
 
 	return -EPERM;
@@ -595,31 +661,40 @@ static ssize_t vi5300_offset_calib_store(struct device *dev,
 static DEVICE_ATTR(offset_calib, 0664, vi5300_offset_calib_show, vi5300_offset_calib_store);
 
 static ssize_t vi5300_xtalk_config_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
-	struct vi5300_data *data = dev_get_drvdata(dev);
 	VI5300_Error Status = VI5300_ERROR_NONE;
-	int val = 0;
+	struct vi5300_data *data = dev_get_drvdata(dev);
+	struct VI5300_XTALK_Config_Data *xtalk_data = (struct VI5300_XTALK_Config_Data *)buf;
 
 	if (NULL != data) {
 		mutex_lock(&data->work_mutex);
-		if (sscanf(buf, "%x\n", &val) != 1) {
-			mutex_unlock(&data->work_mutex);
-			return -1;
-		}
-		data->xtalk_config = (int8_t)val;
+		data->XtalkConfig.xtalk_config = xtalk_data->xtalk_config;
+		data->XtalkConfig.maxratio = xtalk_data->maxratio;
 		Status = vi5300_func_tbl->Config_XTalk_Parameter(data);
 		mutex_unlock(&data->work_mutex);
-		return Status ? -1 : count;
+		return (Status ? -1 : count);
 	}
 
 	return -EPERM;
 }
 
-static DEVICE_ATTR(xtalk_config, 0220, NULL, vi5300_xtalk_config_store);
+static ssize_t vi5300_xtalk_config_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	struct vi5300_data *data = dev_get_drvdata(dev);
+
+	if (data != NULL) {
+		vi5300_read_config_calibration_file(data);
+		return scnprintf(buf, PAGE_SIZE, "xtalk_config = %d\n", data->xtalk_config);
+	}
+	return -EPERM;
+}
+
+static DEVICE_ATTR(xtalk_config, 0664, vi5300_xtalk_config_show, vi5300_xtalk_config_store);
 
 static ssize_t vi5300_offset_config_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	int val = 0;
@@ -638,10 +713,22 @@ static ssize_t vi5300_offset_config_store(struct device *dev,
 	return -EPERM;
 }
 
-static DEVICE_ATTR(offset_config, 0220, NULL, vi5300_offset_config_store);
+static ssize_t vi5300_offset_config_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	struct vi5300_data *data = dev_get_drvdata(dev);
+
+	if (data != NULL) {
+		vi5300_read_config_calibration_file(data);
+		return scnprintf(buf, PAGE_SIZE, "offset_config = %d\n", data->offset_config);
+	}
+	return -EPERM;
+}
+
+static DEVICE_ATTR(offset_config, 0664, vi5300_offset_config_show, vi5300_offset_config_store);
 
 static ssize_t vi5300_reftof_config_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	int val = 0;
@@ -662,32 +749,89 @@ static ssize_t vi5300_reftof_config_store(struct device *dev,
 
 static DEVICE_ATTR(reftof_config, 0220, NULL, vi5300_reftof_config_store);
 
-static ssize_t vi5300_enable_show(struct device *dev,
-				struct device_attribute *attr, char *buf)
+static ssize_t vi5300_enable_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 
-	if(NULL != data)
-		return scnprintf(buf, PAGE_SIZE, "%u\n", data->enable);
+	if (data != NULL) {
+		vi5300_read_config_calibration_file(data);
+		return scnprintf(buf, PAGE_SIZE, "reftof_config = %d\n", data->reftof_config);
+	}
+	return -EPERM;
+}
 
-	return -EINVAL;
+static VI5300_Error vi5300_sensor_enable(struct vi5300_data *data, uint8_t is_read_calib_file)
+{
+	VI5300_Error status = VI5300_ERROR_NONE;
+
+	if (vi5300_api_get_version_value() == VI5300_API_VERSION_NOINIT) {
+		vi5300_probe_api_version();
+	}
+
+	if (data->enable == 0) {
+		if (data->chip_enable == 0) {
+			vi5300_enable_irq(data);
+			status = vi5300_func_tbl->Power_ON(data);
+			if (status) {
+				vi5300_errmsg("sensor power on error\n");
+				return status;
+			}
+			data->chip_enable = 1;
+		} else {
+			vi5300_infomsg("already chip enabled\n");
+		}
+		status = vi5300_func_tbl->Chip_Init(data);
+		if (status) {
+			vi5300_errmsg("sensor chip init error\n");
+			return status;
+		}
+		data->enable = 1;
+		data->fwdl_status = 1;
+		vi5300_infomsg("sensor enabled success\n");
+	} else {
+		vi5300_infomsg("sensor already enabled\n");
+	}
+	if (is_read_calib_file) {
+		vi5300_read_config_calibration_file(data);
+	}
+
+	return status;
+}
+
+static VI5300_Error vi5300_sensor_disable(struct vi5300_data *data)
+{
+	VI5300_Error status = VI5300_ERROR_NONE;
+
+	if (data->enable == 1) {
+		if (data->chip_enable == 1) {
+			vi5300_disable_irq(data);
+			status = vi5300_func_tbl->Power_OFF(data);
+			if (status) {
+				vi5300_errmsg("sensor power off error\n");
+				return status;
+			}
+			data->chip_enable = 0;
+			vi5300_infomsg("sensor disabled success\n");
+		} else {
+			vi5300_infomsg("sensor already disabled\n");
+		}
+		data->enable = 0;
+		data->fwdl_status = 0;
+	} else {
+		vi5300_infomsg("sensor already disabled!!\n");
+	}
+	return status;
 }
 
 static ssize_t vi5300_enable_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
-	VI5300_Error Status = VI5300_ERROR_NONE;
+	VI5300_Error status = VI5300_ERROR_NONE;
 	unsigned int handle;
 	unsigned int val = 0;
 
-	vi5300_infomsg("Access sensor control .\n");
-	if (NULL != data) {
-		/*
-		 * 1. chip_enable
-		 * 2. chip_init
-		 * 3. capture
-		 */
+	if (data != NULL) {
 		mutex_lock(&data->work_mutex);
 		if (sscanf(buf, "%d %d\n", &handle, &val) != 2) {
 			mutex_unlock(&data->work_mutex);
@@ -701,78 +845,25 @@ static ssize_t vi5300_enable_store(struct device *dev,
 		}
 
 		if (val == 1) {
-			vi5300_infomsg("sensor enable ++++++++++++ \n");
-			if (data->enable == 0) {
-				data->enable = 1;
-				// chip_enable
-				if (data->chip_enable == 0) {
-					data->chip_enable = 1;
-					vi5300_enable_irq(data);
-					Status = vi5300_func_tbl->Power_ON(data);
-					if (Status) {
-						vi5300_errmsg("sensor power on error .\n");
-						mutex_unlock(&data->work_mutex);
-						return Status;
-					}
-				} else {
-					vi5300_errmsg("already chip enabled!!\n");
-				}
-
-				// chip_init
-				Status = vi5300_func_tbl->Chip_Init(data);
-				if (Status) {
-					vi5300_errmsg("sensor chip init error .\n");
+			if (vi5300_sensor_enable(data, 1) == VI5300_ERROR_NONE) {
+				status = vi5300_func_tbl->Start_Continuous_Measure(data);
+				if (status) {
+					vi5300_errmsg("start continuous measure error\n");
 					mutex_unlock(&data->work_mutex);
-					return Status;
+					return status;
 				}
-				data->fwdl_status = 1;
-
-				// config calibration
-				vi5300_read_config_calibration_file(data);
-				vi5300_infomsg("calibration file load success .\n");
-
-				// capture
-				Status = vi5300_func_tbl->Start_Continuous_Measure(data);
-				if (Status) {
-					vi5300_errmsg("sensor start continuous measure error .\n");
-					mutex_unlock(&data->work_mutex);
-					return Status;
-				}
-			} else {
-				vi5300_errmsg("sensor already enabled!!\n");
 			}
 		} else {
-			vi5300_infomsg("sensor disable ----------- \n");
-			if (data->enable == 1) {
-				data->enable = 0;
-				// chip_disable
-				if (data->enable == 1) {
-					data->chip_enable = 0;
-					vi5300_disable_irq(data);
-					data->fwdl_status = 0;
-					Status = vi5300_func_tbl->Power_OFF(data);
-					if (Status) {
-						vi5300_errmsg("sensor power off error .\n");
-						mutex_unlock(&data->work_mutex);
-						return Status;
-					}
-				} else {
-					vi5300_errmsg("sensor chip already disabled!!\n");
-				}
-
-				// stop capture
-				Status = vi5300_func_tbl->Stop_Continuous_Measure(data);
-				if (Status) {
-					vi5300_errmsg("sensor stop continuous measure error .\n");
-					mutex_unlock(&data->work_mutex);
-					return Status;
-				}
-			} else {
-				vi5300_errmsg("sensor already disabled!!\n");
+			status = vi5300_func_tbl->Stop_Continuous_Measure(data);
+			if (status) {
+				vi5300_errmsg("sensor stop continuous measure error\n");
+				mutex_unlock(&data->work_mutex);
+				return status;
 			}
+			vi5300_sensor_disable(data);
 		}
 		mutex_unlock(&data->work_mutex);
-		return Status ? -1 : count;
+		return (status ? -1 : count);
 	}
 
 	return -EPERM;
@@ -780,190 +871,176 @@ static ssize_t vi5300_enable_store(struct device *dev,
 
 static DEVICE_ATTR(enable, 0644, vi5300_enable_show, vi5300_enable_store);
 
-static ssize_t vi5300_batch_show(struct device *dev,
-				struct device_attribute *attr, char *buf)
+static ssize_t vi5300_batch_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	return 1;
 }
 
 static ssize_t vi5300_batch_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	return 1;
 }
 
 static DEVICE_ATTR(batch, 0644, vi5300_batch_show, vi5300_batch_store);
 
+static ssize_t vi5300_maxratio_limit_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "maxratio_limit = %d\n", maxratio_limit);
+}
+
+static ssize_t vi5300_maxratio_limit_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	int val = 0;
+
+	if (sscanf(buf, "%d\n", &val) != 1) {
+		vi5300_errmsg("maxratio_limit sets value error\n");
+		return -1;
+	}
+	maxratio_limit = val;
+	vi5300_infomsg("maxratio_limit sets value to %d\n", maxratio_limit);
+	return count;
+}
+
+static DEVICE_ATTR(maxratio_limit, 0644, vi5300_maxratio_limit_show, vi5300_maxratio_limit_store);
+
 static ssize_t vi5300_in_distance_caliboffset_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	VI5300_Error Status = VI5300_ERROR_NONE;
 	int val = 0;
 
-	if (kstrtoint(buf, 10, &val))
+	if ((data == NULL) || kstrtoint(buf, 10, &val))
 		return -EINVAL;
 
-	if (NULL != data) {
-		/*
-		 * chip_enable
-		 * chip_init
-		 * offset_calibration
-		 */
-		mutex_lock(&data->work_mutex);
-
-		/* Check offset calibration test environment : distance 100mm */
-		if (val != 100) {
-			vi5300_errmsg("sensor caliboffset unvalid value = %d", val);
-			mutex_unlock(&data->work_mutex);
-			return count;
-		}
-
-		vi5300_infomsg("sensor offset calibration \n");
-		/* chip_enable */
-		if (data->chip_enable == 0) {
-			data->chip_enable = 1;
-			vi5300_enable_irq(data);
-			Status = vi5300_func_tbl->Power_ON(data);
-			if (Status) {
-				vi5300_errmsg("sensor power on error .\n");
-				mutex_unlock(&data->work_mutex);
-				return Status;
-			}
-		} else {
-			vi5300_errmsg("already chip enabled!!\n");
-		}
-
-		/* chip_init */
-		Status = vi5300_func_tbl->Chip_Init(data);
-		if (Status) {
-			vi5300_errmsg("sensor chip init error .\n");
-			mutex_unlock(&data->work_mutex);
-			return Status;
-		}
-		data->fwdl_status = 1;
-
-		/* offset_calibration */
-		offset_mark = 1;
-		Status = vi5300_func_tbl->Start_Offset_Calibration(data);
-		if (Status) {
-			vi5300_errmsg("sensor offset calib error .\n");
-			mutex_unlock(&data->work_mutex);
-			return Status;
-		}
-		offset_mark = 0;
-		vi5300_infomsg("Offset calibration : cal(%d), ref_tof(%d) \n", data->OffsetData.offset_cal, data->OffsetData.ref_tof);
-
-		/* offset save file */
-		vi5300_write_calibration_file(data, 1);
-
-		/* offset config */
-		vi5300_infomsg("Offset config: %d\n", data->OffsetData.offset_cal);
-		data->offset_config = data->OffsetData.offset_cal;
-
-		/* refTof config */
-		vi5300_infomsg("reftof config: %d\n", data->OffsetData.ref_tof);
-		data->reftof_config = data->OffsetData.ref_tof;
-		Status = vi5300_func_tbl->Config_RefTof_Parameter(data);
-		if (Status) {
-			vi5300_errmsg("config reftof calibration data fail %d\n", Status);
-			mutex_unlock(&data->work_mutex);
-			return Status;
-		}
-		mutex_unlock(&data->work_mutex);
+	/* Check offset calibration test environment : distance 100mm */
+	if (val != 100) {
+		vi5300_errmsg("caliboffset unvalid value = %d", val);
+		return count;
+	}
+	if (data->enable) {
+		vi5300_sensor_disable(data);
 	}
 
-	return -EPERM;
+	mutex_lock(&data->work_mutex);
+	vi5300_infomsg("offset calibration start\n");
+
+	/* sensor enable */
+	if (vi5300_sensor_enable(data, 0) != VI5300_ERROR_NONE) {
+		mutex_unlock(&data->work_mutex);
+		return Status;
+	}
+	/* offset_calibration */
+	offset_mark = 1;
+	Status = vi5300_func_tbl->Start_Offset_Calibration(data);
+	if (Status) {
+		data->calib_result = -2;
+		vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_CALIB_RESULT);
+		vi5300_errmsg("offset calib error\n");
+		goto vi5300_in_distance_caliboffset_store_out;
+	}
+	vi5300_infomsg("Offset calibration : cal(%d), ref_tof(%d)\n", data->OffsetData.offset_cal, data->OffsetData.ref_tof);
+	/* save file */
+	data->calib_result = 2;
+	vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_OFFSET);
+	vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_REFTOF);
+	vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_CALIB_RESULT);
+
+	data->offset_config = data->OffsetData.offset_cal;
+	data->reftof_config = data->OffsetData.ref_tof;
+	/* refTof config */
+	Status = vi5300_func_tbl->Config_RefTof_Parameter(data);
+	if (Status) {
+		vi5300_errmsg("config reftof calibration data fail %d\n", Status);
+		goto vi5300_in_distance_caliboffset_store_out;
+	}
+	vi5300_infomsg("offset calib success\n");
+
+vi5300_in_distance_caliboffset_store_out:
+	offset_mark = 0;
+	vi5300_func_tbl->Start_Continuous_Measure(data);
+	mutex_unlock(&data->work_mutex);
+	return count;
 }
 
-static DEVICE_ATTR(in_distance_caliboffset, 0220, NULL, vi5300_in_distance_caliboffset_store);
+static DEVICE_ATTR(in_distance_caliboffset, 0664, NULL, vi5300_in_distance_caliboffset_store);
 
 static ssize_t vi5300_in_distance_calibxtalk_store(struct device *dev,
-				struct device_attribute *attr, const char *buf, size_t count)
+	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	VI5300_Error Status = VI5300_ERROR_NONE;
 	int val = 0;
 
-	if (kstrtoint(buf, 10, &val))
+	if ((data == NULL) || kstrtoint(buf, 10, &val))
 		return -EINVAL;
 
-	if (NULL != data) {
-		/*
-		 * chip_enable
-		 * chip_init
-		 * xtalk_calibration
-		 */
-		mutex_lock(&data->work_mutex);
+	/* Check xtalk calibration test environment : distance 600mm */
+	if (val != 600) {
+		vi5300_errmsg("calibxtalk unvalid value = %d", val);
+		return count;
+	}
+	if (data->enable) {
+		vi5300_sensor_disable(data);
+	}
+	/* when goes here, never go back to api v3.2 */
+	vi5300_switch_api_vfuncs(VI5300_API_VERSION_V3_3);
 
-		/* Check xtalk calibration test environment : distance 600mm */
-		if (val != 600) {
-			vi5300_errmsg("sensor calibxtalk unvalid value = %d", val);
-			mutex_unlock(&data->work_mutex);
-			return count;
-		}
-
-		vi5300_infomsg("sensor xtalk calibration \n");
-		/* chip_enable */
-		if (data->chip_enable == 0) {
-			data->chip_enable = 1;
-			vi5300_enable_irq(data);
-			Status = vi5300_func_tbl->Power_ON(data);
-			if (Status) {
-				vi5300_errmsg("sensor power on error %d.\n", Status);
-				mutex_unlock(&data->work_mutex);
-				return Status;
-			}
-		} else {
-			vi5300_errmsg("already chip enabled!!\n");
-		}
-
-		/* chip_init */
-		Status = vi5300_func_tbl->Chip_Init(data);
-		if (Status) {
-			vi5300_errmsg("sensor chip init error %d.\n", Status);
-			mutex_unlock(&data->work_mutex);
-			return Status;
-		}
-		data->fwdl_status = 1;
-
-		/* xtalk calibration */
-		xtalk_mark = 1;
-		Status = vi5300_func_tbl->Start_XTalk_Calibration(data);
-		mdelay(600);
-		if (Status) {
-			vi5300_errmsg("sensor xtalk calib error %d.\n", Status);
-			mutex_unlock(&data->work_mutex);
-			return Status;
-		}
-		xtalk_mark = 0;
-		vi5300_errmsg("Xtalk calibration : cal(%d), peak(%u), tof(%d) \n", data->XtalkData.xtalk_cal, data->XtalkData.xtalk_peak, data->XtalkData.xtalk_tof);
-		if (data->XtalkData.xtalk_peak == 0 || data->XtalkData.xtalk_tof == 0 || data->XtalkData.xtalk_peak >2500) {
-			vi5300_errmsg("sensor xtalk calib error, exit.\n");
-			mutex_unlock(&data->work_mutex);
-			return -EPERM;
-		}
-
-		/* xtalk save file */
-		vi5300_write_calibration_file(data, 0);
-
-		/* xtalk config */
-		vi5300_infomsg("Xtalk config: %d\n", data->XtalkData.xtalk_cal);
-		data->xtalk_config = data->XtalkData.xtalk_cal;
-		Status = vi5300_func_tbl->Config_XTalk_Parameter(data);
-		if (Status) {
-			vi5300_errmsg("config xtalk calibration data fail %d\n", Status);
-			mutex_unlock(&data->work_mutex);
-			return Status;
-		}
-
+	mutex_lock(&data->work_mutex);
+	vi5300_infomsg("xtalk calibration start\n");
+	if (vi5300_sensor_enable(data, 0) != VI5300_ERROR_NONE) {
 		mutex_unlock(&data->work_mutex);
+		return Status;
+	}
+	mdelay(100);
+
+	/* xtalk calibration */
+	xtalk_mark = 1;
+	Status = vi5300_func_tbl->Start_XTalk_Calibration(data);
+	mdelay(800);
+	if (Status) {
+		vi5300_errmsg("xtalk calib error %d.\n", Status);
+		goto vi5300_in_distance_calibxtalk_store_out;
+	}
+	vi5300_infomsg("Xtalk calibration : cal(%d), peak(%u), maxratio(%d)(0,%d]\n",
+		data->XtalkData.xtalk_cal, data->XtalkData.xtalk_peak,
+		data->XtalkData.xtalk_maxratio, maxratio_limit);
+	if (data->XtalkData.xtalk_peak == 0 ||
+		data->XtalkData.xtalk_maxratio <= 0 ||
+		data->XtalkData.xtalk_maxratio > maxratio_limit) {
+		data->calib_result = -1;
+		vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_CALIB_RESULT);
+		vi5300_errmsg("xtalk calib error, exit! (maxration limit is %d)\n", maxratio_limit);
+		goto vi5300_in_distance_calibxtalk_store_out;
 	}
 
-	return -EPERM;
+	data->calib_result = 1;
+	vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_XTALK);
+	vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_MAXRATIO);
+	vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_PEAK);
+	vi5300_write_calibration_file(data, VI5300_WRITE_CALIB_FILE_TYEP_CALIB_RESULT);
+
+	/* xtalk config */
+	data->XtalkConfig.xtalk_config = data->XtalkData.xtalk_cal;
+	data->XtalkConfig.maxratio = data->XtalkData.xtalk_maxratio;
+	Status = vi5300_func_tbl->Config_XTalk_Parameter(data);
+	if (Status) {
+		vi5300_errmsg("config xtalk calibration data fail %d\n", Status);
+		goto vi5300_in_distance_calibxtalk_store_out;
+	}
+	vi5300_infomsg("xtalk calib success\n");
+
+vi5300_in_distance_calibxtalk_store_out:
+	xtalk_mark = 0;
+	vi5300_func_tbl->Start_Continuous_Measure(data);
+	mutex_unlock(&data->work_mutex);
+	return count;
 }
 
-static DEVICE_ATTR(in_distance_calibxtalk, 0220, NULL, vi5300_in_distance_calibxtalk_store);
+static DEVICE_ATTR(in_distance_calibxtalk, 0664, NULL, vi5300_in_distance_calibxtalk_store);
 
 static ssize_t vi5300_xtalk_data_read(struct file *filp,
 	struct kobject *kobj, struct bin_attribute *attr,
@@ -972,6 +1049,7 @@ static ssize_t vi5300_xtalk_data_read(struct file *filp,
 	struct device *dev = container_of(kobj, struct device, kobj);
 	struct vi5300_data *data = dev_get_drvdata(dev);
 	void *src = (void *) &(data->XtalkData);
+	int rc = 0;
 
 	mutex_lock(&data->work_mutex);
 	if (!data->chip_enable) {
@@ -983,6 +1061,14 @@ static ssize_t vi5300_xtalk_data_read(struct file *filp,
 	if (count > sizeof(struct VI5300_XTALK_Calib_Data))
 		count = sizeof(struct VI5300_XTALK_Calib_Data);
 	memcpy(buf, src, count);
+	data->XtalkConfig.xtalk_config = data->XtalkData.xtalk_cal;
+	data->XtalkConfig.maxratio = data->XtalkData.xtalk_maxratio;
+	rc = vi5300_func_tbl->Config_XTalk_Parameter(data);
+	if (rc) {
+		vi5300_errmsg("config xtalk calibration data fail %d", rc);
+		mutex_unlock(&data->work_mutex);
+		return rc;
+	}
 	mutex_unlock(&data->work_mutex);
 
 	return count;
@@ -1009,10 +1095,13 @@ static ssize_t vi5300_xtalk_data_write(struct file *filp,
 	if (count != sizeof(struct VI5300_XTALK_Calib_Data))
 		goto invalid;
 
-	if(data->enable_debug)
-		vi5300_errmsg("xtalk config: %d\n", xtalk_data->xtalk_cal);
+	if (data->enable_debug) {
+		vi5300_infomsg("xtalk config: %d\n", xtalk_data->xtalk_cal);
+		vi5300_infomsg("xtalk maxratio: %d\n", xtalk_data->xtalk_maxratio);
+	}
 
-	data->xtalk_config = xtalk_data->xtalk_cal;
+	data->XtalkConfig.xtalk_config = xtalk_data->xtalk_cal;
+	data->XtalkConfig.maxratio = xtalk_data->xtalk_maxratio;
 	rc = vi5300_func_tbl->Config_XTalk_Parameter(data);
 	if (rc) {
 		vi5300_errmsg("config xtalk calibration data fail %d", rc);
@@ -1051,6 +1140,7 @@ static ssize_t vi5300_offset_data_read(struct file *filp,
 	if (count > sizeof(struct VI5300_OFFSET_Calib_Data))
 		count = sizeof(struct VI5300_OFFSET_Calib_Data);
 	memcpy(buf, src, count);
+	data->offset_config = data->OffsetData.offset_cal;
 	mutex_unlock(&data->work_mutex);
 
 	return count;
@@ -1069,7 +1159,7 @@ static ssize_t vi5300_offset_data_write(struct file *filp,
 	mutex_lock(&data->work_mutex);
 	if (!data->chip_enable) {
 		rc = -EBUSY;
-		vi5300_errmsg("can't set calib data while disable sensor\n");
+		vi5300_infomsg("can't set calib data while disable sensor\n");
 		goto error;
 	}
 
@@ -1077,7 +1167,7 @@ static ssize_t vi5300_offset_data_write(struct file *filp,
 		goto invalid;
 
 	if (data->enable_debug)
-		vi5300_errmsg("offset config: %d\n", offset_data->offset_cal);
+		vi5300_infomsg("offset config: %d\n", offset_data->offset_cal);
 
 	data->offset_config = offset_data->offset_cal;
 	mutex_unlock(&data->work_mutex);
@@ -1114,8 +1204,8 @@ static ssize_t vi5300_reftof_data_write(struct file *filp,
 	if (count != sizeof(struct VI5300_OFFSET_Calib_Data))
 		goto invalid;
 
-	if(data->enable_debug)
-		vi5300_errmsg("reftof config: %d\n", offset_data->ref_tof);
+	if (data->enable_debug)
+		vi5300_infomsg("reftof config: %d\n", offset_data->ref_tof);
 
 	data->reftof_config = offset_data->ref_tof;
 	rc = vi5300_func_tbl->Config_RefTof_Parameter(data);
@@ -1141,6 +1231,8 @@ static struct attribute *vi5300_attributes[] = {
 	&dev_attr_chip_enable.attr,
 	&dev_attr_enable_debug.attr,
 	&dev_attr_chip_init.attr,
+	&dev_attr_period.attr,
+	&dev_attr_api_version.attr,
 	&dev_attr_capture.attr,
 	&dev_attr_xtalk_calib.attr,
 	&dev_attr_offset_calib.attr,
@@ -1151,6 +1243,7 @@ static struct attribute *vi5300_attributes[] = {
 	&dev_attr_batch.attr,
 	&dev_attr_in_distance_caliboffset.attr,
 	&dev_attr_in_distance_calibxtalk.attr,
+	&dev_attr_maxratio_limit.attr,
 	NULL,
 };
 
@@ -1187,9 +1280,11 @@ static struct bin_attribute vi5300_reftof_data_attr = {
 	.size = sizeof(struct VI5300_OFFSET_Calib_Data),
 	.write = vi5300_reftof_data_write,
 };
-int Gflag = 0;
+
 static irqreturn_t vi5300_irq_handler(int vec, void *info)
 {
+	int16_t millimeter, api_version;
+	static uint32_t irq_counter = 0;
 	struct vi5300_data *data = (struct vi5300_data *)info;
 	VI5300_Error Status = VI5300_ERROR_NONE;
 #ifdef VI5300_IIO
@@ -1203,6 +1298,7 @@ static irqreturn_t vi5300_irq_handler(int vec, void *info)
 	if (!data || !data->fwdl_status)
 		return IRQ_HANDLED;
 
+	api_version = vi5300_api_get_version_value();
 	if (data->irq == vec) {
 		if (xtalk_mark) {
 			Status = vi5300_func_tbl->Get_XTalk_Parameter(data);
@@ -1217,27 +1313,38 @@ static irqreturn_t vi5300_irq_handler(int vec, void *info)
 				vi5300_errmsg("%d : Status = %d\n" , __LINE__, Status);
 				return IRQ_HANDLED;
 			}
-			Gflag =! Gflag;
+			irq_counter++;
 #ifdef VI5300_INPUT
-			input_report_abs(data->input_dev, ABS_HAT1X, data->Rangedata.millimeter);
+			if (api_version == VI5300_API_VERSION_V3_2) {
+				millimeter = data->Rangedata.millimeter;
+			} else {
+				millimeter = data->Rangedata.RangeTof;
+			}
+			input_report_abs(data->input_dev, ABS_HAT1X, millimeter);
 			input_report_abs(data->input_dev, ABS_HAT1Y, data->Rangedata.confidence);
-			input_report_abs(data->input_dev, ABS_HAT2Y, Gflag);
+			input_report_abs(data->input_dev, ABS_HAT2Y, 0);
 			input_report_abs(data->input_dev, ABS_BRAKE, data->Rangedata.status);
 			input_sync(data->input_dev);
 #elif defined VI5300_IIO
 			if (iio_buffer_enabled(data->indio_dev)) {
-				scan.chan = data->Rangedata.millimeter;
+				if (api_version == VI5300_API_VERSION_V3_2) {
+					scan.chan = data->Rangedata.millimeter;
+				} else {
+					scan.chan = data->Rangedata.RangeTof;
+				}
+				millimeter = scan.chan;
 				iio_push_to_buffers_with_timestamp(data->indio_dev,
-								   &scan,
-								   ktime_get_boottime_ns());
+					&scan, ktime_get_boottime_ns());
 			}
 #endif
+			if (data->enable_debug) {
+				vi5300_infomsg("tof millimeter=%d, irqcnt=%d, api_version=%d\n",
+					millimeter, irq_counter, api_version);
+			}
+			if (irq_counter % 100 == 0) {
+				vi5300_infomsg("tof irqcnt=%d, api_version=%d\n", irq_counter, api_version);
+			}
 		}
-		if(xtalk_mark)
-		{
-			xtalk_mark = 0;
-		}
-
 	}
 	return IRQ_HANDLED;
 }
@@ -1247,6 +1354,7 @@ static int vi5300_open(struct inode *inode, struct file *file)
 	return 0;
 }
 
+#ifdef VI5300_USING_IO_CTRL
 static long vi5300_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	long rc=0;
@@ -1280,6 +1388,19 @@ static long vi5300_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			data->fwdl_status = 1;
 			mutex_unlock(&data->work_mutex);
 			break;
+		case VI5300_IOCTL_PERIOD:
+			mutex_lock(&data->work_mutex);
+			if (copy_from_user(&(data->period), (uint32_t *)argp, sizeof(uint32_t))) {
+				vi5300_errmsg("%d, GET PERIOD DATA FAILED\n", __LINE__);
+				mutex_unlock(&data->work_mutex);
+				return -EFAULT;
+			}
+			if (data->enable_debug)
+				vi5300_infomsg("period setting: %d\n", data->period);
+			if (vi5300_func_tbl->Set_Period != NULL)
+				vi5300_func_tbl->Set_Period(data, data->period);
+			mutex_unlock(&data->work_mutex);
+			break;
 		case VI5300_IOCTL_XTALK_CALIB:
 			mutex_lock(&data->work_mutex);
 			xtalk_mark = 1;
@@ -1287,26 +1408,39 @@ static long vi5300_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			if (rc != VI5300_ERROR_NONE) {
 				vi5300_errmsg("%d, PERFORM XTALK CALIB FAILED\n", __LINE__);
 				mutex_unlock(&data->work_mutex);
+				xtalk_mark = 0;
 				return -EINVAL;
 			}
-			msleep(600);
+			mdelay(800);
 			if (copy_to_user(( struct VI5300_XTALK_Calib_Data *)argp, &(data->XtalkData),
 				sizeof( struct VI5300_XTALK_Calib_Data))) {
 				vi5300_errmsg("%d, COPY XTALK CALIB DATA FAILED\n", __LINE__);
 				mutex_unlock(&data->work_mutex);
+				xtalk_mark = 0;
 				return -EFAULT;
 			}
 			xtalk_mark = 0;
+			data->XtalkConfig.xtalk_config = data->XtalkData.xtalk_cal;
+			data->XtalkConfig.maxratio = data->XtalkData.xtalk_maxratio;
+			rc = vi5300_func_tbl->Config_XTalk_Parameter(data);
+			if (rc != VI5300_ERROR_NONE) {
+				vi5300_errmsg("%d, AFTER CALIBRATION,CONFIG XTALK PARAMETER FAILED\n", __LINE__);
+				mutex_unlock(&data->work_mutex);
+				return -EINVAL;
+			}
 			mutex_unlock(&data->work_mutex);
 			break;
 		case VI5300_IOCTL_XTALK_CONFIG:
 			mutex_lock(&data->work_mutex);
-			if (copy_from_user(&(data->xtalk_config), (int8_t *)argp, sizeof(int8_t))) {
+			if (copy_from_user(&(data->XtalkConfig),
+				(struct VI5300_XTALK_Config_Data *)argp,
+				sizeof(struct VI5300_XTALK_Config_Data))) {
 				vi5300_errmsg("%d, GET XTALK CALIB DATA FAILED\n", __LINE__);
 				mutex_unlock(&data->work_mutex);
 				return -EFAULT;
 			}
-			vi5300_dbgmsg("xtalk config: %d\n", data->xtalk_config);
+			vi5300_dbgmsg("xtalk config: %d\n", data->XtalkConfig.xtalk_config);
+			vi5300_dbgmsg("xtalk maxratio: %d\n", data->XtalkConfig.maxratio);
 			rc = vi5300_func_tbl->Config_XTalk_Parameter(data);
 			if (rc != VI5300_ERROR_NONE) {
 				vi5300_errmsg("%d, CONFIG XTALK PARAMETER FAILED\n", __LINE__);
@@ -1331,6 +1465,7 @@ static long vi5300_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 				return -EFAULT;
 			}
 			offset_mark = 0;
+			data->offset_config = data->OffsetData.offset_cal;
 			mutex_unlock(&data->work_mutex);
 			break;
 		case VI5300_IOCTL_OFFSET_CONFIG:
@@ -1359,17 +1494,7 @@ static long vi5300_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			}
 			mutex_unlock(&data->work_mutex);
 			break;
-		case VI5300_IOCTL_SINGLE_RANGE:
-			mutex_lock(&data->work_mutex);
-			rc = vi5300_func_tbl->Single_Measure(data);
-			if (rc != VI5300_ERROR_NONE) {
-				vi5300_errmsg("%d, CHIP SINGLE RANGE FAILED\n", __LINE__);
-				mutex_unlock(&data->work_mutex);
-				return -EIO;
-			}
-			mutex_unlock(&data->work_mutex);
-			break;
-		case VI5300_IOCTL_CONTINUOUS_START:
+		case VI5300_IOCTL_START:
 			mutex_lock(&data->work_mutex);
 			rc = vi5300_func_tbl->Start_Continuous_Measure(data);
 			if (rc != VI5300_ERROR_NONE) {
@@ -1379,7 +1504,7 @@ static long vi5300_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			}
 			mutex_unlock(&data->work_mutex);
 			break;
-		case VI5300_IOCTL_GET_DATAS:
+		case VI5300_IOCTL_MZ_DATA:
 			mutex_lock(&data->work_mutex);
 			if (copy_to_user((struct VI5300_Measurement_Data *)argp, &(data->Rangedata),
 				sizeof(struct VI5300_Measurement_Data))) {
@@ -1389,7 +1514,7 @@ static long vi5300_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			}
 			mutex_unlock(&data->work_mutex);
 			break;
-		case VI5300_IOCTL_CONTINUOUS_STOP:
+		case VI5300_IOCTL_STOP:
 			mutex_lock(&data->work_mutex);
 			rc = vi5300_func_tbl->Stop_Continuous_Measure(data);
 			if (rc != VI5300_ERROR_NONE) {
@@ -1416,27 +1541,18 @@ static long vi5300_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	}
 
 	return rc;
-
 }
+#endif
 
 static int vi5300_flush(struct file *file, fl_owner_t id)
 {
 	return 0;
 }
 
-#ifdef CONFIG_COMPAT
-static long vi5300_compat_ioctl(struct file *filp, unsigned int cmd,
-                unsigned long arg)
-{
-	return vi5300_ioctl(filp, cmd, (unsigned long)compat_ptr(arg));
-}
-#endif
-
 static const struct file_operations vi5300_fops = {
 	.owner = THIS_MODULE,
+#ifdef VI5300_USING_IO_CTRL
 	.unlocked_ioctl = vi5300_ioctl,
-#ifdef CONFIG_COMPAT
-	.compat_ioctl = vi5300_compat_ioctl,
 #endif
 	.open = vi5300_open,
 	.flush = vi5300_flush,
@@ -1468,8 +1584,7 @@ static const struct iio_chan_spec vi5300_channels[] = {
 static const int vi5300_scales[] = { 1 };
 
 static int vi5300_read_raw(struct iio_dev *indio_dev,
-			   struct iio_chan_spec const *chan,
-			   int *val, int *val2, long mask)
+	struct iio_chan_spec const *chan, int *val, int *val2, long mask)
 {
 	struct vi5300_data *data = iio_device_get_drvdata(indio_dev);
 
@@ -1492,9 +1607,8 @@ static int vi5300_read_raw(struct iio_dev *indio_dev,
 }
 
 static int vi5300_read_avail(struct iio_dev *indio_dev,
-			     struct iio_chan_spec const *chan,
-			     const int **vals, int *type, int *length,
-			     long mask)
+	struct iio_chan_spec const *chan,
+	const int **vals, int *type, int *length, long mask)
 {
 	switch (mask) {
 	case IIO_CHAN_INFO_SCALE:
@@ -1508,8 +1622,7 @@ static int vi5300_read_avail(struct iio_dev *indio_dev,
 }
 
 static int vi5300_write_raw(struct iio_dev *indio_dev,
-			    struct iio_chan_spec const *chan,
-			    int val, int val2, long mask)
+	struct iio_chan_spec const *chan, int val, int val2, long mask)
 {
 	switch (mask) {
 	case IIO_CHAN_INFO_RAW:
@@ -1532,27 +1645,16 @@ static const struct iio_info vi5300_info = {
 
 static void vi5300_enable_work(struct work_struct *work)
 {
-	struct vi5300_data *data = container_of(work, struct vi5300_data,
-						enable_work);
 	int ret;
+	struct vi5300_data *data;
 
+	data = container_of(work, struct vi5300_data, enable_work);
 	mutex_lock(&data->work_mutex);
-	vi5300_enable_irq(data);
-	ret = vi5300_func_tbl->Power_ON(data);
-	if (ret != VI5300_ERROR_NONE) {
-		vi5300_errmsg("%d, CHIP POWER ON FAILED\n", __LINE__);
+	if (vi5300_sensor_enable(data, 1) != VI5300_ERROR_NONE) {
+		vi5300_errmsg("%d, sensor enable failed\n", __LINE__);
 		mutex_unlock(&data->work_mutex);
 		return;
 	}
-
-	ret = vi5300_func_tbl->Chip_Init(data);
-	if (ret != VI5300_ERROR_NONE) {
-		vi5300_errmsg("%d, CHIP INIT FAILED\n", __LINE__);
-		mutex_unlock(&data->work_mutex);
-		return;
-	}
-	data->fwdl_status = 1;
-
 	ret = vi5300_func_tbl->Start_Continuous_Measure(data);
 	if (ret != VI5300_ERROR_NONE) {
 		vi5300_errmsg("%d, CHIP START RANGE FAILED\n", __LINE__);
@@ -1564,10 +1666,10 @@ static void vi5300_enable_work(struct work_struct *work)
 
 static void vi5300_disable_work(struct work_struct *work)
 {
-	struct vi5300_data *data = container_of(work, struct vi5300_data,
-						disable_work);
 	int ret;
+	struct vi5300_data *data;
 
+	data = container_of(work, struct vi5300_data, disable_work);
 	mutex_lock(&data->work_mutex);
 	ret = vi5300_func_tbl->Stop_Continuous_Measure(data);
 	if (ret != VI5300_ERROR_NONE) {
@@ -1575,15 +1677,7 @@ static void vi5300_disable_work(struct work_struct *work)
 		mutex_unlock(&data->work_mutex);
 		return;
 	}
-
-	vi5300_disable_irq(data);
-	data->fwdl_status = 0;
-	ret = vi5300_func_tbl->Power_OFF(data);
-	if (ret != VI5300_ERROR_NONE) {
-		vi5300_errmsg("%d, CHIP POWER OFF FAILED\n", __LINE__);
-		mutex_unlock(&data->work_mutex);
-		return;
-	}
+	vi5300_sensor_disable(data);
 	mutex_unlock(&data->work_mutex);
 }
 
@@ -1592,7 +1686,6 @@ static int vi5300_buffer_postenable(struct iio_dev *indio_dev)
 	struct vi5300_data *data = iio_device_get_drvdata(indio_dev);
 
 	schedule_work(&data->enable_work);
-
 	return 0;
 }
 
@@ -1601,7 +1694,6 @@ static int vi5300_buffer_predisable(struct iio_dev *indio_dev)
 	struct vi5300_data *data = iio_device_get_drvdata(indio_dev);
 
 	schedule_work(&data->disable_work);
-
 	return 0;
 }
 
@@ -1627,14 +1719,14 @@ static int vi5300_parse_dt(struct device_node *np, struct  vi5300_data *data)
 		vi5300_errmsg("get irq gpio: %d error\n", data->irq_gpio);
 		return -ENODEV;
 	}
-	vi5300_dbgmsg("INT GPIO: %d\n", data->irq_gpio);
+	vi5300_infomsg("INT GPIO: %d\n", data->irq_gpio);
 
 	data->xshut_gpio = of_get_named_gpio_flags(np, "vi5300,xshut-gpio", 0, &flags);
 	if (data->xshut_gpio < 0) {
 		vi5300_errmsg("get xshut gpio: %d error\n",data->xshut_gpio);
 		return -ENODEV;
 	}
-	vi5300_dbgmsg("XSHUT GPIO: %d\n", data->xshut_gpio);
+	vi5300_infomsg("XSHUT GPIO: %d\n", data->xshut_gpio);
 
 	if (!of_property_read_string(np, "vi5300,program-version", &version))
 		data->program_version = version;
@@ -1651,7 +1743,7 @@ static int vi5300_parse_dt(struct device_node *np, struct  vi5300_data *data)
 	return  0;
 }
 
-static int vi5300_setup(struct  vi5300_data *data)
+static int vi5300_setup(struct vi5300_data *data)
 {
 	int rc=0;
 	int irq = 0;
@@ -1675,7 +1767,7 @@ static int vi5300_setup(struct  vi5300_data *data)
 		rc = -EINVAL;
 		goto exit_free_gpio;
 	} else {
-		vi5300_dbgmsg("request irq: %d\n", irq);
+		vi5300_infomsg("request irq: %d\n", irq);
 		rc = request_threaded_irq(irq,  NULL, vi5300_irq_handler,
 			IRQF_TRIGGER_FALLING |IRQF_ONESHOT, "vi5300_interrupt", (void *)data);
 		if (rc) {
@@ -1751,9 +1843,6 @@ static int vi5300_setup(struct  vi5300_data *data)
 		vi5300_errmsg("Failed to register indio dev.");
 		goto iio_reg_err;
 	}
-
-	INIT_WORK(&data->enable_work, vi5300_enable_work);
-	INIT_WORK(&data->disable_work, vi5300_disable_work);
 #endif
 
 	rc = sysfs_create_group(&data->client->dev.kobj, &vi5300_attr_group);
@@ -1786,16 +1875,22 @@ static int vi5300_setup(struct  vi5300_data *data)
 	data->miscdev.minor = MISC_DYNAMIC_MINOR;
 	data->miscdev.name = "vi5300";
 	data->miscdev.fops = &vi5300_fops;
-	if (misc_register(&data->miscdev) != 0){
+	if (misc_register(&data->miscdev) != 0) {
 		vi5300_errmsg("Could not register misc. dev for VI5300 Sensor\n");
 		rc = -ENOMEM;
 		goto misc_register_err;
 	}
-	data->Rangedata.status = 255;
-	data->xtalk_config = 0;
-	data->offset_config = 0;
-	data->reftof_config = 0;
+	data->period = 30;
 	data->enable_debug = 0;
+	data->offset_config = 0;
+	data->XtalkConfig.maxratio = 0;
+	data->Rangedata.RangeStatus = 255;
+	data->XtalkConfig.xtalk_config = 0;
+
+#ifdef VI5300_IIO
+	INIT_WORK(&data->enable_work, vi5300_enable_work);
+	INIT_WORK(&data->disable_work, vi5300_disable_work);
+#endif
 
 	return 0;
 
@@ -1955,9 +2050,9 @@ static void  __exit vi5300_exit(void)
 	i2c_del_driver(&vi5300_driver);
 }
 
-module_init(vi5300_init);
+late_initcall(vi5300_init);
 module_exit(vi5300_exit);
 
-MODULE_AUTHOR("William.li<william.li@vidar.ai>");
+MODULE_AUTHOR("Wang Wenying");
 MODULE_DESCRIPTION("VI5300 FlightSense TOF  sensor Driver");
 MODULE_LICENSE("GPL");

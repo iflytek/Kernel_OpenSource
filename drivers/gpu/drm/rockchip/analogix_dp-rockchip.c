@@ -6,6 +6,7 @@
  * Author: Andy Yan <andy.yan@rock-chips.com>
  *         Yakir Yang <ykk@rock-chips.com>
  *         Jeff Chen <jeff.chen@rock-chips.com>
+ * Copyright (C) 2022-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/component.h>
@@ -28,15 +29,17 @@
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
-#include <linux/delay.h>  // add by zhaosheng
+#include <linux/delay.h>
 
+#ifdef CONFIG_CTG30
 #include <linux/i2c.h>
 #include <drm/drm_edid.h>
+#endif
 
 #include "rockchip_drm_drv.h"
 #include "rockchip_drm_vop.h"
 
-#include "../bridge/analogix/analogix_dp_core.h" // add by zhaosheng
+#include "../bridge/analogix/analogix_dp_core.h"
 
 #define PSR_WAIT_LINE_FLAG_TIMEOUT_MS	100
 
@@ -487,7 +490,6 @@ static struct drm_encoder_helper_funcs rockchip_dp_encoder_helper_funcs = {
 	.atomic_check = rockchip_dp_drm_encoder_atomic_check,
 };
 
-// add by zhaosheng
 static int reg = 0;
 static char map[] = {0x50, 0x41, 0x52, 0x41, 0x41, 0x55, 0x58, 0x2D, 0x52, 0x45, 0x47};
 static ssize_t dpcd_show(struct device *dev,
@@ -515,7 +517,7 @@ static ssize_t dpcd_show(struct device *dev,
 	return len;
 }
 
-//add by yanglin for get one & two product_id
+#ifdef CONFIG_CTG30
 static ssize_t product_id_show(struct device *dev,
                   struct device_attribute *attr,
                   char *buf)
@@ -526,7 +528,7 @@ static ssize_t product_id_show(struct device *dev,
 	return sprintf(buf,"0x%x\n",dp->adp->product_id);
 }
 static DEVICE_ATTR_RO(product_id);
-//add end
+#endif
 
 static int symbol_err = 0;
 static ssize_t dpcd_store(struct device *dev,
@@ -655,7 +657,6 @@ static void dpcd_create_device_node(struct device *dev)
     device_create_file(dev, &dev_attr_dpcd);
     device_create_file(dev, &dev_attr_symbol_err);
 }
-// add end
 
 static int rockchip_dp_of_probe(struct rockchip_dp_device *dp)
 {
@@ -776,7 +777,7 @@ static const struct component_ops rockchip_dp_component_ops = {
 	.unbind = rockchip_dp_unbind,
 };
 
-//add by yanglin to add product_id node
+#ifdef CONFIG_CTG30
 static struct attribute *rockchip_dp_attrs[] = {
 	&dev_attr_product_id.attr,
 	NULL
@@ -799,7 +800,7 @@ static int rockchip_dp_sysfs_add(struct rockchip_dp_device *dp)
 
 	return 0;
 }
-//add end
+#endif
 
 static int rockchip_dp_probe(struct platform_device *pdev)
 {
@@ -876,15 +877,15 @@ static int rockchip_dp_probe(struct platform_device *pdev)
 		secondary->plat_data.split_mode = true;
 	}
 
-	dpcd_create_device_node(dev); // add by zhaosheng
+	dpcd_create_device_node(dev);
 	device_property_read_u32(dev, "min-refresh-rate", &dp->min_refresh_rate);
 	device_property_read_u32(dev, "max-refresh-rate", &dp->max_refresh_rate);
 
-//add by yanglin to add product_id node
+#ifdef CONFIG_CTG30
 	ret = rockchip_dp_sysfs_add(dp);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to add sysfs");
-//add end
+#endif
 
 	ret = component_add(dev, &rockchip_dp_component_ops);
 	if (ret)

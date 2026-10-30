@@ -1,6 +1,7 @@
 /******************************************************************************
  *
  * Copyright(c) 2007 - 2023 Realtek Corporation.
+ * Copyright(C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of version 2 of the GNU General Public License as
@@ -194,7 +195,7 @@ sint	_rtw_init_mlme_priv(_adapter *padapter)
 #if defined(CONFIG_RTW_WNM) || defined(CONFIG_RTW_80211K)
 	rtw_roam_nb_info_init(padapter);
 	pmlmepriv->ch_cnt = 0;
-#endif	
+#endif
 #endif
 #endif
 
@@ -1218,7 +1219,7 @@ int is_same_network(WLAN_BSSID_EX *src, WLAN_BSSID_EX *dst)
 	d_cap = le16_to_cpu(d_cap);
 
 	/* Wi-Fi driver doesn't consider the situation of BCN and ProbRsp sent from the same hidden AP,
-	  * it considers these two packets are sent from different AP. 
+	  * it considers these two packets are sent from different AP.
 	  * Therefore, the scan queue may store two scan results of the same hidden AP, likes below.
 	  *
 	  *  index            bssid              ch    RSSI   SdBm  Noise   age          flag             ssid
@@ -3226,7 +3227,7 @@ void rtw_join_timeout_handler(void *ctx)
 	_rtw_spinlock_bh(&pmlmepriv->lock);
 #ifdef CONFIG_STA_CMD_DISPR
 	if (check_fwstate(pmlmepriv, WIFI_UNDER_LINKING) == _TRUE || adapter->connect_token)
-		rtw_connect_abort(adapter);
+		rtw_connect_abort(adapter, true);
 #endif /* CONFIG_STA_CMD_DISPR */
 #ifdef CONFIG_LAYER2_ROAMING
 	if (rtw_to_roam(adapter) > 0) { /* join timeout caused by roaming */
@@ -3287,7 +3288,7 @@ void rtw_join_timeout_handler(void *ctx)
 void rtw_mlme_reset_auto_scan_int(_adapter *adapter, u8 *reason)
 {
 #if defined(CONFIG_RTW_MESH) && defined(CONFIG_DFS_MASTER)
-#if CONFIG_RTW_MESH_OFFCH_CAND 
+#if CONFIG_RTW_MESH_OFFCH_CAND
 	struct rf_ctl_t *rfctl = adapter_to_rfctl(adapter);
 #endif
 #endif
@@ -3645,7 +3646,7 @@ static void collect_traffic_statistics(_adapter *padapter)
 	dynamic_napi_th_chk (padapter);
 #endif /* CONFIG_RTW_NAPI_DYNAMIC */
 #endif
-	
+
 }
 
 static void rtw_accumulate_fa_count(struct dvobj_priv *dvobj)
@@ -3859,10 +3860,10 @@ static int rtw_check_roaming_candidate(struct mlme_priv *mlme
 	}
 
 #ifdef CONFIG_RTW_WNM
-	if (rtw_wnm_btm_diff_bss(adapter) && 
+	if (rtw_wnm_btm_diff_bss(adapter) &&
 		rtw_wnm_btm_roam_candidate(adapter, competitor)) {
 		goto update;
-	}	
+	}
 #endif
 #endif
 
@@ -4901,7 +4902,7 @@ unsigned int rtw_restructure_ht_ie(_adapter *padapter,
 				}
 			}
 			/* IOT issue : AP TP-Link WDR6500 */
-			if(oper_bw == CHANNEL_WIDTH_40){ 
+			if(oper_bw == CHANNEL_WIDTH_40){
 				p = rtw_get_ie(in_ie, WLAN_EID_HT_CAP, &ielen, in_len);
 				if (p && ielen == HT_CAP_IE_LEN) {
 					oper_bw = GET_HT_CAP_ELE_CHL_WIDTH(p + 2)  ? CHANNEL_WIDTH_40 : CHANNEL_WIDTH_20;
@@ -5816,10 +5817,13 @@ void dump_arp_pkt(void *sel, u8 *da, u8 *sa, u8 *arp, bool tx)
 
 #ifdef CONFIG_STA_CMD_DISPR
 /* software setting top half for connect abort */
-static void _connect_abort_sw_top_half(struct _ADAPTER *a)
+static void _connect_abort_sw_top_half(struct _ADAPTER *a, bool isFromJoinTimeout)
 {
+	RTW_WARN("[ZH] " FUNC_ADPT_FMT ": cancel link timer \n", FUNC_ADPT_ARG(a));
 	cancel_link_timer(&a->mlmeextpriv);
-	cancel_assoc_timer(&a->mlmepriv);
+	//cancel_assoc_timer(&a->mlmepriv);
+	RTW_WARN("[ZH] " FUNC_ADPT_FMT ": cancel assoc timer \n", FUNC_ADPT_ARG(a));
+	if(isFromJoinTimeout == false) cancel_assoc_timer(&a->mlmepriv);
 	a->mlmeextpriv.join_abort = 1;
 }
 
@@ -6109,7 +6113,7 @@ static enum phl_mdl_ret_code _connect_abort(void* dispr, void *priv)
 	}
 	_rtw_spinunlock_bh(&a->connect_st_lock);
 
-	_connect_abort_sw_top_half(a);
+	_connect_abort_sw_top_half(a, false);
 	if (inner_abort) {
 		/* ref: rtw_join_timeout_handler() */
 		_rtw_spinlock_bh(&a->mlmepriv.lock);
@@ -6608,7 +6612,7 @@ exit:
 	return status;
 }
 
-void rtw_connect_abort(struct _ADAPTER *a)
+void rtw_connect_abort(struct _ADAPTER *a, bool isFromJoinTimeout)
 {
 	struct dvobj_priv *d = adapter_to_dvobj(a);
 	enum rtw_phl_status status;
@@ -6626,18 +6630,23 @@ void rtw_connect_abort(struct _ADAPTER *a)
 	a->connect_abort = true;
 	_rtw_spinunlock_bh(&a->connect_st_lock);
 
+	RTW_WARN("[ZH] " FUNC_ADPT_FMT ": cancel start \n", FUNC_ADPT_ARG(a));
 	status = rtw_phl_cancel_cmd_token(GET_PHL_INFO(d),
 					  a->connect_bidx,
 					  &a->connect_token);
-
+	RTW_WARN("[ZH] " FUNC_ADPT_FMT ": status(0x%x)\n", FUNC_ADPT_ARG(a), status);
 	a->connect_token = 0;
 	if (status != RTW_PHL_STATUS_SUCCESS) {
 		RTW_ERR(FUNC_ADPT_FMT ": cancel_cmd_token fail(0x%x)!\n",
 			FUNC_ADPT_ARG(a), status);
 		/* Cancel fail, and something needed to be handled by self */
 		/* Release connect resource (software) */
-		_connect_abort_sw_top_half(a);
+		//_connect_abort_sw_top_half(a);
+		RTW_WARN("[ZH] " FUNC_ADPT_FMT ": start sw top half \n", FUNC_ADPT_ARG(a));
+		_connect_abort_sw_top_half(a, isFromJoinTimeout);
+		RTW_WARN("[ZH] " FUNC_ADPT_FMT ": cancel sw top half success \n", FUNC_ADPT_ARG(a));
 		_connect_abort_sw_bottom_half(a);
+		RTW_WARN("[ZH] " FUNC_ADPT_FMT ": cancel sw bottom half success \n", FUNC_ADPT_ARG(a));
 
 		_rtw_spinlock_bh(&a->connect_st_lock);
 		a->connect_state = CONNECT_ST_IDLE;
@@ -6691,7 +6700,8 @@ int rtw_connect_abort_wait(struct _ADAPTER *a)
 			_rtw_spinlock_bh(&a->connect_st_lock);
 			break;
 		}
-		rtw_connect_abort(a);
+		//rtw_connect_abort(a);
+		rtw_connect_abort(a, false);
 		rtw_msleep_os(1);
 
 		_rtw_spinlock_bh(&a->connect_st_lock);

@@ -3,6 +3,7 @@
  * Driver for aw9110 I2C GPIO expanders
  *
  * Copyright (c) 2021 Rockchip Electronics Co. Ltd.
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 #include <linux/gpio/driver.h>
 #include <linux/i2c.h>
@@ -17,12 +18,6 @@
 #include <linux/spinlock.h>
 #include <linux/of_gpio.h>
 #include <linux/delay.h>
-
-
-
-
-#define IFLYTEK_AW9110_LED_EN 1 //add by lifeizhu 20220626 begin
-
 
 #define REG_INPUT_P0        0x00
 #define REG_INPUT_P1        0x01
@@ -90,10 +85,6 @@ struct aw9110 {
 	int (*write)(struct i2c_client *client, u8 reg, u8 data);
 	int (*read)(struct i2c_client *client, u8 reg);
 };
-
-
-//add by lifeizhu 20220626 begin
-#if IFLYTEK_AW9110_LED_EN
 
 typedef enum
 {
@@ -175,10 +166,10 @@ static void aw9110_led_set_normal_mode(struct aw9110 *gpio, AW9110_LED_STATUS le
 
 	gpio->write(gpio->client, REG_EN_BREATH, 0x00);//0x14 disable breath mode
 	val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
-	printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
+	//printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
 	gpio->write(gpio->client, REG_CONFIG_P1, (val&(~0x07)));//0x05 enable out0-2 blink mode
 	val = gpio->read(gpio->client, REG_CONFIG_P1);//0x05: read blink mode
-	printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
+	//printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
 
 	switch (led_color_val)
 	{
@@ -254,7 +245,7 @@ static void aw9110_led_set_flash_mode(struct aw9110 *gpio, AW9110_LED_STATUS led
 	//printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
 
 	val = gpio->read(gpio->client, REG_CTRL);
-	printk("%s: read REG_CTRL(0x11): 0x%02x\n", __func__, val);
+	//printk("%s: read REG_CTRL(0x11): 0x%02x\n", __func__, val);
 
 	flash_val = aw9110_led_brightness / 64;//根据亮度值，blink和smart fade模式亮度分为四档
 	if (0 == flash_val)//11: 0-10mA
@@ -283,10 +274,10 @@ static void aw9110_led_set_all_led_mode(struct aw9110 *gpio, AW9110_LED_STATUS l
 
 			gpio->write(gpio->client, REG_EN_BREATH, 0x00);//0x14 disable breath mode
 			val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
-			printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
+			//printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
 			gpio->write(gpio->client, REG_CONFIG_P1, (val&(~0x07)));//0x05 enable out0-2 blink mode
 			val = gpio->read(gpio->client, REG_CONFIG_P1);//0x05: read blink mode
-			printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
+			//printk("%s: blink mode(0x05): 0x%02x\n", __func__, val);
 
 			aw9110_led_set_brightness(gpio, aw9110_led_brightness, aw9110_led_brightness, aw9110_led_brightness);//red, gree, blue
 			break;
@@ -297,7 +288,7 @@ static void aw9110_led_set_all_led_mode(struct aw9110 *gpio, AW9110_LED_STATUS l
 
 			gpio->write(gpio->client, REG_EN_BREATH, 0x00);//0x14 disable breath mode
 			val = gpio->read(gpio->client, REG_EN_BREATH);//0x14: read breath mode
-			printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
+			//printk("%s: breath mode(0x14): 0x%02x\n", __func__, val);
 
 			aw9110_led_set_brightness(gpio, aw9110_led_brightness, aw9110_led_brightness, aw9110_led_brightness);//red, gree, blue
 			break;
@@ -421,13 +412,6 @@ static void aw9110_led_node_uninit(void)
 		kobject_put(aw9110_led_kobj);
 	}
 }
-
-
-#endif
-//add by lifeizhu 20220626 end
-
-
-
 
 static int aw9110_i2c_write_le8(struct i2c_client *client, u8 reg, u8 data)
 {
@@ -770,12 +754,8 @@ static int aw9110_probe(struct i2c_client *client,
 	if (status < 0)
 		goto fail;
 
-//add by lifeizhu begin
-#if IFLYTEK_AW9110_LED_EN
 	aw9110_led_gpio = gpio;
 	aw9110_led_node_init();
-#endif
-//add by lifeizhu end
 
 	dev_err(&client->dev, "probed\n");
 
@@ -792,11 +772,7 @@ static int aw9110_remove(struct i2c_client *client)
 {
 	int status = 0;
 
-//add by lifeizhu begin
-#if IFLYTEK_AW9110_LED_EN
 	aw9110_led_node_uninit();
-#endif
-//add by lifeizhu end
 
 	dev_dbg(&client->dev, "remove\n");
 
@@ -833,7 +809,7 @@ static int aw9110_pm_resume(struct device *dev)
 	gpio->write(gpio->client, REG_INT_P1, ((~gpio->irq_enabled) >> 0)&0x0F);
 	gpio->write(gpio->client, REG_INT_P0, ((~gpio->irq_enabled) >> 4)&0x3F);
 
-	aw9110_led_set(aw9110_led_gpio, aw9110_led_color_value);//modified by lifeizhu 20220923
+	aw9110_led_set(aw9110_led_gpio, aw9110_led_color_value);
 
 	return 0;
 }

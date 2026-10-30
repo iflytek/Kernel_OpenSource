@@ -4,6 +4,7 @@
  *
  * Copyright © 1999-2010 David Woodhouse <dwmw2@infradead.org>
  * Copyright © 2000-2003 Nicolas Pitre <nico@fluxnic.net>
+ * Copyright © 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/fs.h>
@@ -164,8 +165,10 @@ static int do_cached_write (struct mtdblk_dev *mtdblk, unsigned long pos,
 			}
 
 			/* write data to our local cache */
-			memcpy (mtdblk->cache_data + offset, buf, size);
-			mtdblk->cache_state = STATE_DIRTY;
+			if (memcmp(mtdblk->cache_data + offset, buf, size)) {
+				mtdblk->cache_state = STATE_DIRTY;
+				memcpy(mtdblk->cache_data + offset, buf, size);
+			}
 		}
 
 		buf += size;

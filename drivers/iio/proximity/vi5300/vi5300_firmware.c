@@ -17,27 +17,43 @@
 #include <linux/kernel.h>
 #include <linux/firmware.h>
 
+#include "vi5300_api.h"
 #include "vi5300_firmware.h"
+
+#define API_V32_FW_NAME "VI5300_Firmware_R03_V5.9.bin"
+#define API_V33_FW_NAME "VI5300_Firmware_R03_V5.28.bin"
 
 uint8_t Firmware[FIRMWARE_NUM];
 
 uint32_t LoadFirmware(VI5300_DEV dev)
 {
 	const struct firmware *vi5300_firmware;
-	const char *fw_name = "VI5300_Firmware_R03_V5.9.bin";
+	char *fw_name;
 	uint32_t data_size;
-	int err;
+	int err, version = -1;
 
-	err = request_firmware(&vi5300_firmware, fw_name, dev->dev);
-	if (err  || !vi5300_firmware)
-	{
+	version = vi5300_api_get_version_value();
+	if (version == VI5300_API_VERSION_V3_2) {
+		fw_name = API_V32_FW_NAME;
+	} else {
+		fw_name = API_V33_FW_NAME;
+	}
+	vi5300_infomsg("selects %s\n", (const char *)fw_name);
+
+	err = request_firmware(&vi5300_firmware, (const char *)fw_name, dev->dev);
+	if (err) {
+		vi5300_errmsg("Firmware version err!\n");
+		return -1;
+	}
+
+	if (err || !vi5300_firmware) {
 		vi5300_errmsg("Firmware request failed!\n");
 		return err;
 	} else {
-		vi5300_dbgmsg("Firmware request succeeded!\n");
+		vi5300_infomsg("Firmware request succeeded!\n");
 	}
 	data_size = (uint32_t)vi5300_firmware->size;
-	vi5300_dbgmsg("vi5300_firmware size:%d\n", data_size);
+	vi5300_infomsg("vi5300_firmware size:%d\n", data_size);
 
 	memcpy(Firmware, vi5300_firmware->data, vi5300_firmware->size);
 	release_firmware(vi5300_firmware);

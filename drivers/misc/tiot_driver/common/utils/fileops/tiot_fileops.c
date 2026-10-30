@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT file ops. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-04-13, Create file. \n
  */
@@ -16,6 +16,8 @@
 #ifdef CONFIG_FILE_BY_ARRAY
 tiot_file *tiot_file_open(const tiot_file_path *path, const char *file_name, int flags, int mode)
 {
+    unsigned int i;
+    const tiot_file *file_list;
     /* 非只读文件 */
     tiot_unused(mode);
     if (flags != OSAL_O_RDONLY) {
@@ -27,9 +29,8 @@ tiot_file *tiot_file_open(const tiot_file_path *path, const char *file_name, int
         return NULL;
     }
 
-    const tiot_file *file_list = path->file_list;  /* 文件数组生成保证不为NULL. */
-    const unsigned int file_num = path->file_num;
-    for (unsigned int i = 0; i < file_num; i++) {
+    file_list = path->file_list;  /* 文件数组生成保证不为NULL. */
+    for (i = 0; i < path->file_num; i++) {
         if (strcmp(file_list->name, file_name) == 0) {
             return (tiot_file *)file_list;
         }
@@ -40,6 +41,9 @@ tiot_file *tiot_file_open(const tiot_file_path *path, const char *file_name, int
 
 int tiot_file_read(tiot_file *filp, char *buf, unsigned long size, int offset)
 {
+    uint32_t remain_size;
+    uint32_t copy_size;
+    int ret;
     if (buf == NULL) {
         return -1;
     }
@@ -49,13 +53,13 @@ int tiot_file_read(tiot_file *filp, char *buf, unsigned long size, int offset)
         return -1;
     }
 
-    uint32_t remain_size = filp->len - offset;
-    uint32_t copy_size = size > remain_size ? remain_size : size;
+    remain_size = filp->len - offset;
+    copy_size = size > remain_size ? remain_size : size;
     if (copy_size == 0) {
         /* 处于文件末尾 */
         return 0;
     }
-    int ret = memcpy_s(buf, copy_size, &filp->data[offset], copy_size);
+    ret = memcpy_s(buf, copy_size, &filp->data[offset], copy_size);
     if (ret != EOK) {
         return -1;
     }

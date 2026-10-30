@@ -576,11 +576,15 @@ config PWM_ZX
 	  To compile this driver as a module, choose M here: the module
 	  will be called pwm-zx.
 
-# modified by wbw begin
 config MOTOR_STSPIN220
 	tristate "MOTOR_STSPIN220 PWM support"
 	help
 	  Generic PWM  driver for motor.
-# modified by wbw end
+
+config MOTOR_STSPIN220_CYCLE_NS_100000
+	bool "motor stspin220 set cycle 100000ns"
+	default n
+	help
+	  motor stspin220 set cycle 100000ns
 
 endif

@@ -406,50 +406,12 @@ static ssize_t ak09973_enable_show(struct device *dev,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
 }
 
-#ifdef CONFIG_IFLYTEK_HARDWARE_CHECK
-static int g_ak09973_hardware_check_flag = -1;
-
-static void ak09973_file_store(int data)
-{
-
-	struct file *pfile = NULL;
-	int err,nwrite = 0;
-	loff_t pos = 0;
-	int count = 0;
-
-	pfile = filp_open("/mnt/vendor/productinfo/sensor_calibration_data/hw_check/liftsensor_check_two", O_WRONLY | O_TRUNC, 0666);
-	if (IS_ERR(pfile)) {
-		err = PTR_ERR(pfile);
-		printk("%s open file error=%d\n",__func__, err);
-		return;
-	}
-
-	count =1;
-	if(data == 0)
-		nwrite = kernel_write(pfile, "0", count,&pos);
-	else
-		nwrite = kernel_write(pfile, "1", count,&pos);
-
-	if (nwrite < 0) {
-		printk("%s nwrite=%d\n", __func__, nwrite);
-	}
-
-	if (pfile)
-		filp_close(pfile, NULL);
-
-}
-#endif
-
 static ssize_t ak09973_enable_store(struct device *dev,
 		struct device_attribute *attr,
 		const char *buf, size_t size)
 {
 	unsigned long val;
 	struct type_device_data *akm_ak09973 = NULL;
-#ifdef CONFIG_IFLYTEK_HARDWARE_CHECK
-	uint8_t reg_wia[AK09973_WIA_SIZE];
-	int ret;
-#endif
 
 	if ((dev == NULL) || (attr == NULL) || (buf == NULL)) {
 		return -EINVAL;
@@ -471,26 +433,6 @@ static ssize_t ak09973_enable_store(struct device *dev,
 	mutex_lock(&akm_ak09973->val_mutex);
 	akm_ak09973->enable_flag = (val == 0) ? false : true;
 	mutex_unlock(&akm_ak09973->val_mutex);
-
-#ifdef CONFIG_IFLYTEK_HARDWARE_CHECK
-	if(akm_ak09973->enable_flag == true)
-	{
-
-		ret = i2c_smbus_read_i2c_block_data(akm_ak09973->i2c, AK09973_REG_WIA_ADDR, AK09973_WIA_SIZE, reg_wia);
-		if (ret < 0) {
-
-			if(g_ak09973_hardware_check_flag!= -1)
-				ak09973_file_store(1);
-			g_ak09973_hardware_check_flag = -1;
-
-		}else{
-
-			if(g_ak09973_hardware_check_flag!= 0)
-				ak09973_file_store(0);
-			g_ak09973_hardware_check_flag = 0;
-		}
-	}
-#endif
 
 	ak09973_enable_set(akm_ak09973);
 
@@ -703,18 +645,6 @@ static void remove_sysfs_interfaces(struct type_device_data *akm_ak09973)
 	return;
 }
 
-
-static int16_t check_data_overflow_in_q16(int16_t data_val)
-{
-	if (data_val >= AK09973_SCALE_DATA_RANGE)
-		return AK09973_SCALE_DATA_RANGE;
-	else if (data_val <= -AK09973_SCALE_DATA_RANGE)
-		return -AK09973_SCALE_DATA_RANGE;
-	else
-		return data_val;
-}
-
-
 static void ak09973_dev_poll(struct work_struct *work)
 {
 	struct type_device_data *akm_ak09973 = NULL;
@@ -743,11 +673,8 @@ static void ak09973_dev_poll(struct work_struct *work)
 	st1 = make_u16(reg_data[0], reg_data[1]); // 0 - ST1_H, 1 - ST1-L
 
 	data[AXIS_X] = make_s16(reg_data[5], reg_data[6]); // 6 - X_H, 7 - X_L
-	data[AXIS_X] = check_data_overflow_in_q16(data[AXIS_X]);
 	data[AXIS_Y] = make_s16(reg_data[3], reg_data[4]); // 4 - Y_H, 5 - Y_L
-	data[AXIS_Y] = check_data_overflow_in_q16(data[AXIS_Y]);
 	data[AXIS_Z] = make_s16(reg_data[1], reg_data[2]); // 2 - Z_H, 3 - Z_L
-	data[AXIS_Z] = check_data_overflow_in_q16(data[AXIS_Z]);
 
 	//ak09973_adc_overflow(st1);
 
@@ -999,4 +926,4 @@ module_exit(ak09973_exit);
 
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("AKM09973 driver");
-MODULE_AUTHOR("iflytek Technologies Co., Ltd.");
+MODULE_AUTHOR("BestService Technologies Co., Ltd.");

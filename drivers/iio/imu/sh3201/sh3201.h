@@ -16,6 +16,11 @@
 #define SH3201_REG_GYRO_DATA_YH		0x09
 #define SH3201_REG_GYRO_DATA_ZL		0x0a
 #define SH3201_REG_GYRO_DATA_ZH		0x0b
+#define SH3201_REG_INT_STATUS0		0x16
+#define SH3201_REG_INT_STATUS1		0x17
+#define SH3201_REG_INT_STATUS2		0x18
+#define SH3201_REG_INT_STATUS3		0x19
+#define SH3201_REG_INT_STATUS4		0x1A
 #define SH3201_REG_DEVICE_ID		0x1f
 #define SH3201_REG_ACC_CONF0		0x20
 #define SH3201_REG_ACC_CONF1		0x21
@@ -186,6 +191,15 @@ enum imu_position_id {
 struct sh3201_sample {
 	s16 channels[3];
 	s64 ts __aligned(8);
+};
+
+/* reas interrupt status regs can clear interupt flag on irq */
+struct sh3201_int_status {
+	u8 status0;
+	u8 status1;
+	u8 status2;
+	u8 status3;
+	u8 status4;
 };
 
 struct sh3201_data {

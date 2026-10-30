@@ -3,6 +3,7 @@
  * Chrager driver for cw221x
  *
  * Copyright (c) 2022 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Xu Shengfei <xsf@rock-chips.com>
  */
@@ -18,6 +19,13 @@
 #include <linux/sizes.h>
 #include <linux/time.h>
 #include <linux/workqueue.h>
+
+#include <linux/fs.h>
+#include <linux/uaccess.h>
+#include <linux/vfs.h>
+#include <linux/mount.h>
+#include <linux/namei.h>
+#include <linux/fs_struct.h>
 
 /* Module parameters. */
 static int debug;
@@ -100,6 +108,8 @@ MODULE_PARM_DESC(debug, "Set to one to enable debugging messages.");
 #define CW2217_MARK			0x40
 #define CW2218_MARK			0x00
 
+#define CW_DEFAULT_BAT_CAP		(u32)(10 * 1000 * 1000)         //default battery full capacity on uAh
+
 static unsigned char lf_config_profile_info[SIZE_OF_PROFILE] = {
 	0x5A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xA0, 0xB2,
 	0xC2, 0xCA, 0xC2, 0xBD, 0x9C, 0x5C, 0x38, 0xFF, 0xFF, 0xC4,
@@ -143,11 +153,27 @@ struct cw_battery {
 	int online_discharge_count;
 	int batid_value;
 	struct iio_channel *channel;
+	/** battery full capacity uAh*/
+	u32 max_cap;
+	/* terminal current */
+	u32 iterm;
 
 	/** debug temp, valid range is -100~100*/
 	int debug_temp;
 	/** record log flag */
 	int log_rec_flag;
+
+	/** charger IC name, use to query charge status*/
+	const char *charger_psy;
+	const char *pump_psy;
+
+	/** record cycle_count and calculate battery health state */
+	int cycle_last_read;
+	int record_cycle_flag;
+	s64 cycle_curve_k;
+	s64 cycle_curve_b;
+	s64 bat_health;
+	struct mutex cycle_lock;
 };
 
 /* CW221X iic read function */
@@ -457,6 +483,270 @@ static int cw_get_current(struct cw_battery *cw_bat)
 	return 0;
 }
 
+#define BATTERY_CYCLE_SAVE_DATA_LEN	2
+#define BATTERY_CYCLE_TOTAL_INDEX	0
+#define BATTERY_CYCLE_LAST_READ_INDEX	1
+#define BATTERY_CYCLE_SUM_INDEX		BATTERY_CYCLE_SAVE_DATA_LEN
+
+#define FULL_BATTERY_HEALTH		(100 * 1000)
+#define MIN_ALLOW_BATTERY_HEALTH	(10 * 1000)
+
+#define BATTERY_HEALTH_CLR_VAL		0x434c52	//ascII to CLR
+#define VENDOR_DATA_PATH		"/mnt/vendor"
+#define VENDOR_DRV_DATA_PATH		VENDOR_DATA_PATH "/drv_data"
+#define BATTERY_CYCLE_FILE_PATH		VENDOR_DRV_DATA_PATH "/bat_cycle"
+
+static int is_cycle_sys_file_ready(const char* sys_path)
+{
+	struct path path;
+	struct path drv_data_path;
+	struct file *file;
+	struct dentry *dentry;
+	int ret = 0;
+
+	/**check mount dir*/
+	ret = kern_path(VENDOR_DATA_PATH, LOOKUP_FOLLOW, &path);
+	if (ret) {
+		pr_warn("%s dir not found, maybe have not mounted\n", VENDOR_DATA_PATH);
+		return 0;
+	}
+	path_put(&path);
+
+	/** check file whether exist*/
+	ret = kern_path(sys_path, LOOKUP_FOLLOW, &path);
+	if (ret) {
+		pr_info("File does not exist. Creating directory and file %s...\n", sys_path);
+
+		/** check file dir*/
+		ret = kern_path(VENDOR_DRV_DATA_PATH, LOOKUP_FOLLOW, &drv_data_path);
+		if (ret) {
+			pr_info("Create dir %s\n", VENDOR_DRV_DATA_PATH);
+			dentry = kern_path_create(AT_FDCWD, VENDOR_DRV_DATA_PATH, &drv_data_path, 1);
+			if (IS_ERR(dentry)) {
+				pr_err("Cannot create dir %s\n", VENDOR_DRV_DATA_PATH);
+				return 0;
+			}
+
+			ret = vfs_mkdir(path.dentry->d_inode, dentry, 0755);
+			if (ret) {
+				pr_err("Failed to create directory %s: %d\n", path.dentry->d_iname, ret);
+				done_path_create(&drv_data_path, dentry);
+				return 0;
+			}
+
+			done_path_create(&drv_data_path, dentry);
+		} else
+			path_put(&drv_data_path);
+
+		/** open/create file */
+		file = filp_open(sys_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		if (IS_ERR(file)) {
+			pr_err("Failed to create/open file %s\n", sys_path);
+			return 0;
+		}
+		filp_close(file, NULL);
+	} else
+		path_put(&path);
+
+	pr_info("File %s already ready\n", sys_path);
+
+	return 1;
+}
+
+static int read_data_from_sys(const char* path, u16 *read_buf)
+{
+	struct file *file;
+	mm_segment_t old_fs;
+	u16 buf[BATTERY_CYCLE_SAVE_DATA_LEN + 1] = {0};
+	int ret;
+	u16 sum = 0;
+
+	old_fs = get_fs();
+	set_fs(KERNEL_DS);
+
+	file = filp_open(path, O_RDONLY, 0);
+	if (IS_ERR(file)) {
+		pr_err("Failed to open file for reading\n");
+		set_fs(old_fs);
+		return PTR_ERR(file);
+	}
+
+	ret = kernel_read(file, buf, sizeof(buf), 0);
+	if (ret < 0) {
+		pr_err("Failed to read from file\n");
+		filp_close(file, NULL);
+		set_fs(old_fs);
+		return ret;
+	}
+	filp_close(file, NULL);
+	set_fs(old_fs);
+
+	/** check sum */
+	sum = buf[BATTERY_CYCLE_TOTAL_INDEX] + buf[BATTERY_CYCLE_LAST_READ_INDEX];
+	if (sum != buf[BATTERY_CYCLE_SUM_INDEX]) {
+		pr_warn("Battery cycle data check failed, total %d, last read %d\n",
+			buf[BATTERY_CYCLE_TOTAL_INDEX], buf[BATTERY_CYCLE_LAST_READ_INDEX]);
+		return -EINVAL;
+	}
+
+	read_buf[0] = (u16)buf[BATTERY_CYCLE_TOTAL_INDEX];
+	read_buf[1] = (u16)buf[BATTERY_CYCLE_LAST_READ_INDEX];
+
+	return 0;
+}
+
+static int write_date_to_sys(const char* path, u16 *write_buf)
+{
+	struct file *file;
+        mm_segment_t old_fs;
+        u16 buf[BATTERY_CYCLE_SAVE_DATA_LEN + 1] = {0};
+        int ret;
+	u16 sum = 0;
+
+	if(NULL == write_buf) {
+		pr_err("Write buffer is NULL!\n");
+		return -EINVAL;
+	}
+
+	buf[BATTERY_CYCLE_TOTAL_INDEX] = write_buf[0];
+	buf[BATTERY_CYCLE_LAST_READ_INDEX] = write_buf[1];
+	sum = buf[BATTERY_CYCLE_TOTAL_INDEX] + buf[BATTERY_CYCLE_LAST_READ_INDEX];
+	buf[BATTERY_CYCLE_SUM_INDEX] = sum;
+
+	old_fs = get_fs();
+	set_fs(KERNEL_DS);
+
+	file = filp_open(path, O_WRONLY | O_TRUNC, 0);
+	if (IS_ERR(file)) {
+		pr_err("Failed to open file for writing\n");
+		set_fs(old_fs);
+		return PTR_ERR(file);
+	}
+
+	ret = kernel_write(file, buf, sizeof(buf), 0);
+	if (ret < 0) {
+		pr_err("Failed to write to file\n");
+		filp_close(file, NULL);
+		set_fs(old_fs);
+		return ret;
+	}
+
+	filp_close(file, NULL);
+	set_fs(old_fs);
+
+	pr_info("Data written to file successfully\n");
+
+	return 0;
+}
+
+
+static int calculate_total_cycle_count(struct cw_battery *cw_bat, int read_cycle)
+{
+	int ret = 0;
+	u16 data[BATTERY_CYCLE_SAVE_DATA_LEN] = {0};
+
+	/** first enter after reboot, check sys if ready*/
+	if (cw_bat->cycle_last_read < 0 &&
+	    !is_cycle_sys_file_ready(BATTERY_CYCLE_FILE_PATH)) {
+		dev_err(cw_bat->dev, "sys have not ready!\n");
+		cw_bat->cycle = read_cycle;	//sys cnnot get, use read cycle directly
+		return -1;
+	}
+
+	if (cw_bat->cycle_last_read < 0) {
+		ret = read_data_from_sys(BATTERY_CYCLE_FILE_PATH, data);
+		if (ret < 0) {
+			dev_info(cw_bat->dev, "sys can not read cycle info, maybe first boot?"
+				 " write cycle data to %d...\n", read_cycle);
+
+			data[BATTERY_CYCLE_TOTAL_INDEX] = read_cycle;
+			data[BATTERY_CYCLE_LAST_READ_INDEX] = read_cycle;
+			ret = write_date_to_sys(BATTERY_CYCLE_FILE_PATH, data);
+			if (ret < 0) {
+				dev_err(cw_bat->dev, "sys write error\n");
+				return ret;
+			}
+
+			cw_bat->cycle = data[BATTERY_CYCLE_TOTAL_INDEX];
+			cw_bat->cycle_last_read = data[BATTERY_CYCLE_LAST_READ_INDEX];
+
+			return ret;
+		}
+
+		dev_info(cw_bat->dev, "The sys cycle data: total %d, last_read %d\n",
+			 data[BATTERY_CYCLE_TOTAL_INDEX], data[BATTERY_CYCLE_LAST_READ_INDEX]);
+		cw_bat->cycle = data[BATTERY_CYCLE_TOTAL_INDEX];
+		cw_bat->cycle_last_read = data[BATTERY_CYCLE_LAST_READ_INDEX];
+	}
+
+	if (read_cycle != cw_bat->cycle_last_read) {
+		if (read_cycle < cw_bat->cycle_last_read) {
+			dev_info(cw_bat->dev, "read cycle(%d) less than last read(%d), maybe fgu reset?\n",
+				 read_cycle, cw_bat->cycle_last_read);
+			cw_bat->cycle += read_cycle;
+			cw_bat->cycle_last_read = read_cycle;
+		} else {
+			dev_info(cw_bat->dev, "read cycle increased(%d-%d), update to sys storage...\n",
+				 cw_bat->cycle_last_read, read_cycle);
+			cw_bat->cycle += read_cycle - cw_bat->cycle_last_read;
+			cw_bat->cycle_last_read = read_cycle;
+		}
+
+		data[BATTERY_CYCLE_TOTAL_INDEX] = cw_bat->cycle;
+		data[BATTERY_CYCLE_LAST_READ_INDEX] = cw_bat->cycle_last_read;
+		dev_info(cw_bat->dev, "update sys storage cycle data: total %d, last %d\n",
+			 data[BATTERY_CYCLE_TOTAL_INDEX], data[BATTERY_CYCLE_LAST_READ_INDEX]);
+
+		ret = write_date_to_sys(BATTERY_CYCLE_FILE_PATH, data);
+		if (ret < 0) {
+			dev_err(cw_bat->dev, "sys write error\n");
+			return ret;
+		}
+
+		/** cw_bat->cw_bat may have not initialed when boot*/
+		if (cw_bat->cw_bat != NULL)
+			power_supply_changed(cw_bat->cw_bat);
+	}
+
+	return ret;
+}
+
+static int calculate_battery_health(struct cw_battery *cw_bat)
+{
+	s64 health = 0;
+
+	if (cw_bat->record_cycle_flag <= 0 || cw_bat->cycle_last_read < 0 ||
+	    cw_bat->cycle_curve_k >= 0 || cw_bat->cycle_curve_b < FULL_BATTERY_HEALTH) {
+		dev_err(cw_bat->dev, "Invalid cycle curve data: flag %d, last_read %d,"
+			" k %lld, b %lld\n", cw_bat->record_cycle_flag, cw_bat->cycle_last_read,
+			cw_bat->cycle_curve_k, cw_bat->cycle_curve_b);
+		/** cycle-health curve is bad, default to full health*/
+		if (cw_bat->bat_health <= 0)
+			cw_bat->bat_health = FULL_BATTERY_HEALTH;
+		return -EINVAL;
+	}
+
+	/**
+	 * note: cw_bat->cycle_curve_k was multiplied by 1000, so need to divide by
+	 * 1000 to recover, but cw_bat->cycle is original data, need multiplied by
+	 * 1000 to match unit, so nothing is done here for
+	 * "cw_bat->cycle * cw_bat->cycle_curve_k".
+	 **/
+	health = cw_bat->cycle * cw_bat->cycle_curve_k + cw_bat->cycle_curve_b;
+	dev_info(cw_bat->dev, "Calculated health: %lld\n", health);
+
+	if (health > FULL_BATTERY_HEALTH)
+		health = FULL_BATTERY_HEALTH;
+	else if (health < MIN_ALLOW_BATTERY_HEALTH)
+		health = MIN_ALLOW_BATTERY_HEALTH;
+	dev_info(cw_bat->dev, "Final health: %lld\n", health);
+
+	cw_bat->bat_health = health;
+
+	return 0;
+}
+
+
 /*
  * CYCLECNT is an UNSIGNED 16bit register(0xA4 0xA5) that counts cycle life of the battery.
  * The LSB of 0xA5 stands for 1/16 cycle. This register will be clear after enters shutdown mode
@@ -472,7 +762,22 @@ static int cw_get_cycle_count(struct cw_battery *cw_bat)
 		return ret;
 
 	cycle = (reg_val[0] << 8) + reg_val[1];
-	cw_bat->cycle = cycle / 16;
+
+	if (cw_bat->record_cycle_flag) {
+		cycle /= 16;
+
+		/**
+		 * cycle != cycle_last_read: need update
+		 * cw_bat->cycle < cycle: may have not read data from last boot
+		 **/
+		if (cycle != cw_bat->cycle_last_read || cw_bat->cycle < cycle) {
+			mutex_lock(&cw_bat->cycle_lock);
+			calculate_total_cycle_count(cw_bat, cycle);
+			calculate_battery_health(cw_bat);
+			mutex_unlock(&cw_bat->cycle_lock);
+		}
+	} else
+		cw_bat->cycle = cycle / 16;
 
 	return 0;
 }
@@ -814,6 +1119,46 @@ static void cw_bat_work(struct work_struct *work)
 	}
 }
 
+static int cw_get_psy_int_property(struct cw_battery *cw_bat,
+				   const char *psy_name,
+				   enum power_supply_property psp,
+				   int default_val)
+{
+	union power_supply_propval val;
+	struct power_supply *psy;
+	int ret;
+
+	psy = power_supply_get_by_name(psy_name);
+	if (!psy) {
+		dev_err(cw_bat->dev, "Cannot find power supply \"%s\"\n",
+			psy_name);
+		return default_val;
+	}
+
+	ret = power_supply_get_property(psy, psp, &val);
+	power_supply_put(psy);
+	if (ret) {
+		dev_err(cw_bat->dev, "Cannot get power supply property %d\n", psp);
+		return default_val;
+	}
+
+	return val.intval;
+}
+
+static int get_charger_status(struct cw_battery *cw_bat)
+{
+	return cw_get_psy_int_property(cw_bat, cw_bat->charger_psy,
+				       POWER_SUPPLY_PROP_STATUS,
+				       POWER_SUPPLY_STATUS_DISCHARGING);
+}
+
+static int get_charge_pump_status(struct cw_battery *cw_bat)
+{
+	return cw_get_psy_int_property(cw_bat, cw_bat->pump_psy,
+				       POWER_SUPPLY_PROP_CP_CHARGING_ENABLED,
+				       0);
+}
+
 static int cw_battery_set_property(struct power_supply *psy,
 				   enum power_supply_property psp,
 				   const union power_supply_propval *val)
@@ -857,9 +1202,23 @@ static int cw_battery_get_property(struct power_supply *psy,
 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_FULL;
 		break;
 	case POWER_SUPPLY_PROP_STATUS:
-		if (cw_bat->ui_soc == 100 * 1000)
+		if (cw_bat->charger_psy != NULL) {
+			ret = get_charger_status(cw_bat);
+			if (ret != POWER_SUPPLY_STATUS_CHARGING &&
+			    cw_bat->pump_psy != NULL && get_charge_pump_status(cw_bat))
+				ret = POWER_SUPPLY_STATUS_CHARGING;
+
+			if (ret == POWER_SUPPLY_STATUS_NOT_CHARGING ||
+				 (cw_bat->ui_soc < CW_UI_FULL &&
+				  ret == POWER_SUPPLY_STATUS_FULL))
+				val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+			else
+				val->intval = ret;
+
+			ret = 0;
+		} else if (cw_bat->ui_soc == CW_UI_FULL) {
 			val->intval = POWER_SUPPLY_STATUS_FULL;
-		else {
+		} else {
 			if (power_supply_is_system_supplied())
 				val->intval = POWER_SUPPLY_STATUS_CHARGING;
 			else
@@ -869,7 +1228,7 @@ static int cw_battery_get_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_FULL:
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
-		val->intval = 10 * 1000 * 1000;/* uAh */
+		val->intval = cw_bat->max_cap; /* uAh */
 		break;
 	case POWER_SUPPLY_PROP_HEALTH:
 		val->intval = POWER_SUPPLY_HEALTH_GOOD;
@@ -895,12 +1254,10 @@ static int cw_battery_get_property(struct power_supply *psy,
 		} else
 		val->intval = cw_bat->temp;
 		break;
-	// zhaosheng add begin
 	case POWER_SUPPLY_PROP_SOH:
 		cw_get_soh(cw_bat);
 		val->intval = cw_bat->soh;
 		break;
-	// zhaosheng add end
 	default:
 		ret = -EINVAL;
 		break;
@@ -916,15 +1273,66 @@ static enum power_supply_property cw_battery_properties[] = {
 	POWER_SUPPLY_PROP_HEALTH,
 	POWER_SUPPLY_PROP_PRESENT,
 	POWER_SUPPLY_PROP_CHARGE_FULL,
+	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_TECHNOLOGY,
 	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_TEMP,
-	// zhaosheng add begin
 	POWER_SUPPLY_PROP_SOH,
-	// zhaosheng add end
 };
+
+static ssize_t battery_health_show(struct device *dev,
+			    struct device_attribute *attr,
+			    char *buf) {
+	struct power_supply *cw_ps = container_of(dev, struct power_supply, dev);
+	struct cw_battery *cw_bat = power_supply_get_drvdata(cw_ps);
+
+	dev_info(cw_bat->dev, "%s, get battery health: %lld on percent * 1000\n", __func__, cw_bat->bat_health);
+
+	return snprintf(buf, PAGE_SIZE, "%d", cw_bat->bat_health);
+}
+
+static ssize_t battery_health_store(struct device *dev,
+			       struct device_attribute *attr,
+			       const char *buf, size_t count) {
+
+	int ret = 0;
+	int temp = 0xff;
+	struct power_supply *cw_ps = container_of(dev, struct power_supply, dev);
+	struct cw_battery *cw_bat = power_supply_get_drvdata(cw_ps);
+
+	ret = sscanf(buf, "%d", &temp);
+	if (ret != 1) {
+		dev_err(cw_bat->dev, "Fail to convert battery health cmd val:%s\n", buf);
+		return -EINVAL;
+	}
+
+	if (BATTERY_HEALTH_CLR_VAL == temp) {
+		u16 data[BATTERY_CYCLE_SAVE_DATA_LEN] = {0};
+
+		dev_info(cw_bat->dev, "Receive clear battery health cmd, will clear recorded battery cycle and health.\n");
+		mutex_lock(&cw_bat->cycle_lock);
+		ret = write_date_to_sys(BATTERY_CYCLE_FILE_PATH, data);
+		if (ret < 0) {
+			dev_err(cw_bat->dev, "sys write error\n");
+			return ret;
+		}
+
+		cw_bat->bat_health = FULL_BATTERY_HEALTH;
+		cw_bat->cycle = 0;
+		cw_bat->cycle_last_read = 0;
+		mutex_unlock(&cw_bat->cycle_lock);
+
+		//update cycle directly
+		cw_get_cycle_count(cw_bat);
+	} else {
+		dev_info(cw_bat->dev, "%s, invalid health reset code: %d, just ignore!\n", __func__, temp);
+	}
+
+	return count;
+}
+static DEVICE_ATTR_RW(battery_health);
 
 /**
  * get temp of debug
@@ -1034,8 +1442,12 @@ static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *i
 	struct power_supply_config psy_cfg = {0};
 	struct power_supply_desc *psy_desc;
 	struct cw_battery *cw_bat;
+	struct power_supply_battery_info info = {0};
 	int loop = 0;
 	int ret;
+	struct device_node *np = client->dev.of_node;
+	const __be32 *list;
+	int size = 0;
 
 	cw_bat = devm_kzalloc(&client->dev, sizeof(*cw_bat), GFP_KERNEL);
 	if (!cw_bat)
@@ -1056,6 +1468,46 @@ static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *i
 		ret = iio_read_channel_raw(cw_bat->channel, &cw_bat->batid_value);
 		if (ret < 0)
 			dev_err(cw_bat->dev, "Failed to read adc channel: %d\n", ret);
+	}
+
+	cw_bat->cycle_last_read = -1;
+	/** poweroff charge mode donot record cause of /mnt/vendor dir do not mounted*/
+	if (!strstr(saved_command_line, "androidboot.mode=charger") &&
+	    of_find_property(np, "bat-cycle-health-table", &size)) {
+		list = of_get_property(np, "bat-cycle-health-table", &size);
+		size /= sizeof(u32);
+		if (!size || (size % 2)) {
+			dev_err(cw_bat->dev, "Invalid cycle_point data: size=%d\n", size);
+			//return ERR_PTR(-ENOMEM);
+			cw_bat->record_cycle_flag = 0;
+		} else {
+			s64 p1 = 0, v1 = 0, p2 = 0, v2 = 0;
+
+			p1 = be32_to_cpu(*list++);
+			v1 = be32_to_cpu(*list++);
+
+			p2 = be32_to_cpu(*list++);
+			v2 = be32_to_cpu(*list++);
+			dev_info(cw_bat->dev, "Get battery cycle-health point:(%d, %d),(%d, %d)\n",
+				 p1, v1, p2, v2);
+
+			/**
+			 * According to the obtained two points p1, p2, the approximate curve of
+			 * cycle-health is calculated, with the shape of Y = kX+b, the k and b as
+			 * below.
+			 * note: k may be a decimal, multiplied by 1000 to retain significant digits.
+			 *   The v1,v2 is less than 200000, so it will not overflow.
+			 **/
+			cw_bat->cycle_curve_k = 1000 * (v2 - v1) / (p2 - p1);
+			cw_bat->cycle_curve_b = v1 - p1 * cw_bat->cycle_curve_k / 1000;
+			dev_info(cw_bat->dev, "Calculated cycle-health curve: k %lld, b %lld\n",
+				cw_bat->cycle_curve_k, cw_bat->cycle_curve_b);
+
+			cw_bat->record_cycle_flag = 1;
+			cw_bat->cycle = -1;	//means cycle need to initialize
+		}
+	} else {
+		cw_bat->record_cycle_flag = 0;
 	}
 
 	cw_config_profile_init(cw_bat);
@@ -1098,10 +1550,42 @@ static int cw221X_probe(struct i2c_client *client, const struct i2c_device_id *i
 			   &cw_bat->battery_delay_work,
 			   msecs_to_jiffies(queue_start_work_time));
 
+	cw_bat->cw_bat->of_node = client->dev.of_node;
+	ret  = power_supply_get_battery_info(cw_bat->cw_bat, &info);
+	if (ret) {
+		cw_bat->max_cap = CW_DEFAULT_BAT_CAP;
+		dev_err(cw_bat->dev, "Cannot get valid battery max capacity on uAh, set to default: %d\n",
+			cw_bat->max_cap);
+	} else {
+		cw_bat->max_cap = info.charge_full_design_uah;
+		cw_bat->iterm  = info.charge_term_current_ua / 1000;
+		dev_info(cw_bat->dev, "Get battery full design %d uAh, iterm:%d mA\n",
+			 cw_bat->max_cap, cw_bat->iterm);
+	}
+
 	cw_bat->debug_temp = 0x455252;		//ASCII to ERR
 	ret = device_create_file(&cw_bat->cw_bat->dev, &dev_attr_debug_temp);
 	if (ret) {
 		dev_err(cw_bat->dev, "fail to create debug_temp sysfs\n");
+	}
+
+	if (cw_bat->record_cycle_flag) {
+		ret = device_create_file(&cw_bat->cw_bat->dev, &dev_attr_battery_health);
+		if (ret) {
+			dev_err(cw_bat->dev, "fail to create battery_health sysfs\n");
+		}
+
+		mutex_init(&cw_bat->cycle_lock);
+	}
+
+	of_property_read_string(np, "cm-chargers", &cw_bat->charger_psy);
+	if (cw_bat->charger_psy != NULL) {
+		dev_info(cw_bat->dev, "Get charger name: %s\n", cw_bat->charger_psy);
+	}
+
+	of_property_read_string(np, "cm-charge-pump", &cw_bat->pump_psy);
+	if (cw_bat->pump_psy != NULL) {
+		dev_info(cw_bat->dev, "Get charge pump name: %s\n", cw_bat->pump_psy);
 	}
 
 	//create device/registers to set or dump resgister

@@ -1,21 +1,26 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Demo board UART port\n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-25, Create file. \n
  */
 #include "tiot_board_uart_port.h"
 #include "tiot_board_log.h"
 #include "securec.h"
+#include "tiot_dts_node.h"
 
 #include <linux/tty.h>
 #include <linux/platform_device.h>
+#include <linux/serial.h>
+#include <linux/serial_core.h>
 
 #define TTY_LDISC_MAGIC    0x5403
 
 #define TIOT_TTY_RX_ROOM   1024U
+
+#define HW_STOPPED_WAIT_MS 200U
 
 typedef struct {
     tiot_xmit_callbacks cbs;
@@ -28,7 +33,14 @@ static void tiot_tty_ldisc_close(struct tty_struct *tty);
 static void tiot_tty_ldisc_receive(struct tty_struct *tty, const uint8_t *data, char *tty_flags, int32_t count);
 
 /* 使用内核未使用的LDISC */
-#define N_HW_TIOT           (NR_LDISCS - 1)
+#if (!defined(CONFIG_TI_ST))
+#define N_HW_TIOT 22 // 优先使用 22
+#elif (defined(CONFIG_CONNECTIVITY_HI11XX))
+#error "should set N_HW_TIOT that is not used by the system"
+#else
+#define N_HW_TIOT (NR_LDISCS - 1)
+#endif
+
 static struct tty_ldisc_ops g_tiot_ldisc_ops = {
     .magic = TTY_LDISC_MAGIC,
     .name = "n_tiot", /* 必须以n_开头 */
@@ -67,11 +79,12 @@ static void tiot_tty_ldisc_close(struct tty_struct *tty)
 
 static void tiot_tty_ldisc_receive(struct tty_struct *tty, const uint8_t *data, char *tty_flags, int32_t count)
 {
+    tiot_xmit *xmit = NULL;
     if (data == NULL || count < 0) {
         return;
     }
 
-    tiot_xmit *xmit = tty->disc_data;
+    xmit = tty->disc_data;
     if (g_tiot_tty_ctrl.cbs.rx_notify) {
         g_tiot_tty_ctrl.cbs.rx_notify(xmit, (char *)data, count);
     }
@@ -79,15 +92,19 @@ static void tiot_tty_ldisc_receive(struct tty_struct *tty, const uint8_t *data, 
 
 int32_t tiot_board_uart_open(tiot_xmit *xmit, tiot_xmit_callbacks *cb)
 {
+    static unsigned int tty_port_wait_default = ~0U;
     struct tty_struct *tty = NULL;
+    struct tty_port *port = NULL;
     int ret;
     dev_t dev_no;
+    const char *tty_name;
 
     tiot_print_info("%s\n", __func__);
+    tty_name = (const char *)xmit->id;
     /* 获取tty dev_no */
-    ret = tty_dev_name_to_number("ttyS8", &dev_no);
+    ret = tty_dev_name_to_number(tty_name, &dev_no);
     if (ret != 0) {
-        tiot_print_err("can't found tty:ttyS8 ret=%d\n", ret);
+        tiot_print_err("can't found tty:%s ret=%d\n", tty_name, ret);
         return -1;
     }
 
@@ -111,6 +128,13 @@ int32_t tiot_board_uart_open(tiot_xmit *xmit, tiot_xmit_callbacks *cb)
         return ret;
     }
 
+    port = tty->port;
+    /* 保存内核默认值 */
+    if (tty_port_wait_default == (~0U)) {
+        tty_port_wait_default = port->closing_wait;
+    }
+    /* 每次open时，将closing_wait恢复为内核默认值 */
+    port->closing_wait = tty_port_wait_default;
     /* 打开后再配置波特率 */
     tty_unlock(tty);
     /* 先注册ldisc再set ldisc */
@@ -129,6 +153,9 @@ void tiot_board_uart_close(tiot_xmit *xmit)
 {
     /* close tty */
     struct tty_struct *tty =  (struct tty_struct *)xmit->handle;
+    struct uart_state *state = tty->driver_data;
+    struct uart_port *uport = state->uart_port;
+    struct tty_port *port = tty->port;
 
     tiot_print_info("%s\n", __func__);
 
@@ -139,6 +166,14 @@ void tiot_board_uart_close(tiot_xmit *xmit)
     }
 
     tty_lock(tty);
+
+    if (uport->hw_stopped) {
+        tiot_print_warning("uart close when uart is hw_stopped, ignore pending data.");
+        tty_wait_until_sent(tty, msecs_to_jiffies(HW_STOPPED_WAIT_MS));  /* 被流控拉住时，尝试等待200ms流控恢复. */
+        tiot_print_warning("wait hw_stopped done.");
+        port->closing_wait = ASYNC_CLOSING_WAIT_NONE;    /* 被流控拉住时，直接关闭uart，不再等待阻塞数据发完. */
+    }
+
     if (tty->ops->close) {
         tty->ops->close(tty, NULL);
     } else {
@@ -167,7 +202,12 @@ int32_t tiot_board_uart_set_config(tiot_xmit *xmit, tiot_uart_config *config)
 {
     struct tty_struct *tty = (struct tty_struct *)xmit->handle;
     tiot_uart_config *uart_config = config;
+    uint32_t baudrate = uart_config->baudrate;
     struct ktermios ktermios;
+
+    if (baudrate == 0) {
+        baudrate = bsxx_board_get_baudrate();
+    }
 
     ktermios = tty->termios;
     /* close soft flowctrl */
@@ -199,7 +239,7 @@ int32_t tiot_board_uart_set_config(tiot_xmit *xmit, tiot_uart_config *config)
     ktermios.c_iflag &= ~INPCK;
     ktermios.c_cflag &= ~PARENB;
     ktermios.c_cflag &= ~PARODD;
-    tty_termios_encode_baud_rate(&ktermios, uart_config->baudrate, uart_config->baudrate);
+    tty_termios_encode_baud_rate(&ktermios, baudrate, baudrate);
 
     /* UART硬件fifo清空后才能切换UART配置，通过tty_wait_until_sent等待 */
     tty_wait_until_sent(tty, 0);

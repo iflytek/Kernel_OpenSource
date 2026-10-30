@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2024 Novatek, Inc.
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * $Revision: 133614 $
  * $Date: 2024-01-30 18:51:16 +0800 (週二, 30 一月 2024) $
@@ -89,7 +90,7 @@
 #if TOUCH_KEY_NUM > 0
 extern const uint16_t touch_key_array[TOUCH_KEY_NUM];
 #endif
-#define TOUCH_FORCE_NUM 1000
+#define TOUCH_FORCE_NUM 1
 //---for Pen---
 #define PEN_PRESSURE_MAX (4095)
 #define PEN_DISTANCE_MAX (1)
@@ -197,6 +198,9 @@ struct nvt_ts_data {
 	uint8_t *xbuf;
 	struct mutex xbuf_lock;
 	bool irq_enabled;
+#if WAKEUP_GESTURE
+	bool gesture_switch;
+#endif
 	bool pen_support;
 	bool is_cascade;
 	uint8_t x_gang_num;
@@ -218,6 +222,12 @@ struct nvt_ts_data {
 	struct completion dev_pm_resume_completion;
 #endif
 	bool charger_plugin;
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+	bool jump_detect_switch;
+	struct work_struct jump_detect_work;
+#endif
+
 };
 
 #if NVT_TOUCH_PROC
@@ -255,6 +265,27 @@ typedef enum {
 	NVTWRITE = 0,
 	NVTREAD  = 1
 } NVT_SPI_RW;
+
+#ifdef CONFIG_NT36XXX_JUMP_DETECT
+#define JUMP_DETECT_POINITS_DIFF_W 60
+#define JUMP_DETECT_POINITS_DIFF_H 40
+#define JUMP_DETECT_POINITS_DIFF_DENSITY 504
+typedef enum {
+	NVT_JUMP_DETECTING_IDLE,
+	NVT_JUMP_DETECTING_GET_POINTS,
+	NVT_JUMP_DETECTING_DEAL_POINTS,
+	NVT_JUMP_DETECTING_FINISHED
+} NVT_JUMP_DETECTING_STATE;
+
+struct nvt_jump_detected {
+	NVT_JUMP_DETECTING_STATE nvt_jump_detecting_state;
+	int jump_detect_points_row[JUMP_DETECT_POINITS_DIFF_H];
+	int jump_detect_points_col[JUMP_DETECT_POINITS_DIFF_W];
+	int jump_detect_points_total;
+	u64 last_nvt_diff_judge_time_ms;
+	u64 last_tp_touch_event_time_ms;
+};
+#endif
 
 //---extern structures---
 extern struct nvt_ts_data *ts;

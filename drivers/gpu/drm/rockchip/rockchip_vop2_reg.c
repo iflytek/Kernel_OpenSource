@@ -2,6 +2,7 @@
 /*
  * Copyright (C) Rockchip Electronics Co.Ltd
  * Author: Andy Yan <andy.yan@rock-chips.com>
+ * Copyright (C) 2022-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/kernel.h>
@@ -2868,6 +2869,7 @@ const struct vop2_power_domain_regs rk3588_dsc_8k_pd_regs = {
 	.pd = VOP_REG(RK3568_SYS_PD_CTRL, 0x1, 5),
 	.status = VOP_REG(RK3568_SYS_STATUS0, 0x1, 13),
 	.pmu_status = VOP_REG(RK3588_PMU_BISR_STATUS5, 0x1, 13),
+	.pmu_memory_status = VOP_REG(RK3588_PMU_SUBMEM_PWR_STATUS, 0x1, 18),
 	.bisr_en_status = VOP_REG(RK3588_PMU_BISR_CON3, 0x1, 13),
 };
 
@@ -2875,6 +2877,7 @@ const struct vop2_power_domain_regs rk3588_dsc_4k_pd_regs = {
 	.pd = VOP_REG(RK3568_SYS_PD_CTRL, 0x1, 6),
 	.status = VOP_REG(RK3568_SYS_STATUS0, 0x1, 14),
 	.pmu_status = VOP_REG(RK3588_PMU_BISR_STATUS5, 0x1, 14),
+	.pmu_memory_status = VOP_REG(RK3588_PMU_SUBMEM_PWR_STATUS, 0x1, 15),
 	.bisr_en_status = VOP_REG(RK3588_PMU_BISR_CON3, 0x1, 14),
 };
 

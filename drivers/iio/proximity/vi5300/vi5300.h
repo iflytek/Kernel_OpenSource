@@ -19,6 +19,7 @@
 #include <linux/mutex.h>
 #include <linux/workqueue.h>
 #include <linux/miscdevice.h>
+#include <linux/time.h>
 #include "vi5300_def.h"
 
 #define VI5300_CHIP_ADDR 0xD8
@@ -44,9 +45,9 @@
 #define VI5300_REG_TRIM_MODE 0x3D
 #define VI5300_REG_GPIO_SINGLE 0x3E
 #define VI5300_REG_ANA_TEST_SINGLE 0x3F
-#define VI5300_REG_RCO_VREF 0xE9
-#define VI5300_REG_RCO_TEMP 0xEE
-#define VI5300_REG_VCSELDRV_PULSE 0xF5
+#define VI5300_REG_RCO_VREF 0xE9      /* v3.2 only */
+#define VI5300_REG_RCO_TEMP 0xEE      /* v3.2 only */
+#define VI5300_REG_VCSELDRV_PULSE 0xF5/* v3.2 only */
 
 #define VI5300_WRITEFW_CMD 0x03
 #define VI5300_USER_CFG_CMD 0x09
@@ -55,15 +56,18 @@
 #define VI5300_CONTINOUS_RANGE_CMD 0x0F
 #define VI5300_STOP_RANGE_CMD 0x01F
 
-#define VI5300_XTALKR_SUBCMD 0x00
-#define VI5300_XTALKW_SUBCMD 0x01
+#define VI5300_XTALKR_SUBCMD 0x00     /* v3.2 only */
+#define VI5300_XTALKW_SUBCMD 0x01     /* v3.2 only */
 #define VI5300_OTPW_SUBCMD 0x02
 #define VI5300_OTPR_SUBCMD 0x03
-#define VI5300_XTALK_ADDR 0x00
-#define VI5300_XTALK_SIZE 1
+#define VI5300_XTALK_ADDR 0x00        /* v3.2 only */
+#define VI5300_XTALK_SIZE 1           /* v3.2 only */
 #define VI5300_MAX_WAIT_RETRY 5
 #define DEFAULT_INTEGRAL_COUNTS 131072
 #define DEFAULT_FRAME_COUNTS 30
+
+
+#define VI5300_REG_CHIPID_BASE 0x2C   /* v3.3 only */
 
 #define VI5300_ERROR_NONE ((VI5300_Error) 0)
 #define VI5300_ERROR_CPU_BUSY ((VI5300_Error) -1)
@@ -79,26 +83,45 @@
 #define VI5300_ERROR_FW_FAILURE ((VI5300_Error) -11)
 #define VI5300_ERROR_POWER_ON ((VI5300_Error) -12)
 #define VI5300_ERROR_POWER_OFF ((VI5300_Error) -13)
-#define VI5300_ERROR_INTE_FPS ((VI5300_Error) -14)
+#define VI5300_ERROR_INTE_FPS ((VI5300_Error) -14)     /* v3.2 only */
+#define VI5300_ERROR_OTP_SIZE_V3_3 ((VI5300_Error) -14)/* v3.3 only */
 #define VI5300_ERROR_REFTOF_CONFIG ((VI5300_Error) -15)
-#define VI5300_ERROR_OTP_SIZE ((VI5300_Error) -16)
+#define VI5300_ERROR_OTP_SIZE_V3_2 ((VI5300_Error) -16)/* v3.2 only */
+
+//#define VI5300_USING_IO_CTRL
 
 struct VI5300_Measurement_Data {
-	int16_t millimeter;
-	uint32_t confidence;
-	uint32_t dmax;
-	uint32_t status;
+	int16_t millimeter;         /* v3.2 only */
+	uint32_t confidence;        /* v3.2 only */
+	uint32_t dmax;              /* v3.2 only */
+	uint32_t status;            /* v3.2 only */
+
+	int16_t RangeTof;           /* v3.3 only */
+	uint32_t timeUSec;          /* v3.3 only */
+	uint32_t RangeNoise;        /* v3.3 only */
+	uint32_t RangePeak;         /* v3.3 only */
+	uint32_t RangeConfidence;   /* v3.3 only */
+	uint8_t RangeStatus;        /* v3.3 only */
+	uint16_t RangeCGcount;      /* v3.3 only */
+	uint32_t RangeIntegralTimes;/* v3.3 only */
 };
 
 struct VI5300_XTALK_Calib_Data {
 	int8_t xtalk_cal;
 	uint16_t xtalk_peak;
-	int16_t xtalk_tof;
+	int16_t xtalk_tof;     /* v3.2 only */
+	uint8_t xtalk_maxratio;/* v3.3 only */
 };
 
 struct VI5300_OFFSET_Calib_Data {
 	int16_t offset_cal;
 	int16_t ref_tof;
+};
+
+/* v3.3 only */
+struct VI5300_XTALK_Config_Data {
+	int8_t xtalk_config;
+	uint8_t maxratio;
 };
 
 struct vi5300_data {
@@ -107,29 +130,32 @@ struct vi5300_data {
 	struct VI5300_Measurement_Data Rangedata;
 	struct VI5300_XTALK_Calib_Data XtalkData;
 	struct VI5300_OFFSET_Calib_Data OffsetData;
-	struct mutex update_lock;
+	struct mutex update_lock;                   /* v3.2 only */
+	struct VI5300_XTALK_Config_Data XtalkConfig;/* v3.3 only */
 	struct i2c_client *client;
 	struct input_dev *input_dev;
 	struct iio_dev *indio_dev;
 	struct miscdevice miscdev;
 	int irq_gpio;
 	int xshut_gpio;
-	int vcc_en_gpio;
+	int vcc_en_gpio;                            /* v3.2 only */
 	int irq;
 	uint32_t enable;
 	uint32_t chip_enable;
 	uint32_t enable_debug;
 	uint8_t intr_state;
 	uint8_t fwdl_status;
-	int8_t xtalk_config;
+	int8_t xtalk_config;                        /* v3.2 only */
 	int16_t offset_config;
 	int16_t reftof_config;
+	uint32_t period;                            /* v3.3 only */
 	const char *program_version;
 	uint32_t integral_counts;
 	uint8_t frame_counts;
 	struct mutex work_mutex;
 	struct work_struct enable_work;
 	struct work_struct disable_work;
+	int calib_result;                           /* v3.3 only */
 };
 
 union inte_data {
@@ -140,6 +166,16 @@ union inte_data {
 enum VI5300_INT_STATUS {
 	VI5300_INTR_DISABLED = 0,
 	VI5300_INTR_ENABLED,
+};
+
+/* v3.3 only */
+enum VI5300_WRITE_CALIB_FILE_TYEP {
+	VI5300_WRITE_CALIB_FILE_TYEP_XTALK = 0,
+	VI5300_WRITE_CALIB_FILE_TYEP_MAXRATIO,
+	VI5300_WRITE_CALIB_FILE_TYEP_PEAK,
+	VI5300_WRITE_CALIB_FILE_TYEP_OFFSET,
+	VI5300_WRITE_CALIB_FILE_TYEP_REFTOF,
+	VI5300_WRITE_CALIB_FILE_TYEP_CALIB_RESULT,
 };
 
 #define DEBUG

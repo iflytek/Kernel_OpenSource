@@ -1,6 +1,6 @@
 #===============================================================================
 # @brief    cmake make file
-# Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved.
+# Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
 #===============================================================================
 add_subdirectory(porting)  # 替换成对应porting目录
 

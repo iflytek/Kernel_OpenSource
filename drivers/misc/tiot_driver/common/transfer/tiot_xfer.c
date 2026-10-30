@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT transfer module. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-04-18, Create file. \n
  */
@@ -71,7 +71,7 @@ static inline int32_t tiot_xfer_default_rx_buff_init(tiot_xfer_manager *xfer)
 #endif
 }
 
-int32_t tiot_xfer_init(tiot_xfer_manager *xfer, uint32_t xmit_id, const tiot_xfer_device_info *dev_info)
+int32_t tiot_xfer_init(tiot_xfer_manager *xfer, uintptr_t xmit_id, const tiot_xfer_device_info *dev_info)
 {
     int32_t ret = 0;
     const tiot_xmit_ops *xmit_ops;
@@ -222,12 +222,17 @@ int32_t tiot_xfer_open(tiot_xfer_manager *xfer, tiot_xfer_open_param *param)
 
 int32_t tiot_xfer_set_config(tiot_xfer_manager *xfer, struct tiot_xmit_config *config)
 {
+    int32_t ret;
     if ((xfer == NULL) || (config == NULL)) {
         tiot_print_dbg("[TIoT][xfer]transfer manager or config is NULL.\n");
         return -1;
     }
-    int32_t ret;
     (void)osal_mutex_lock(&xfer->dev_mutex);
+    if (xfer->xmit_state == TIOT_XMIT_STATE_CLOSE) {
+        tiot_print_dbg("[TIoT][xfer]transmit state closed, cannot set config.\n");
+        (void)osal_mutex_unlock(&xfer->dev_mutex);
+        return -1;
+    }
     ret = xfer->xmit_ops->set_config(&xfer->xmit, config);
     if (ret == 0) {
         (void)memcpy_s(&xfer->config, sizeof(struct tiot_xmit_config), config, sizeof(struct tiot_xmit_config));
@@ -426,6 +431,7 @@ int32_t tiot_xfer_send(tiot_xfer_manager *xfer, const uint8_t *data, uint32_t le
 
 void tiot_xfer_rx_notify(tiot_xmit *xmit, uint8_t *data, uint32_t len)
 {
+    int32_t ret = 0;
     tiot_xfer_manager *xfer = (tiot_xfer_manager *)xmit;
     if (xfer == NULL) {
         tiot_print_err("[TIoT][rx]notified transmit is NULL.\n");
@@ -438,7 +444,6 @@ void tiot_xfer_rx_notify(tiot_xmit *xmit, uint8_t *data, uint32_t len)
         return;
     }
 
-    int32_t ret = 0;
     if (xfer->xmit_ops->rx_mode == TIOT_XMIT_RX_MODE_BUFFED) {
         if ((data == NULL) || (len == 0)) {
             tiot_print_err("[TIoT][rx]notified data is NULL or len is 0.\n");
@@ -463,6 +468,7 @@ void tiot_xfer_rx_notify(tiot_xmit *xmit, uint8_t *data, uint32_t len)
 
 int32_t tiot_xfer_recv(tiot_xfer_manager *xfer, uint8_t *buff, uint32_t len, const tiot_xfer_rx_param *param)
 {
+    int32_t ret;
     if ((xfer == NULL) || (param == NULL)) {
         tiot_print_dbg("[TIoT][rx]transfer manager is NULL or param is NULL.\n");
         return -1;
@@ -476,7 +482,6 @@ int32_t tiot_xfer_recv(tiot_xfer_manager *xfer, uint8_t *buff, uint32_t len, con
     }
     osal_mutex_unlock(&xfer->dev_mutex);
 
-    int32_t ret;
     if (xfer->pkt_ops.read_out != NULL) {
         ret =  xfer->pkt_ops.read_out(xfer, buff, len, param);
     } else {

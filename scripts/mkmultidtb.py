@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 # Copyright (c) 2018 Fuzhou Rockchip Electronics Co., Ltd
+# Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
 #
 
 
@@ -28,8 +29,8 @@ DTBS['RK3308-EVB'] = OrderedDict([('rk3308-evb-dmic-i2s-v10', '#_saradc_ch3=288'
 
 DTBS['RK3588S-CTG30'] = OrderedDict([('rk3588s-tablet-ctg30-ssd-v10', '#_saradc_ch5=24'),
                                     ('rk3588s-tablet-ctg30-ssd-v11', '#_saradc_ch5=694')])
-DTBS['RK3588S-SU30PRO'] = OrderedDict([('rk3588s-tablet-su30pro-ssd-v11', '#_saradc_ch5=682'),
-                                    ('rk3588s-tablet-su30pro-ssd-v12', '#_saradc_ch5=1365')])
+DTBS['RK3588S-SU30PRO'] = OrderedDict([('rk3588s-tablet-su30pro-ssd-v11', '#_saradc_ch5=1365'),
+                                    ('rk3588s-tablet-su30pro-ssd-v12', '#_saradc_ch5=2047')])
 
 def main():
     if (len(sys.argv) < 2) or (sys.argv[1] == '-h'):

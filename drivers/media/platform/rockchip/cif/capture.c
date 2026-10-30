@@ -3,6 +3,7 @@
  * Rockchip CIF Driver
  *
  * Copyright (C) 2018 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/delay.h>
@@ -18,7 +19,6 @@
 #include <media/videobuf2-dma-contig.h>
 #include <media/videobuf2-dma-sg.h>
 #include <soc/rockchip/rockchip-system-status.h>
-#include <dt-bindings/soc/rockchip-system-status.h>
 #include <soc/rockchip/rockchip_iommu.h>
 
 #include "dev.h"
@@ -4770,9 +4770,12 @@ stop_pipe:
 			}
 		}
 		mutex_unlock(&hw_dev->dev_lock);
-		if (dev->can_be_reset && dev->chip_id >= CHIP_RK3588_CIF)
+		if (dev->can_be_reset && dev->chip_id >= CHIP_RK3588_CIF) {
 			rkcif_do_soft_reset(dev);
+			can_reset = true;
+		}
 		if (dev->can_be_reset && can_reset) {
+			v4l2_info(&dev->v4l2_dev, "stream[%d] debug!\n", stream->id);
 			dev->can_be_reset = false;
 			dev->reset_work_cancel = true;
 			dev->early_line = 0;
@@ -6848,7 +6851,7 @@ void rkcif_vb_done_oneframe(struct rkcif_stream *stream,
 	}
 	stream->done_cnt++;
 	vb2_buffer_done(&vb_done->vb2_buf, VB2_BUF_STATE_DONE);
-	if (vb_done->sequence < stream->print_debug)	
+	if (vb_done->sequence < stream->print_debug)
 		v4l2_info(&stream->cifdev->v4l2_dev,
 			 "stream[%d] vb done, index: %d, sequence %d, dma_en 0x%x\n", stream->id,
 			 vb_done->vb2_buf.index, vb_done->sequence, stream->dma_en);
@@ -6882,7 +6885,7 @@ static void rkcif_vb_done_tasklet(struct rkcif_stream *stream, struct rkcif_buff
 	spin_lock_irqsave(&stream->vbq_lock, flags);
 	list_add_tail(&buf->queue, &stream->vb_done_list);
 	spin_unlock_irqrestore(&stream->vbq_lock, flags);
-	if (buf->vb.sequence < stream->print_debug)	
+	if (buf->vb.sequence < stream->print_debug)
 		v4l2_info(&stream->cifdev->v4l2_dev,
 			 "stream[%d] vb done, sequence: %d, dma_en 0x%x\n", stream->id,
 			 buf->vb.sequence, stream->dma_en);
@@ -7917,6 +7920,7 @@ static void rkcif_monitor_reset_event(struct rkcif_device *dev)
 		u32 vts = 0;
 		u64 numerator = 0;
 		u64 denominator = 0;
+		int vblank_def = 0;
 
 		if (stream->frame_idx  > 2) {
 			spin_lock_irqsave(&stream->fps_lock, fps_flags);
@@ -7934,9 +7938,15 @@ static void rkcif_monitor_reset_event(struct rkcif_device *dev)
 		}
 		spin_lock_irqsave(&timer->timer_lock, flags);
 
-		timer->frame_end_cycle_us = fps;
-
 		vblank = rkcif_get_sensor_vblank(dev);
+		vblank_def = rkcif_get_sensor_vblank_def(dev);
+		if (vblank != vblank_def) {
+			fps = (timer->raw_height + vblank) * fps / (timer->raw_height + vblank_def);
+			v4l2_info(&dev->v4l2_dev,
+				 "%s:mode:%d, changed frame duration:%llu us, fps:%llu\n",
+				  __func__, timer->monitor_mode, fps, div_u64(1000000, fps));
+		}
+		timer->frame_end_cycle_us = fps;
 		timer->raw_height = raw_rect->height;
 		vts = timer->raw_height + vblank;
 		timer->vts = vts;
@@ -8175,7 +8185,7 @@ static void rkcif_buf_done_prepare(struct rkcif_stream *stream,
 		}
 		if (stream->cif_fmt_in->field == V4L2_FIELD_INTERLACED)
 			vb_done->sequence /= 2;
-	} else {	
+	} else {
 			v4l2_err(&cif_dev->v4l2_dev,
 				 "stream[%d] to buf done, but not active!\n", stream->id);
 	}
@@ -8596,13 +8606,14 @@ static int rkcif_do_reset_work(struct rkcif_device *cif_dev,
 	int i, j, ret = 0;
 	u32 on, sof_cnt;
 	int capture_mode = 0;
+	bool isNeedPower = 0;
 
 	mutex_lock(&cif_dev->stream_lock);
 	if (cif_dev->reset_work_cancel) {
 		ret = 0;
 		goto unlock_stream;
 	}
-	v4l2_dbg(1, rkcif_debug, &cif_dev->v4l2_dev, "do rkcif reset\n");
+	v4l2_info(&cif_dev->v4l2_dev, "do rkcif reset\n");
 
 	for (i = 0, j = 0; i < RKCIF_MAX_STREAM_MIPI; i++) {
 		stream = &cif_dev->stream[i];
@@ -8647,9 +8658,14 @@ static int rkcif_do_reset_work(struct rkcif_device *cif_dev,
 			if (reset_src != RKCIF_RESET_SRC_ERR_APP) {
 				ret = v4l2_subdev_call(p->subdevs[i], core, ioctl,
 						       RKMODULE_SET_QUICK_STREAM, &on);
-				if (ret)
+
+				if (ret) {
 					v4l2_err(&cif_dev->v4l2_dev, "quick stream off subdev:%s failed\n",
 						 p->subdevs[i]->name);
+					isNeedPower = true;
+					ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
+					ret |= v4l2_subdev_call(p->subdevs[i], core, s_power, on);
+				}
 			}
 		} else {
 			ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
@@ -8739,6 +8755,11 @@ static int rkcif_do_reset_work(struct rkcif_device *cif_dev,
 
 			rkcif_set_sof(cif_dev, resume_info->frm_sync_seq);
 
+			if (isNeedPower) {
+				ret = v4l2_subdev_call(p->subdevs[i], core, s_power, on);
+				ret |= v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
+			}
+
 			if (reset_src != RKCIF_RESET_SRC_ERR_APP) {
 				ret = v4l2_subdev_call(p->subdevs[i], core, ioctl,
 						       RKMODULE_SET_QUICK_STREAM, &on);
@@ -8774,7 +8795,7 @@ static int rkcif_do_reset_work(struct rkcif_device *cif_dev,
 	timer->csi2_err_triggered_cnt = 0;
 	rkcif_monitor_reset_event(cif_dev);
 
-	v4l2_dbg(1, rkcif_debug, &cif_dev->v4l2_dev, "do rkcif reset successfully!\n");
+	v4l2_info(&cif_dev->v4l2_dev, "do rkcif reset successfully!\n");
 	mutex_unlock(&cif_dev->stream_lock);
 	return 0;
 
@@ -8914,6 +8935,10 @@ static void rkcif_send_reset_event(struct rkcif_device *cif_dev, int reset_src)
 		 mbus->type);
 }
 
+#ifdef CONFIG_REGULATOR_WL2868C
+extern bool is_wl2868c_suspend(void);
+#endif
+
 static void rkcif_init_reset_work(struct rkcif_timer *timer)
 {
 	struct rkcif_device *dev = container_of(timer,
@@ -8926,6 +8951,14 @@ static void rkcif_init_reset_work(struct rkcif_timer *timer)
 	v4l2_info(&dev->v4l2_dev,
 		  "do reset work schedule, run_cnt:%d, reset source:%d\n",
 		  timer->run_cnt, timer->reset_src);
+#ifdef CONFIG_REGULATOR_WL2868C
+	if (is_wl2868c_suspend() || atomic_read(&dev->power_cnt) == 0) {
+		v4l2_warn(&dev->v4l2_dev,
+			  "@%s, dev power_cnt:%d, cancel reset detect!\n",
+			  __func__, atomic_read(&dev->power_cnt));
+		return;
+	}
+#endif
 
 	spin_lock_irqsave(&timer->timer_lock, flags);
 	timer->is_running = false;
@@ -9909,7 +9942,7 @@ void rkcif_irq_pingpong_v1(struct rkcif_device *cif_dev)
 				rkcif_update_stream_toisp(cif_dev, stream, mipi_id);
 				v4l2_err(&cif_dev->v4l2_dev,
 					 "stream[%d] dma update toisp:0x%x!!\n", stream->id, intstat);
-			} else {	
+			} else {
 				v4l2_err(&cif_dev->v4l2_dev,
 					 "stream[%d] dma state not enable:0x%x!!\n", stream->id, intstat);
 			}

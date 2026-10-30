@@ -24,11 +24,11 @@
 #define PLAYREADY_ROOT_KEY_0_ID		11
 #define PLAYREADY_ROOT_KEY_1_ID		12
 #define HDCP_14_HDMIRX_ID		13
-//#define SENSOR_CALIBRATION_ID		14 // modified by lifeizhu
+//#define SENSOR_CALIBRATION_ID		14
 #define IMEI_ID				15
 #define LAN_RGMII_DL_ID			16
 #define EINK_VCOM_ID			17
-#define SENSOR_CALIBRATION_ID		50 // modified by lifeizhu
+#define SENSOR_CALIBRATION_ID		50
 
 #if IS_REACHABLE(CONFIG_ROCKCHIP_VENDOR_STORAGE)
 int rk_vendor_read(u32 id, void *pbuf, u32 size);

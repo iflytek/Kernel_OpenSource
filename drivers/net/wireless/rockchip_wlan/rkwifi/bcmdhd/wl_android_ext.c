@@ -195,6 +195,8 @@ const wsec_name_map_t wsec_name_map[] = {
 	{TKIP_ENABLED|AES_ENABLED,	"tkip/aes"},
 };
 
+extern uint gv_dhd_EventWaitIgnore;
+
 static int wl_ext_wl_iovar(struct net_device *dev, char *command, int total_len);
 
 int
@@ -506,31 +508,36 @@ wl_ext_event_complete(struct dhd_pub *dhd, int ifidx)
 
 #ifdef WL_CFG80211
 	if (wl_get_drv_status_all(cfg, SCANNING)) {
-		AEXT_INFO(dev->name, "SCANNING\n");
+		AEXT_ERROR(dev->name, "SCANNING\n");
 		complete = FALSE;
 	}
 	if (wl_get_drv_status_all(cfg, CONNECTING)) {
-		AEXT_INFO(dev->name, "CFG80211 CONNECTING\n");
+		AEXT_ERROR(dev->name, "CFG80211 CONNECTING\n");
 		complete = FALSE;
 	}
 	if (wl_get_drv_status_all(cfg, DISCONNECTING)) {
-		AEXT_INFO(dev->name, "DISCONNECTING\n");
+		AEXT_ERROR(dev->name, "DISCONNECTING\n");
 		complete = FALSE;
 	}
 #endif /* WL_CFG80211 */
 #ifdef WL_ESCAN
 	if (escan->escan_state == ESCAN_STATE_SCANING) {
-		AEXT_INFO(dev->name, "ESCAN_STATE_SCANING\n");
+		AEXT_ERROR(dev->name, "ESCAN_STATE_SCANING\n");
 		complete = FALSE;
 	}
 #endif /* WL_ESCAN */
 #ifdef WL_EXT_IAPSTA
 	if (wl_ext_sta_connecting(dev)) {
-		AEXT_INFO(dev->name, "CONNECTING\n");
+		AEXT_ERROR(dev->name, "CONNECTING\n");
 		complete = FALSE;
 	}
 #endif /* WL_EXT_IAPSTA */
-
+	if(TRUE == gv_dhd_EventWaitIgnore)
+	{
+		gv_dhd_EventWaitIgnore = FALSE;
+		complete = TRUE;
+		printk("JLOG->%s,%d,dhd_stop start,gv_dhd_EventWaitIgnore = FALSE,ignore all event wait.\n",__func__,__LINE__);
+	}
 	return complete;
 }
 
@@ -540,12 +547,14 @@ wl_ext_wait_event_complete(struct dhd_pub *dhd, int ifidx)
 	struct net_device *net;
 	s32 timeout = -1;
 
+	printk("JLOG->%s,%d wait start\n",__func__,__LINE__);
 	timeout = wait_event_interruptible_timeout(dhd->conf->event_complete,
 		wl_ext_event_complete(dhd, ifidx), msecs_to_jiffies(10000));
+	printk("JLOG->%s,%d wait end\n",__func__,__LINE__);
 	if (timeout <= 0 || !wl_ext_event_complete(dhd, ifidx)) {
 		wl_ext_event_complete(dhd, ifidx);
 		net = dhd_idx2net(dhd, ifidx);
-		AEXT_ERROR(net->name, "timeout\n");
+		AEXT_ERROR(net->name, "timeout %d\n", timeout);
 	}
 }
 

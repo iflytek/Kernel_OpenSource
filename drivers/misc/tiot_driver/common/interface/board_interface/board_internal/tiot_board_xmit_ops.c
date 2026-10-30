@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Board Transmit select. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-27, Create file. \n
  */

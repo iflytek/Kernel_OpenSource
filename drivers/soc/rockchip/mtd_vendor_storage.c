@@ -66,7 +66,8 @@ struct mtd_nand_info {
 #endif
 
 #define VENDOR_REQ_TAG		0x56524551
-#define VENDOR_READ_IO		_IOW('v', 0x01, unsigned int)
+#define VENDOR_READ_IO_COMPAT	_IOW('v', 0x01, unsigned int)
+#define VENDOR_READ_IO		_IOWR('v', 0x01, unsigned int)
 #define VENDOR_WRITE_IO		_IOW('v', 0x02, unsigned int)
 
 static u8 *g_idb_buffer;
@@ -180,10 +181,7 @@ static int mtd_vendor_storage_init(void)
 			/* ecc error or io error */
 			if (err && err != -EUCLEAN)
 				continue;
-			//#ifdef VENDOR_EDIT
-			//dshuang4@iflytek.com.feature,BUGID:none,i20230707,Add for show version info for debug
 			printk("nand_info.version = %d, g_vendor->version = %d",nand_info.version,g_vendor->version);
-			//#endif VENDOR_EDIT
 			if (bytes_read == sizeof(*g_vendor) &&
 			    g_vendor->tag == MTD_VENDOR_TAG &&
 			    g_vendor->version == g_vendor->version2) {
@@ -332,6 +330,7 @@ static long vendor_storage_ioctl(struct file *file, unsigned int cmd,
 	v_req = (struct rk_vendor_req *)page_buf;
 
 	switch (cmd) {
+	case VENDOR_READ_IO_COMPAT:
 	case VENDOR_READ_IO:
 	{
 		if (copy_from_user(page_buf, (void __user *)arg, 8)) {

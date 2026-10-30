@@ -20,7 +20,6 @@ static const struct snd_soc_dapm_route bt_sco_routes[] = {
 	{ "TX", NULL, "Playback" },
 };
 
-//lqzhang7@iflytek.com, add for bt 16k rk patch ,20221216 begin
 static struct snd_soc_dai_driver bt_sco_dai[] = {
 	{
 		.name = "bt-sco-pcm",
@@ -57,7 +56,6 @@ static struct snd_soc_dai_driver bt_sco_dai[] = {
 		},
 	}
 };
-//lqzhang7@iflytek.com, add for bt 16k rk patch ,20221216 end
 
 static const struct snd_soc_component_driver soc_component_dev_bt_sco = {
 	.dapm_widgets		= bt_sco_widgets,

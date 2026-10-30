@@ -5,6 +5,7 @@
  * DHD OS, bus, and protocol modules.
  *
  * Copyright (C) 2020, Broadcom.
+ * Copyright (C) 2022-2025, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -3542,6 +3543,14 @@ int dhd_ndo_add_ip_with_type(dhd_pub_t *dhdp, char *ipv6addr, uint8 type, int id
 int dhd_ndo_remove_ip_by_addr(dhd_pub_t *dhdp, char *ipv6addr, int idx);
 int dhd_ndo_remove_ip_by_type(dhd_pub_t *dhdp, uint8 type, int idx);
 int dhd_ndo_unsolicited_na_filter_enable(dhd_pub_t *dhdp, int enable);
+
+#ifdef ICMP_OFFLOAD_SUPPORT
+int dhd_icmp_offload_enable(dhd_pub_t * dhd, int icmp_enable);
+void dhd_icmp_offload_add_ip(dhd_pub_t *dhd, uint32 ipaddr, int idx);
+void dhd_icmp_offload_hostip_clr(dhd_pub_t *dhd, int idx);
+int dhd_icmp_offload_add_ipv6(dhd_pub_t *dhd, char* ipv6addr, int idx);
+void dhd_icmp_offload_hostipv6_clr(dhd_pub_t *dhd, int idx);
+#endif /* ICMP_OFFLOAD_SUPPORT */
 
 /* ioctl processing for nl80211 */
 int dhd_ioctl_process(dhd_pub_t *pub, int ifidx, struct dhd_ioctl *ioc, void *data_buf);

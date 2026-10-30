@@ -1046,7 +1046,6 @@ config GPIO_PCF857X
 	  This driver provides an in-kernel interface to those GPIOs using
 	  platform-neutral GPIO calls.
 
-# modified by lifeizhu begin
 config GPIO_AW9110
 	tristate "AW9110 I2C GPIO expanders"
 	select GPIOLIB_IRQCHIP
@@ -1061,7 +1060,6 @@ config GPIO_AW9110
 
 	  This driver provides an in-kernel interface to those GPIOs using
 	  platform-neutral GPIO calls.
-# modified by lifeizhu end
 
 config GPIO_TPIC2810
 	tristate "TPIC2810 8-Bit I2C GPO expander"
@@ -1665,11 +1663,9 @@ config GPIO_MOCKUP
 	  tools/testing/selftests/gpio/gpio-mockup.sh. Reference the usage in
 	  it.
 
-#ifdef VENDOR_EDIT
-#Add by zqlin4@iflytek.com
 config GPIO_CSK6002
 	tristate "CSK6002 GPIO control driver"
 	help
 	  GPIO driver for CSK6002 USB MIC.
-#endif VENDOR_EDIT
+
 endif

@@ -183,3 +183,8 @@ config PHY_ROCKCHIP_USBDP
 	help
 	  Enable this to support the Rockchip USB3.0/DP
 	  combo PHY with Samsung IP block.
+
+config PHY_ROCKCHIP_USB2_HS_DC_VOL_SU30PRO
+	bool "setting usb2.0 hs dc voltage for BestService hardware-su30pro "
+	help
+	  Support for Rockchip USB2.0 PHY with Innosilicon IP block for su30pro custom.

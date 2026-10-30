@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description:  \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-12-05, Create file. \n
  */
@@ -32,10 +32,12 @@
 #define VERSION_STR_LEN 40
 #define HIBURN_FRAME_HEAD_LEN 8
 
-#define UPLOAD_BUFF_LEN 133
-#define UPLOAD_CMD_NUM  2
-#define YMODEM_HEAD_LEN 3
-#define CAN_COUNT       3
+#define UPLOAD_BUFF_LEN  133
+#define UPLOAD_CMD_NUM   2
+#define YMODEM_HEAD_LEN  3
+#define CAN_COUNT    3
+
+#define READ_TIMEOUT_MS     1000
 
 typedef enum {
     TIOT_FW_EXTCMD_ACK = 0x0,
@@ -44,6 +46,8 @@ typedef enum {
     TIOT_FW_EXTCMD_ACK_FRAME = 0x3,
     TIOT_FW_EXTCMD_GET_VERSION = 0x4,
     TIOT_FW_EXTCMD_GET_VERSION_UPLOAD = 0x5,
+    TIOT_FW_EXTCMD_RECV_ACK_FRAME = 0x6,
+    TIOT_FW_EXTCMD_RECV_STRING = 0x7,
     TIOT_FW_EXTCMD_NUM
 } tiot_fw_ext_cmd_hiburn;
 
@@ -75,6 +79,8 @@ static int32_t tiot_fw_handshake_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, 
 static int32_t tiot_fw_ack_frame_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16_t len);
 static int32_t tiot_fw_get_version_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16_t len);
 static int32_t tiot_fw_get_version_upload_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16_t len);
+static int32_t tiot_fw_recv_ack_frame_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16_t len);
+static int32_t tiot_fw_recv_string_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16_t len);
 
 static const hiburn_ext_cmd_handle_func tiot_fw_hiburn_ext_cmd_table[TIOT_FW_EXTCMD_NUM] = {
     tiot_fw_ack_handle_hiburn,
@@ -82,16 +88,18 @@ static const hiburn_ext_cmd_handle_func tiot_fw_hiburn_ext_cmd_table[TIOT_FW_EXT
     tiot_fw_handshake_handle_hiburn,
     tiot_fw_ack_frame_handle_hiburn,
     tiot_fw_get_version_handle_hiburn,
-    tiot_fw_get_version_upload_handle_hiburn
+    tiot_fw_get_version_upload_handle_hiburn,
+    tiot_fw_recv_ack_frame_handle_hiburn,
+    tiot_fw_recv_string_handle_hiburn
 };
 
-static int32_t tiot_fw_read_until(tiot_fw *fw, uint8_t *buff, uint32_t len)
+static int32_t tiot_fw_read_until(tiot_fw *fw, uint8_t *buff, uint32_t len, uint32_t timeout_ms)
 {
     int32_t ret = 0;
     uint32_t read_len = len;
     uint32_t read_cnt = 0;
     while (read_len > 0) {
-        ret = tiot_firmware_read(fw, &buff[read_cnt], read_len);
+        ret = tiot_firmware_read_timeout(fw, &buff[read_cnt], read_len, timeout_ms);
         if (ret <= 0) {
             return -1;
         }
@@ -101,15 +109,16 @@ static int32_t tiot_fw_read_until(tiot_fw *fw, uint8_t *buff, uint32_t len)
     return len;
 }
 
-static int32_t tiot_fw_ack_frame_receive(tiot_fw *fw, tiot_fw_ack_frame_hiburn *frame, uint16_t header_received)
+static int32_t tiot_fw_ack_frame_receive(tiot_fw *fw, tiot_fw_ack_frame_hiburn *frame,
+                                         uint16_t header_received,
+                                         uint32_t timeout_ms)
 {
     int32_t ret = 0;
-    uint32_t receive_cnt = TIOT_FW_HIBURN_ACK_HEADER_SIZE - header_received;
     tiot_fw_ack_frame_head_hiburn *frame_head = NULL;
-
+    uint32_t receive_cnt = TIOT_FW_HIBURN_ACK_HEADER_SIZE - header_received;
     /* Header */
-    ret = tiot_fw_read_until(fw, &frame->header[header_received], receive_cnt);
-    if (ret != receive_cnt) {
+    ret = tiot_fw_read_until(fw, &frame->header[header_received], receive_cnt, timeout_ms);
+    if (ret != (int32_t)receive_cnt) {
         return TIOT_FW_LOAD_RET_ERR;
     }
     frame_head = (tiot_fw_ack_frame_head_hiburn *)frame->header;
@@ -120,8 +129,8 @@ static int32_t tiot_fw_ack_frame_receive(tiot_fw *fw, tiot_fw_ack_frame_hiburn *
         return TIOT_FW_LOAD_RET_ERR;
     }
     receive_cnt = frame_head->size - TIOT_FW_HIBURN_ACK_HEADER_SIZE;
-    ret = tiot_fw_read_until(fw, frame->data, receive_cnt);
-    if (ret != receive_cnt) {
+    ret = tiot_fw_read_until(fw, frame->data, receive_cnt, timeout_ms);
+    if (ret != (int32_t)receive_cnt) {
         return TIOT_FW_LOAD_RET_ERR;
     }
     return TIOT_FW_LOAD_RET_OK;
@@ -146,8 +155,12 @@ static int32_t tiot_fw_ack_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16
 {
     int32_t ret = 0;
     uint8_t ack = 0;
+    /* 第一次需要等待擦除flash */
+    const uint32_t recv_ack_timeout = 5000;
+
+    tiot_unused(cmd);
     tiot_print_dbg("[TIoT:hiburn]ack handle...\r\n");
-    ret = tiot_firmware_read(fw, &ack, sizeof(uint8_t));
+    ret = tiot_firmware_read_timeout(fw, &ack, sizeof(uint8_t), recv_ack_timeout);
     if (ret != sizeof(uint8_t)) {
         return TIOT_FW_LOAD_RET_ERR;
     }
@@ -162,7 +175,7 @@ static int32_t tiot_fw_ack_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16
     }
     /* 非空命令时收到STA说明数据错误或超时，等待下一个STA后重发。 */
     if (ack == TIOT_FW_FILE_STA) {
-        ret = tiot_firmware_read(fw, &ack, sizeof(uint8_t));
+        ret = tiot_firmware_read_timeout(fw, &ack, sizeof(uint8_t), recv_ack_timeout);
         if (ret != sizeof(uint8_t)) {
             return TIOT_FW_LOAD_RET_ERR;
         }
@@ -178,8 +191,11 @@ static int32_t tiot_fw_init_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint1
     const uint8_t boot_str[] = "boot.\r\n";
     int32_t ret = 0;
     uint8_t init_str_buff[sizeof(boot_str) - 1] = { 0 };
+
+    tiot_unused(cmd);
+    tiot_unused(len);
     tiot_print_dbg("[TIoT:hiburn]waiting init str...\r\n");
-    ret = tiot_fw_read_until(fw, init_str_buff, sizeof(boot_str) - 1);
+    ret = tiot_fw_read_until(fw, init_str_buff, sizeof(boot_str) - 1, READ_TIMEOUT_MS);
     if ((ret <= 0) || ((uint32_t)ret != sizeof(boot_str) - 1)) {
         return TIOT_FW_LOAD_RET_ERR;
     }
@@ -214,11 +230,13 @@ static int32_t tiot_fw_handshake_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, 
         .attr.flow_ctrl = (hiburn_uartcfg->flow_ctrl != TIOT_UART_ATTR_FLOW_CTRL_DISABLE) ?
                           TIOT_UART_ATTR_FLOW_CTRL_ENABLE : TIOT_UART_ATTR_FLOW_CTRL_DISABLE
     };
+
     /* ACK * 3 */
     tiot_fw_ack_frame_hiburn frame = { 0 };
+    tiot_unused(len);
     tiot_print_dbg("[TIoT:hiburn]hand shaking..\r\n");
     for (i = 0; i < handshake_ack_count; i++) {
-        ret = tiot_fw_ack_frame_receive(fw, &frame, 0);
+        ret = tiot_fw_ack_frame_receive(fw, &frame, 0, READ_TIMEOUT_MS);
         if (ret != TIOT_FW_LOAD_RET_OK) {
             return TIOT_FW_LOAD_RET_ERR;
         }
@@ -239,10 +257,12 @@ static int32_t tiot_fw_ack_frame_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, 
     int32_t ret = 0;
     uint8_t ack = 0;
     const uint32_t last_byte_timeout = 1000; /* 1000ms内连续接收字符作为同一段ACK处理. */
-    tiot_xfer_rx_param rx_param = { TIOT_XFER_RECV_WAIT_FOREVER, 0 };
+    tiot_xfer_rx_param rx_param = { READ_TIMEOUT_MS, 0 };
     tiot_controller *controller = tiot_container_of(fw, tiot_controller, firmware);
     tiot_fw_ack_frame_hiburn frame = { 0 };
     const tiot_fw_ack_frame_head_hiburn *cmd_head = (const tiot_fw_ack_frame_head_hiburn *)cmd;
+
+    tiot_unused(len);
     tiot_print_dbg("[TIoT:hiburn]ack frame..\r\n");
     /* 复位特殊处理 */
     if ((cmd_head != NULL) && (cmd_head->frame_type == TIOT_FW_HIBURN_RESET_TYPE)) {
@@ -260,7 +280,7 @@ static int32_t tiot_fw_ack_frame_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, 
         }
         if (ack == TIOT_FW_HIBURN_ACK_START_FIRST) {
             frame.header[0] = ack;
-            ret = tiot_fw_ack_frame_receive(fw, &frame, 1);
+            ret = tiot_fw_ack_frame_receive(fw, &frame, 1, READ_TIMEOUT_MS);
             if (ret != TIOT_FW_LOAD_RET_OK) {
                 return ret;
             }
@@ -268,9 +288,64 @@ static int32_t tiot_fw_ack_frame_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, 
             if (ret != TIOT_FW_LOAD_RET_OK) {
                 return ret;
             }
-            return TIOT_FW_LOAD_RET_OK;
         }
         rx_param.timeout = last_byte_timeout;
+    }
+    return TIOT_FW_LOAD_RET_OK;
+}
+
+/* 等待接收Hiburn ACK，过程忽略接收到的字符串 */
+static int32_t tiot_fw_recv_ack_frame_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16_t len)
+{
+    int32_t ret = 0;
+    uint8_t ack = 0;
+    tiot_fw_ack_frame_hiburn frame = { 0 };
+    const tiot_fw_ack_frame_head_hiburn *cmd_head = (const tiot_fw_ack_frame_head_hiburn *)cmd;
+    const uint32_t recv_ack_timeout = 5000;
+
+    tiot_unused(len);
+    tiot_print_dbg("[TIoT:hiburn]ack frame..\r\n");
+    /* 复位特殊处理 */
+    if ((cmd_head != NULL) && (cmd_head->frame_type == TIOT_FW_HIBURN_RESET_TYPE)) {
+        return TIOT_FW_LOAD_RET_OK;
+    }
+    while (1) {
+        ret = tiot_firmware_read_timeout(fw, &ack, sizeof(uint8_t), recv_ack_timeout);
+        if (ret != sizeof(uint8_t)) {
+            return TIOT_FW_LOAD_RET_ERR;
+        }
+        if (ack == TIOT_FW_HIBURN_ACK_START_FIRST) {
+            frame.header[0] = ack;
+            ret = tiot_fw_ack_frame_receive(fw, &frame, 1, recv_ack_timeout);
+            if (ret != TIOT_FW_LOAD_RET_OK) {
+                return ret;
+            }
+            ret = tiot_fw_ack_frame_check_ack(&frame);
+            if (ret != TIOT_FW_LOAD_RET_OK) {
+                return ret;
+            }
+            break;
+        }
+    }
+    return TIOT_FW_LOAD_RET_OK;
+}
+
+static int32_t tiot_fw_recv_string_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16_t len)
+{
+    int32_t ret;
+    uint8_t byte;
+    const uint32_t last_byte_timeout = 50; /* 50ms内连续接收字符作为同一段ACK处理. */
+
+    tiot_unused(cmd);
+    tiot_unused(len);
+    while (1) {
+        ret = tiot_firmware_read_timeout(fw, &byte, sizeof(uint8_t), last_byte_timeout);
+        if (ret == 0) {
+            break;
+        }
+        if (ret != sizeof(uint8_t)) {
+            return TIOT_FW_LOAD_RET_ERR;
+        }
     }
     return TIOT_FW_LOAD_RET_OK;
 }
@@ -294,12 +369,12 @@ static int32_t tiot_fw_get_version_handle_hiburn(tiot_fw *fw, const uint8_t *cmd
     const char *fwpkg_version;
     char device_version[VERSION_STR_LEN];
     tiot_fw_ack_frame_hiburn frame = { 0 };
-
+    tiot_unused(len);
     /* Hiburn get version命令不需要参数，这里为了方便处理，在命令的参数位置加上了`fwpkg version`
      * (notes: 对端不会校验命令参数) */
     fwpkg_version = (const char *)cmd + HIBURN_FRAME_HEAD_LEN;
 
-    ret = tiot_fw_read_until(fw, device_version, VERSION_STR_LEN);
+    ret = tiot_fw_read_until(fw, (uint8_t *)device_version, VERSION_STR_LEN, READ_TIMEOUT_MS);
     if ((ret <= 0) || (ret != VERSION_STR_LEN)) {
         return TIOT_FW_LOAD_RET_ERR;
     }
@@ -314,26 +389,25 @@ static int32_t tiot_fw_get_version_handle_hiburn(tiot_fw *fw, const uint8_t *cmd
     if (ret != TIOT_FW_LOAD_RET_OK) {
         return ret;
     }
-    ret = tiot_fw_ack_frame_receive(fw, &frame, 0);
+    ret = tiot_fw_ack_frame_receive(fw, &frame, 0, READ_TIMEOUT_MS);
     if (ret != TIOT_FW_LOAD_RET_OK) {
         return ret;
     }
     return TIOT_FW_LOAD_RET_QUIT;
 }
 
-static int32_t get_version_str_upload(tiot_fw *fw, char *buff, uint32_t buff_size)
+static int32_t get_version_str_upload(tiot_fw *fw, uint8_t *buff, uint32_t buff_size)
 {
     int32_t ret;
     const uint8_t start = TIOT_FW_FILE_STA;
     const uint8_t ack = TIOT_FW_FILE_ACK;
     const uint8_t cancel[CAN_COUNT] = { TIOT_FW_FILE_CAN, TIOT_FW_FILE_CAN, TIOT_FW_FILE_CAN };
-
     /* 读start frame. */
     ret = tiot_firmware_write(fw, &start, sizeof(uint8_t));
     if (ret != sizeof(uint8_t)) {
         return TIOT_FW_LOAD_RET_ERR;
     }
-    ret = tiot_fw_read_until(fw, buff, buff_size);
+    ret = tiot_fw_read_until(fw, buff, buff_size, READ_TIMEOUT_MS);
     if (ret != UPLOAD_BUFF_LEN) {
         return TIOT_FW_LOAD_RET_ERR;
     }
@@ -346,7 +420,7 @@ static int32_t get_version_str_upload(tiot_fw *fw, char *buff, uint32_t buff_siz
     if (ret != sizeof(uint8_t)) {
         return TIOT_FW_LOAD_RET_ERR;
     }
-    ret = tiot_fw_read_until(fw, buff, buff_size);
+    ret = tiot_fw_read_until(fw, buff, buff_size, READ_TIMEOUT_MS);
     if (ret != UPLOAD_BUFF_LEN) {
         return TIOT_FW_LOAD_RET_ERR;
     }
@@ -360,11 +434,9 @@ static int32_t get_version_str_upload(tiot_fw *fw, char *buff, uint32_t buff_siz
 static int32_t tiot_fw_get_version_upload_handle_hiburn(tiot_fw *fw, const uint8_t *cmd, uint16_t len)
 {
     int32_t ret;
-    int32_t need_upgrade = 0;
     const char *fwpkg_version;
     char upload_data[UPLOAD_BUFF_LEN];
     tiot_fw_ack_frame_hiburn frame = { 0 };
-
     /* Hiburn upload命令只需要两个参数，这里为了方便处理，在命令的参数位置加上了`fwpkg version`
      * (notes: 对端不会校验多余参数) */
     if (len < HIBURN_FRAME_HEAD_LEN + sizeof(uint32_t) * UPLOAD_CMD_NUM + VERSION_STR_LEN) {
@@ -373,7 +445,7 @@ static int32_t tiot_fw_get_version_upload_handle_hiburn(tiot_fw *fw, const uint8
     }
     fwpkg_version = (const char *)cmd + HIBURN_FRAME_HEAD_LEN + sizeof(uint32_t) * UPLOAD_CMD_NUM;
     /* Hiburn cmd ACK. */
-    ret = tiot_fw_ack_frame_receive(fw, &frame, 0);
+    ret = tiot_fw_ack_frame_receive(fw, &frame, 0, READ_TIMEOUT_MS);
     if (ret != TIOT_FW_LOAD_RET_OK) {
         return ret;
     }
@@ -381,11 +453,11 @@ static int32_t tiot_fw_get_version_upload_handle_hiburn(tiot_fw *fw, const uint8
     if (ret != TIOT_FW_LOAD_RET_OK) {
         return ret;
     }
-    if (get_version_str_upload(fw, upload_data, UPLOAD_BUFF_LEN) != TIOT_FW_LOAD_RET_OK) {
+    if (get_version_str_upload(fw, (uint8_t *)upload_data, UPLOAD_BUFF_LEN) != TIOT_FW_LOAD_RET_OK) {
         return TIOT_FW_LOAD_RET_ERR;
     }
     /* ignore ACK failure. */
-    ret = tiot_fw_ack_frame_receive(fw, &frame, 0);
+    ret = tiot_fw_ack_frame_receive(fw, &frame, 0, READ_TIMEOUT_MS);
     if (ret != TIOT_FW_LOAD_RET_OK) {
         return ret;
     }

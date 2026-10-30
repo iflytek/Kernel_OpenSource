@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2016, Fuzhou Rockchip Electronics Co., Ltd
+ * Copyright (C) 2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -70,7 +71,8 @@ struct vendor_info {
 #endif
 
 #define VENDOR_REQ_TAG		0x56524551
-#define VENDOR_READ_IO		_IOW('v', 0x01, unsigned int)
+#define VENDOR_READ_IO_COMPAT	_IOW('v', 0x01, unsigned int)
+#define VENDOR_READ_IO		_IOWR('v', 0x01, unsigned int)
 #define VENDOR_WRITE_IO		_IOW('v', 0x02, unsigned int)
 
 static u8 *g_idb_buffer;
@@ -417,6 +419,7 @@ static long vendor_storage_ioctl(struct file *file, unsigned int cmd,
 	v_req = (struct rk_vendor_req *)page_buf;
 
 	switch (cmd) {
+	case VENDOR_READ_IO_COMPAT:
 	case VENDOR_READ_IO:
 	{
 		if (copy_from_user(page_buf, (void __user *)arg, 8)) {

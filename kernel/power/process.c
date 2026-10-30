@@ -55,8 +55,10 @@ static int try_to_freeze_tasks(bool user_only)
 			if (p == current || !freeze_task(p))
 				continue;
 
-			if (!freezer_should_skip(p))
+			if (!freezer_should_skip(p)) {
 				todo++;
+				pr_err("task %s(%d) thread %s(pid %d) refuse to freeze\n",g->comm, g->pid, p->comm, p->pid);
+			}
 		}
 		read_unlock(&tasklist_lock);
 

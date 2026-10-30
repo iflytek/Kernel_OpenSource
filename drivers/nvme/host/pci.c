@@ -2,6 +2,7 @@
 /*
  * NVM Express device driver
  * Copyright (c) 2011-2014, Intel Corporation.
+ * Copyright (C) 2023-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/acpi.h>
@@ -29,6 +30,8 @@
 
 #include "trace.h"
 #include "nvme.h"
+
+#include <linux/aspm_ext.h>
 
 #define SQ_SIZE(q)	((q)->q_depth << (q)->sqes)
 #define CQ_SIZE(q)	((q)->q_depth * sizeof(struct nvme_completion))
@@ -2734,13 +2737,16 @@ static void nvme_reset_work(struct work_struct *work)
 		result = -ENODEV;
 		goto out;
 	}
-
+#ifdef ROCKCHIP_PCIE_ERR_EVENT_REDUNDANCY
+	rockchip_pcie_err_event_dump(to_pci_dev(dev->dev));
+#endif
 	nvme_start_ctrl(&dev->ctrl);
 	return;
 
  out_unlock:
 	mutex_unlock(&dev->shutdown_lock);
  out:
+	rockchip_pcie_err_event_dump(to_pci_dev(dev->dev));
 	if (result)
 		dev_warn(dev->ctrl.device,
 			 "Removing after probe failure status: %d\n", result);

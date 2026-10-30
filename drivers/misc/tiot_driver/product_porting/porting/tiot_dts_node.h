@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2024-2024. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2024-2024. All rights reserved.
  *
  * Description: dts nodes. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2024-02-21, Create file. \n
  */
@@ -37,12 +37,16 @@ tiot {                                                   // 总节点名
 #define DTS_PROP_AT_MISC_DEV_NAME   "tiot,at-misc-dev-name"
 
 #define DTS_PROP_TTY_DEV_NAME       "tiot,tty-dev-name"
+#define DTS_PROP_TTY_BAUDRATE       "tiot,tty-baudrate"
 #define DTS_PROP_GPIO_POWEN_ON      "tiot,power-on-gpio"
 #define DTS_PROP_GPIO_WAKEOUT       "tiot,wake-out-gpio"
 #define DTS_PROP_GPIO_WAKEIN        "tiot,wake-in-gpio"
 
 #define DTS_PROP_CFG_PATH           "tiot,cfg-path"
 #define DTS_PROP_AT_CFG_PATH        "tiot,at-cfg-path"
+
+// 用于在dts中设置不同产品使用不同波特率， 波特率归一后删除
+uint32_t bsxx_board_get_baudrate(void);
 
 #ifdef __cplusplus
 #if __cplusplus

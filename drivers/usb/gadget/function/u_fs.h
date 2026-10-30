@@ -6,6 +6,7 @@
  *
  * Copyright (c) 2013 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Andrzej Pietrasiewicz <andrzejtp2010@gmail.com>
  */
@@ -285,6 +286,7 @@ struct ffs_data {
 	 * destroyed by ffs_epfiles_destroy().
 	 */
 	struct ffs_epfile		*epfiles;
+	void				*ep0_buf;
 };
 
 

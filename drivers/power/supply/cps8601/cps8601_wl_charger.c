@@ -13,8 +13,23 @@
 #include <linux/of_gpio.h>
 #include <linux/interrupt.h>
 #include <linux/workqueue.h>
+#include <linux/soc/rockchip/rk_vendor_storage.h>
+
+#include <linux/jiffies.h>
+#include <linux/timer.h>
 
 #include "cps8601_fw_code.h"
+
+#define AUTO_Q_CALIBRATE_SUPPORT 0
+#define DELTA_WIDTH_THRESHOLD    90
+#define LOWEST_WIDTH_THRESHOLD   1850
+
+typedef enum {
+	RECV_PKT_MAC,
+	RECV_PKT_BAT_FUL,
+	RECV_PKT_ERR,
+	RECV_PKT_UNKNOWN,
+} recv_pkt_t;
 
 typedef enum {
 	CHIP_ID_L_REG   = 0x0000,
@@ -26,6 +41,18 @@ typedef enum {
 	INT_CLR_L_REG,
 	INT_CLR_H_REG,
 	CMD1_REG,
+	CMD2_REG,
+	CALI_CNT,
+	CALI_WIDTH_L,
+	CALI_WIDTH_H,
+	RX_CNT,
+	RX_WIDTH_L,
+	RX_WIDTH_H,
+	SAVE_Q_CNT      = 0x0016,
+	SAVE_Q_WIDTH_L,
+	SAVE_Q_WIDTH_H,
+	CRC_VAL_L_REG   = 0x003C,
+	CRC_VAL_H_REG,
 	PPP_HEADER      = 0x0040,
 	PPP_COMMAND,
 	PPP_DATA0,
@@ -57,7 +84,13 @@ enum stat_t {
 
 #define MAX_NUM_REG PPP_DATA6
 #define UEVENT_STR_LEN 22
+#define SL_MAC_ID 32
+
+bool irq_wake_flag = false;
+u8 host_sl_mac[6];
 char uevent_str[3][UEVENT_STR_LEN];
+struct workqueue_struct *download_wq = NULL;
+static DEFINE_MUTEX(i2c_mutex);
 
 /* bits of the CMD1 register */
 #define CMD1_LP_EN  			BIT(0)	/* Enables low power mode */
@@ -66,14 +99,31 @@ char uevent_str[3][UEVENT_STR_LEN];
 #define CMD1_SEND_FSK			BIT(4)	/* Send FSK PKT */
 #define CMD1_ST_Q_CALI			BIT(6)	/* Start Q calibration */
 
+/* bits of the INT_FLAG register */
+#define INT_TX_INIT  			BIT(0)	/* Rx detect interrupt */
+#define INT_PING     			BIT(1)	/* Ping event interrupt */
+#define INT_SSP     			BIT(2)	/* Signal strength PKT interrupt */
+#define INT_IDP     			BIT(3)	/* ID PKT interrupt */
+#define INT_CFGP     			BIT(4)	/* Config PKT interrupt */
+#define INT_ASK      			BIT(5)	/* ASK PKT interrupt */
+#define INT_EPT      			BIT(6)	/* EPT PKT interrupt */
+#define INT_RPP_TO  			BIT(7)	/* RPP timeout interrupt */
+#define INT_CEP_TO  			BIT(8)	/* CEP timeout interrupt */
+#define INT_RX_ATTACH 			BIT(9)	/* Rx attach interrupt */
+#define INT_RX_REMOVE 			BIT(10)	/* Rx remove interrupt */
+#define INT_ERR_OTHER			BIT(11)	/* Error other interrupt */
+#define INT_Q_CALI  			BIT(12)	/* Q calibration finish interrupt */
+
 struct rx_pen_info {
 	bool attach;	/* Is rx attaching */
 	u8 bt_mac[6];	/* Bluetooth MAC address */
 	u8 sl_mac[6];	/* SparkLink MAC address */
 	u8 capacity;	/* Rx battery capacity */
+	u8 crc;
 } rx_info;
 
 struct cps8601_data {
+	bool fw_crc_result;
 	int boost_gpio;
 	int wake_gpio;
 	u8 chip_id[2];
@@ -81,14 +131,16 @@ struct cps8601_data {
 	struct i2c_client *client;
 	struct input_dev *hall_input;
 	struct work_struct download_work;
+	struct delayed_work ask_pkt_work;	/* ASK pkt double check work */
 };
 
-struct workqueue_struct *download_wq = NULL;
+u16 get_crc(u8 *start, u16 len);
 int download_fw(struct i2c_client *client);
 int reset_cps8601(struct i2c_client *client);
 int enable_32bit_register(struct i2c_client *client, bool enable);
 int read_calibrate_data(struct i2c_client *client, u32 *data);
 static int cps8601_init(struct cps8601_data *data);
+static void cps8601_send_pkt(struct i2c_client* client, recv_pkt_t pkt_type);
 
 static int cps8601_read(struct i2c_client *client, u16 cmd, void *databuf,
 		       u8 len)
@@ -133,7 +185,7 @@ static int cps8601_write_byte(struct i2c_client *client, u16 cmd, u8 val)
 		{
 			.addr = client->addr,
 			.len = sizeof(buf),
-			.buf = (u8 *) &buf
+			.buf = buf
 		}
 	};
 
@@ -174,10 +226,28 @@ static int cps8601_crc_check(struct i2c_client *client)
 
 static int cps8601_enter_tx(struct i2c_client *client)
 {
+	int ret;
 	u8 value;
-	cps8601_stat = STAT_TX_MODE;
-	cps8601_read_byte(client, CMD1_REG, &value);
-	return cps8601_write_byte(client, CMD1_REG, value | CMD1_TX_EN);
+	struct cps8601_data *data = i2c_get_clientdata(client);
+
+	ret = cps8601_read_byte(client, CMD1_REG, &value);
+	if (ret < 0) {
+		dev_err(&client->dev, "read CMD1_REG failed! Probably in lp mode.");
+		//从lpm模式进入tx模式，需要把此IO口拉低
+		gpio_direction_output(data->wake_gpio, 0);
+		return ret;
+	}
+
+	/*
+	 *已经在tx模式，直接返回，避免重新写入，导致Qi协议重新建立
+	 *注意，无法从CMD1_REG寄存器值获取到TX状态
+	 */
+	if (cps8601_stat == STAT_TX_MODE)
+		return 1;
+
+	ret = cps8601_write_byte(client, CMD1_REG, value | CMD1_TX_EN);
+
+	return ret;
 }
 
 static int cps8601_qvalue_verify(struct i2c_client *client)
@@ -191,6 +261,8 @@ static int cps8601_qvalue_verify(struct i2c_client *client)
 static int cps8601_enter_lpm(struct i2c_client *client)
 {
 	u8 value;
+
+	dev_info(&client->dev, "enter lpm.");
 	cps8601_stat = STAT_LOW_POWER;
 	cps8601_read_byte(client, CMD1_REG, &value);
 	return cps8601_write_byte(client, CMD1_REG, value | CMD1_LP_EN);
@@ -242,6 +314,8 @@ static ssize_t cps8601_show_reg(struct device *dev,
 static ssize_t cps8601_store_cmd(struct device *dev,
 		struct device_attribute *attr,const char *buf, size_t size)
 {
+	u8 cps8601_fw_crc[2];
+	u16 cal_fw_crc;
 	int cmd;
 	struct i2c_client *client = to_i2c_client(dev);
 	struct cps8601_data *data = i2c_get_clientdata(client);
@@ -250,12 +324,20 @@ static ssize_t cps8601_store_cmd(struct device *dev,
 
 	switch(cmd) {
 		case 0:
+			cps8601_hw_reset(data);
 			cps8601_crc_check(client);
+			mdelay(600);
+
+			cal_fw_crc = get_crc((u8 *)CPS8601_MTP, sizeof(CPS8601_MTP));
+			cps8601_read_byte(client, CRC_VAL_L_REG, cps8601_fw_crc);
+			cps8601_read_byte(client, CRC_VAL_H_REG, cps8601_fw_crc+1);
+			dev_info(&client->dev, "fw crc 0x%02x%02x. and cal crc 0x%04x", cps8601_fw_crc[1], cps8601_fw_crc[0], cal_fw_crc);
+			if (cal_fw_crc == cps8601_fw_crc[1] << 8 | cps8601_fw_crc[0])
+				data->fw_crc_result = true;
+			else
+				data->fw_crc_result = false;
 			break;
 		case 1:
-			//从lpm模式进入tx模式，需要先把此IO口拉低
-			gpio_direction_output(data->wake_gpio, 0);
-			//enter tx命令基本无用，因为lpm模式I2C不通。完全靠Rx检测自动进入，此代码暂时保留
 			cps8601_enter_tx(client);
 			break;
 		case 2:
@@ -399,8 +481,12 @@ static ssize_t cps8601_show_cali_data(struct device *dev,
 		sz += snprintf(buf+sz, PAGE_SIZE-sz, "In calibrating mode. pls read later.\n");
 	else if (read_calibrate_data(client, &cali_data) < 0)
 		sz += snprintf(buf+sz, PAGE_SIZE-sz, "unknown calibrate data. maybe in low power mode.\n");
-	else
-		sz += snprintf(buf+sz, PAGE_SIZE-sz, "calibrate data <cnt:%d width:%d>.\n", cali_data&0xFF, cali_data>>8);
+	else {
+		if (0xFF == (cali_data&0xFF)) //Probably no calibration
+			sz += snprintf(buf+sz, PAGE_SIZE-sz, "calibrate data <cnt:%d width:%d>.\n", 0, 0);
+		else
+			sz += snprintf(buf+sz, PAGE_SIZE-sz, "calibrate data <cnt:%d width:%d>.\n", cali_data&0xFF, (cali_data>>8)&0xFFFF);
+	}
 
 	return sz;
 }
@@ -419,6 +505,21 @@ static ssize_t cps8601_show_rx_info(struct device *dev,
 	return sz;
 }
 
+static ssize_t cps8601_show_fw_crc_result(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	ssize_t sz = 0;
+	struct i2c_client *client = to_i2c_client(dev);
+	struct cps8601_data *data = i2c_get_clientdata(client);
+
+	if (data->fw_crc_result)
+		sz += snprintf(buf+sz, PAGE_SIZE-sz, "FW CRC result OK.\n");
+	else
+		sz += snprintf(buf+sz, PAGE_SIZE-sz, "FW CRC result FAIL.\n");
+
+	return sz;
+}
+
 static DEVICE_ATTR(id, 0444, cps8601_show_id, NULL);
 static DEVICE_ATTR(reg, 0664, cps8601_show_reg, cps8601_store_reg);
 static DEVICE_ATTR(cmd, 0664, cps8601_show_cmd, cps8601_store_cmd);
@@ -428,6 +529,7 @@ static DEVICE_ATTR(update, 0664, cps8601_show_update, cps8601_store_update);
 static DEVICE_ATTR(enable32bit, 0220, NULL, cps8601_store_enable32bit);
 static DEVICE_ATTR(cali_data, 0444, cps8601_show_cali_data, NULL);
 static DEVICE_ATTR(rx_info, 0444, cps8601_show_rx_info, NULL);
+static DEVICE_ATTR(fw_crc_result, 0444, cps8601_show_fw_crc_result, NULL);
 
 static struct attribute *cps8601_attributes[] = {
 	&dev_attr_id.attr,
@@ -439,6 +541,7 @@ static struct attribute *cps8601_attributes[] = {
 	&dev_attr_enable32bit.attr,
 	&dev_attr_cali_data.attr,
 	&dev_attr_rx_info.attr,
+	&dev_attr_fw_crc_result.attr,
 	NULL
 };
 
@@ -478,6 +581,7 @@ static int cps8601_init(struct cps8601_data *data)
 		dev_err(&client->dev, "read version number error.");
 		data->ver_num[0] = 0;
 		data->ver_num[1] = 0;
+		return ret;
 	}
 
 	return  ret;
@@ -513,17 +617,13 @@ static bool download_fw_if_need(struct cps8601_data *data)
 	return true;
 }
 
-static void read_mac_addr(struct i2c_client* client, u8 *mac)
+static void read_mac_addr(struct i2c_client* client, u16 reg, u8 *mac)
 {
-	cps8601_read_byte(client, PPP_DATA0, mac);
-	cps8601_read_byte(client, PPP_DATA1, mac+1);
-	cps8601_read_byte(client, PPP_DATA2, mac+2);
-	cps8601_read_byte(client, PPP_DATA3, mac+3);
-	cps8601_read_byte(client, PPP_DATA4, mac+4);
-	cps8601_read_byte(client, PPP_DATA5, mac+5);
+	for (int i=0; i<6; i++)
+		cps8601_read_byte(client, reg+i, mac+i);
 }
 
-static u8 rx_pkt_check_sum(u8 *data, u16 data_len)
+static u8 pkt_check_sum(u8 *data, u16 data_len)
 {
 	u8 sum = 0;
 	u16 i = 0;
@@ -537,45 +637,115 @@ static u8 rx_pkt_check_sum(u8 *data, u16 data_len)
 	return sum;
 }
 
-static void cps8601_recv_pkt(struct i2c_client* client)
+static recv_pkt_t cps8601_recv_pkt(struct i2c_client* client)
 {
 	u8 header;
+	u8 val;
+	u8 check_sum;
 
 	cps8601_read_byte(client, PPP_HEADER, &header);
 
-	if (0x78 == header) {
+	if (0x84 == header) { //New Rx FW use 0x84
+		cps8601_read_byte(client, PPP_COMMAND, &(rx_info.crc));
+		cps8601_read_byte(client, PPP_DATA0, &(rx_info.capacity));
+		read_mac_addr(client, PPP_DATA1, rx_info.sl_mac);
+
+		check_sum = pkt_check_sum(rx_info.sl_mac, sizeof(rx_info.sl_mac));
+		dev_info(&client->dev, " cs: 0x%02x, crc: 0x%02x", check_sum, rx_info.crc);
+		if (check_sum == rx_info.crc)
+			return RECV_PKT_MAC;
+		else {
+			dev_err(&client->dev, "ASK_PKT CRC error, MAC=%02x:%02x:%02x:%02x:%02x:%02x",
+					rx_info.sl_mac[0], rx_info.sl_mac[1], rx_info.sl_mac[2],
+					rx_info.sl_mac[3], rx_info.sl_mac[4], rx_info.sl_mac[5]);
+			return RECV_PKT_ERR;
+		}
+	} else if (0x78 == header) { //Old Rx FW use 0x78
 		cps8601_read_byte(client, PPP_COMMAND, &(rx_info.capacity));
-		read_mac_addr(client, rx_info.sl_mac);
+		read_mac_addr(client, PPP_DATA0, rx_info.sl_mac);
+		return RECV_PKT_MAC;
+	} else if (0x28 == header) {
+		cps8601_read_byte(client, PPP_COMMAND, &val);
+		if (0x1 == val)
+			return RECV_PKT_BAT_FUL;
+	} else if (0x18 == header) {
+		cps8601_read_byte(client, PPP_COMMAND, &val);
+		if (0x1 == val) //Rx receive FSK error, re-send FSK
+			cps8601_send_pkt(client, RECV_PKT_MAC);
+	}
+
+	return RECV_PKT_UNKNOWN;
+}
+
+static void cps8601_send_pkt(struct i2c_client* client, recv_pkt_t pkt_type)
+{
+	u8 check_sum;
+
+	if (RECV_PKT_MAC == pkt_type) {
+		check_sum = pkt_check_sum(host_sl_mac, sizeof(host_sl_mac));
+
+		/* 注意包头字节会影响包的长度，具体参考Qi协议 */
+		cps8601_write_byte(client, BC_HEADER, 0x7F);
+		cps8601_write_byte(client, BC_COMMAND, check_sum);
+		cps8601_write_byte(client, BC_DATA0, host_sl_mac[0]);
+		cps8601_write_byte(client, BC_DATA1, host_sl_mac[1]);
+		cps8601_write_byte(client, BC_DATA2, host_sl_mac[2]);
+		cps8601_write_byte(client, BC_DATA3, host_sl_mac[3]);
+		cps8601_write_byte(client, BC_DATA4, host_sl_mac[4]);
+		cps8601_write_byte(client, BC_DATA5, host_sl_mac[5]);
+
+		cps8601_send_fsk(client);
+		dev_info(&client->dev, "FSK_PKT MAC=%02x:%02x:%02x:%02x:%02x:%02x",
+				host_sl_mac[0], host_sl_mac[1], host_sl_mac[2],
+				host_sl_mac[3], host_sl_mac[4], host_sl_mac[5]);
+	} else if (RECV_PKT_BAT_FUL == pkt_type) {
+		cps8601_write_byte(client, BC_HEADER, 0x2F);
+		cps8601_write_byte(client, BC_COMMAND, 0x01);
+		cps8601_write_byte(client, BC_DATA0, 0x00);
+
+		cps8601_send_fsk(client);
+		dev_info(&client->dev, "FSK_PKT BAT_FULL reply");
 	}
 }
 
-static void cps8601_send_pkt(struct i2c_client* client)
+#if IS_ENABLED(AUTO_Q_CALIBRATE_SUPPORT)
+void auto_update_q_value(struct i2c_client* client)
 {
-	u8 header;
-	u8 check_sum;
+	u8 cnt;
+	u16 rx_width = 0;
+	u16 cali_width = 0;
 
-	check_sum = rx_pkt_check_sum(rx_info.sl_mac, sizeof(rx_info.sl_mac));
-	cps8601_write_byte(client, BC_HEADER, 0x18);
-	cps8601_write_byte(client, BC_COMMAND, check_sum);
+	cps8601_read_byte(client, RX_WIDTH_L, (u8*)&rx_width);
+	cps8601_read_byte(client, RX_WIDTH_H, (u8*)&rx_width+1);
+	cps8601_read_byte(client, CALI_WIDTH_L, (u8*)&cali_width);
+	cps8601_read_byte(client, CALI_WIDTH_H, (u8*)&cali_width+1);
 
-	cps8601_send_fsk(client);
+	dev_info(&client->dev, "%s rx_width:0x%04x, cali_width:0x%04x", __func__, rx_width, cali_width);
+
+	if ((rx_width - cali_width < DELTA_WIDTH_THRESHOLD) && (rx_width > LOWEST_WIDTH_THRESHOLD)) {
+		cps8601_read_byte(client, CALI_CNT, &cnt);
+		cps8601_write_byte(client, SAVE_Q_CNT, cnt);
+		cps8601_write_byte(client, SAVE_Q_WIDTH_L, (cali_width-20)&0xFF);
+		cps8601_write_byte(client, SAVE_Q_WIDTH_H, (cali_width-20)>>8);
+		cps8601_write_byte(client, CMD2_REG, 0x01);
+	}
 }
+#endif
 
-static irqreturn_t cps8601_interrupt_handler(int irq, void *priv)
+void cps8601_handle_int_l8(struct cps8601_data *data)
 {
 	u8 value = 0;
-	int ret;
-	struct cps8601_data *data = priv;
+	recv_pkt_t pkt_type;
 	struct i2c_client *client = data->client;
 	char *envp[4] = {uevent_str[0], NULL, NULL, NULL};
 
-	//disable_irq(irq);
-	//msleep(10);
+	mutex_lock(&i2c_mutex);
+	cps8601_read_byte(client, INT_FLAG_L_REG, &value);
+	cps8601_write_byte(client, INT_CLR_L_REG, value);
+	mutex_unlock(&i2c_mutex);
 
-	ret = cps8601_read_byte(client, INT_FLAG_L_REG, &value);
-	if (value & 0x10) {//CFGP bit 1
+	if (value & INT_CFGP) { //We use INT_CFGP instead of INT_RX_ATTACH, cause latter may come from foreign object
 		cps8601_stat = STAT_TX_MODE;
-		ret = cps8601_write_byte(client, INT_CLR_L_REG, 0xFF);
 		gpio_direction_output(data->wake_gpio, 1);
 		dev_info(&client->dev, "chimay pen exist, start charging");
 
@@ -586,47 +756,115 @@ static irqreturn_t cps8601_interrupt_handler(int irq, void *priv)
 
 		input_report_switch(data->hall_input, SW_PEN_INSERTED, 1);
 		input_sync(data->hall_input);
-	} else if (value & 0x20) {//ASK_PKT bit 1
-		ret = cps8601_write_byte(client, INT_CLR_L_REG, 0xFF);
+	}
 
-		dev_info(&client->dev, "ASK_PKT bit 1 ");
-		cps8601_recv_pkt(client);
-		cps8601_send_pkt(client);
+	if (value & INT_ASK) {
+		pkt_type = cps8601_recv_pkt(client);
+		if (RECV_PKT_BAT_FUL == pkt_type) {
+			dev_info(&client->dev, "ASK_PKT BAT_FULL");
+			cps8601_send_pkt(client, pkt_type);
 
-		envp[1] = uevent_str[1];
-		memset(uevent_str[0], '\0', UEVENT_STR_LEN);
-		memset(uevent_str[1], '\0', UEVENT_STR_LEN);
-		sprintf(uevent_str[0], "CAPACITY=%d", rx_info.capacity);
-		sprintf(uevent_str[1], "MAC=%02x:%02x:%02x:%02x:%02x:%02x",
-				rx_info.sl_mac[0], rx_info.sl_mac[1], rx_info.sl_mac[2],
-				rx_info.sl_mac[3], rx_info.sl_mac[4], rx_info.sl_mac[5]);
-		kobject_uevent_env(&client->dev.kobj, KOBJ_CHANGE, envp);
-	} else {
-		ret = cps8601_read_byte(client, INT_FLAG_H_REG, &value);
-		//if (value & 0x01) {//CEP_TO bit 1
-		if (value & 0x04) {//RX_REMOVE bit 1
-			ret = cps8601_write_byte(client, INT_CLR_H_REG, 0xFF);
-			gpio_direction_output(data->wake_gpio, 0);
 			cps8601_enter_lpm(client);
-			dev_info(&client->dev, "chimay pen no exist, stop charging and enter lpm");
-
-			rx_info.attach = false;
 			memset(uevent_str[0], '\0', UEVENT_STR_LEN);
-			sprintf(uevent_str[0], "ATTACH=0");
-			kobject_uevent_env(&client->dev.kobj, KOBJ_REMOVE, envp);
-			input_report_switch(data->hall_input, SW_PEN_INSERTED, 0);
-			input_sync(data->hall_input);
-		} else if (value & 0x10) {//Q_CALI finish
-			cps8601_stat = STAT_CALIBRATE_FINISH;
-			dev_info(&client->dev, "calibrating finish.");
-			ret = cps8601_write_byte(client, INT_CLR_H_REG, 0xFF);
-			cps8601_enter_lpm(client);
+			sprintf(uevent_str[0], "BAT_FULL=true");
+			kobject_uevent_env(&client->dev.kobj, KOBJ_CHANGE, envp);
+		} else if (RECV_PKT_MAC == pkt_type) {
+			dev_info(&client->dev, "ASK_PKT MAC");
+			cps8601_send_pkt(client, pkt_type);
+
+			envp[1] = uevent_str[1];
+			memset(uevent_str[0], '\0', UEVENT_STR_LEN);
+			memset(uevent_str[1], '\0', UEVENT_STR_LEN);
+			sprintf(uevent_str[0], "CAPACITY=%d", rx_info.capacity);
+			sprintf(uevent_str[1], "MAC=%02x:%02x:%02x:%02x:%02x:%02x",
+					rx_info.sl_mac[0], rx_info.sl_mac[1], rx_info.sl_mac[2],
+					rx_info.sl_mac[3], rx_info.sl_mac[4], rx_info.sl_mac[5]);
+			kobject_uevent_env(&client->dev.kobj, KOBJ_CHANGE, envp);
+
+			cancel_delayed_work(&(data->ask_pkt_work));
+#if IS_ENABLED(AUTO_Q_CALIBRATE_SUPPORT)
+			auto_update_q_value(client);
+#endif
 		}
 	}
 
-	//enable_irq(irq);
+	if (value & INT_EPT) {
+		dev_info(&client->dev, "Exception1 value=0x%02x", value);
+		cps8601_enter_lpm(client);
+	}
+}
+
+void cps8601_handle_int_h8(struct cps8601_data *data)
+{
+	u8 value = 0;
+	struct i2c_client *client = data->client;
+	char *envp[2] = {uevent_str[0], NULL};
+
+	cps8601_read_byte(client, INT_FLAG_H_REG, &value);
+	cps8601_write_byte(client, INT_CLR_H_REG, value);
+
+	if (value & (INT_RX_ATTACH >> 8)) {
+		dev_info(&client->dev, "Rx event coming.");
+		schedule_delayed_work(&(data->ask_pkt_work), msecs_to_jiffies(700));
+	}
+
+	if (value & (INT_RX_REMOVE >> 8)) {
+		dev_info(&client->dev, "chimay pen no exist, stop charging.");
+		gpio_direction_output(data->wake_gpio, 0);
+		cps8601_enter_lpm(client);
+
+		rx_info.attach = false;
+		memset(uevent_str[0], '\0', UEVENT_STR_LEN);
+		sprintf(uevent_str[0], "ATTACH=0");
+		kobject_uevent_env(&client->dev.kobj, KOBJ_REMOVE, envp);
+		input_report_switch(data->hall_input, SW_PEN_INSERTED, 0);
+		input_sync(data->hall_input);
+	}
+
+	if (value & (INT_Q_CALI >> 8)) {//Q_CALI finish
+		cps8601_stat = STAT_CALIBRATE_FINISH;
+		dev_info(&client->dev, "calibrating finish.");
+		cps8601_enter_lpm(client);
+	}
+
+	if (value & (INT_ERR_OTHER >> 8)) {
+		dev_info(&client->dev, "Exception2 value=0x%02x", value);
+		cps8601_enter_lpm(client);
+	}
+}
+
+static irqreturn_t cps8601_interrupt_handler(int irq, void *priv)
+{
+	struct cps8601_data *data = priv;
+
+	pm_wakeup_event(&(data->client->dev), 1500); //wake up about 1500ms
+
+	return IRQ_WAKE_THREAD;
+}
+
+static irqreturn_t cps8601_thread_handler(int irq, void *priv)
+{
+	struct cps8601_data *data = priv;
+	struct i2c_client *client = data->client;
+
+	cps8601_handle_int_l8(data);
+	cps8601_handle_int_h8(data);
+
+	msleep(10); //wait at least 5ms for 8601 pull up INT pin
 
 	return IRQ_HANDLED;
+}
+
+/*
+ * 由于平台有中断漏处理问题，当笔吸入进来，首个中断正常接收，
+ * 但是后面的 CFG和ASK 包中断丢失，由于后面的包时间点比较固定，
+ * 所以单独起一个delay work，超时到二次检查中断标志，进行处理。
+ */
+static void ask_pkt_work_func(struct work_struct *work)
+{
+	struct cps8601_data *data = container_of(work, struct cps8601_data, ask_pkt_work.work);
+	dev_info(&(data->client->dev), "%s double check ASK\n", __func__);
+	cps8601_handle_int_l8(data);
 }
 
 static int cps8601_request_io_port(struct cps8601_data *data)
@@ -674,6 +912,9 @@ static int cps8601_parse_dt(struct device *dev, struct cps8601_data *data)
 	}
 
 	data->wake_gpio = r;
+
+	if (of_property_read_bool(node, "support-irq-wake"))
+		irq_wake_flag = true;
 
 	return 0;
 }
@@ -725,26 +966,10 @@ static int cps8601_probe(struct i2c_client *client,
 	if (!download_fw_if_need(data))
 		cps8601_enter_lpm(client); //enter lpm only when no need download fw
 
-	if (client->irq <= 0) {
-		dev_err(&client->dev, "no valid irq defined\n");
-		goto err;
-	}
-
-	type = irqd_get_trigger_type(irq_get_irq_data(client->irq));
-	if (type != IRQF_TRIGGER_LOW && type != IRQF_TRIGGER_FALLING) {
-		dev_err(&client->dev,
-			"unsupported IRQ trigger specified (%x)\n", type);
-		goto err;
-	}
-
-	ret = devm_request_threaded_irq(&client->dev, client->irq,
-					NULL, cps8601_interrupt_handler,
-					type | IRQF_ONESHOT, "cps8601_irq",
-					data);
-	if (ret) {
-		dev_err(&client->dev, "request irq (%d) failed\n", client->irq);
-		goto err;
-	}
+	rk_vendor_read(SL_MAC_ID, host_sl_mac, 6);
+	dev_info(&client->dev, "rk_vendor_read, %02x:%02x:%02x:%02x:%02x:%02x",
+					host_sl_mac[0], host_sl_mac[1], host_sl_mac[2],
+					host_sl_mac[3], host_sl_mac[4], host_sl_mac[5]);
 
 	data->hall_input = devm_input_allocate_device(&client->dev);
 	if (!data->hall_input) {
@@ -758,6 +983,35 @@ static int cps8601_probe(struct i2c_client *client,
 	if (ret) {
 		dev_err(&client->dev, "Unable to register input device, error: %d\n", ret);
 		goto err;
+	}
+
+	INIT_DELAYED_WORK(&(data->ask_pkt_work), ask_pkt_work_func);
+
+	if (client->irq <= 0) {
+		dev_err(&client->dev, "no valid irq defined\n");
+		goto err;
+	}
+
+	type = irqd_get_trigger_type(irq_get_irq_data(client->irq));
+	if (type != IRQF_TRIGGER_LOW && type != IRQF_TRIGGER_FALLING) {
+		dev_err(&client->dev,
+			"unsupported IRQ trigger specified (%x)\n", type);
+		goto err;
+	}
+
+	ret = devm_request_threaded_irq(&client->dev, client->irq,
+			cps8601_interrupt_handler, cps8601_thread_handler,
+			type, "cps8601_irq", data);
+	if (ret) {
+		dev_err(&client->dev, "request irq (%d) failed\n", client->irq);
+		goto err;
+	}
+
+	if (irq_wake_flag) {
+		if (irq_set_irq_wake(client->irq, 1))
+			dev_err(&client->dev, "set irq (%d) wake failed\n", client->irq);
+		else
+			dev_info(&client->dev, "set irq (%d) wake\n", client->irq);
 	}
 
 	ret = cps8601_create_attr(client);
@@ -800,14 +1054,6 @@ static int cps8601_suspend(struct device *dev)
 
 static int cps8601_resume(struct device *dev)
 {
-	struct i2c_client *client = to_i2c_client(dev);
-	struct cps8601_data *data = i2c_get_clientdata(client);
-	int ret;
-
-	ret = cps8601_init(data);
-	if (ret < 0)
-		return ret;
-
 	return 0;
 }
 
@@ -830,8 +1076,20 @@ static struct i2c_driver cps8601_driver = {
 	.id_table = cps8601_id,
 };
 
-module_i2c_driver(cps8601_driver);
+static int32_t __init cps8601_driver_init(void)
+{
+	return i2c_add_driver(&cps8601_driver);
+}
 
-MODULE_AUTHOR("zqlin4@iflytek.com");
+static void __exit cps8601_driver_exit(void)
+{
+	i2c_del_driver(&cps8601_driver);
+}
+
+late_initcall(cps8601_driver_init);
+module_exit(cps8601_driver_exit);
+//module_i2c_driver(cps8601_driver);
+
+MODULE_AUTHOR("Lin Zhiqiang");
 MODULE_DESCRIPTION("CPS8601 wireless charger driver");
 MODULE_LICENSE("GPL");

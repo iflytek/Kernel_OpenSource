@@ -1,6 +1,6 @@
 #===============================================================================
 # @brief    cmake make file
-# Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved.
+# Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
 #===============================================================================
 add_subdirectory(controller)
 add_subdirectory(fw_load)
@@ -8,6 +8,7 @@ add_subdirectory(interface)
 add_subdirectory(libboundscheck)
 add_subdirectory(pm)
 add_subdirectory(transfer)
+add_subdirectory(sys_msg_handler)
 add_subdirectory(utils)
 
 if(DEFINED CONFIG_COMMON_SUPPORT_DEBUG)

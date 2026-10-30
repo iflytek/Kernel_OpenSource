@@ -493,6 +493,12 @@ config TIOT_BS21
 	help
 	  Driver for BS21 which is used for SLE.
 
+config SGM42622B
+	tristate "SGM42622B"
+	default n
+	help
+	  Driver for SGM42622B Low Voltage Stepper Motor Driver Support.
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"

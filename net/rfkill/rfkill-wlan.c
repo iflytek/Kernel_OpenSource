@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2012 ROCKCHIP, Inc.
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -70,9 +71,9 @@ static const char wlan_name[] = "rkwifi";
 
 static char wifi_chip_type_string[64];
 /***********************************************************
- * 
+ *
  * Broadcom Wifi Static Memory
- * 
+ *
  **********************************************************/
 #ifdef CONFIG_RKWIFI
 #define BCM_STATIC_MEMORY_SUPPORT 0
@@ -436,7 +437,7 @@ static int get_wifi_addr_vendor(unsigned char *addr)
 		    addr[5]);
 		ret = rk_vendor_write(WIFI_MAC_ID, addr, 6);
 		if (ret != 0) {
-			LOG("%s: rk_vendor_write failed %d\n"
+			LOG("%s: rk_vendor_write failed %d\n",
 			    __func__, ret);
 			memset(addr, 0, 6);
 			return -1;
@@ -853,15 +854,12 @@ static int rfkill_wlan_probe(struct platform_device *pdev)
 	LOG("%s: init gpio\n", __func__);
 
 	if (!pdata->mregulator.power_ctrl_by_pmu) {
-//#ifdef VENDOR_EDIT
-//Add by zqlin4@iflytek.com, setup WiFi power en gpio
 #ifdef CONFIG_WIFI_POWER_KEEPALIVE
 		ret = rfkill_rk_setup_gpio(&pdata->power_n, wlan_name,
 					   "wlan_pwr");
 		if (ret)
 			goto fail_alloc;
 #endif
-//#endif VENDOR_EDIT
 		ret = rfkill_rk_setup_gpio(&pdata->vbat_n, wlan_name,
 					   "wlan_vbat");
 		if (ret)
@@ -878,13 +876,10 @@ static int rfkill_wlan_probe(struct platform_device *pdev)
 
 	rfkill_set_wifi_bt_power(1);
 
-//#ifdef VENDOR_EDIT
-//Modify by zqlin4@iflytek.com, setup WiFi power en gpio
 #ifdef CONFIG_WIFI_POWER_KEEPALIVE
 	if (gpio_is_valid(pdata->power_n.io))
 		gpio_direction_output(pdata->power_n.io, pdata->power_n.enable);
 #endif
-//#endif VENDOR_EDIT
 #ifdef CONFIG_SDIO_KEEPALIVE
 	if (gpio_is_valid(pdata->power_n.io) &&
 		gpio_direction_output(pdata->power_n.io, pdata->power_n.enable);

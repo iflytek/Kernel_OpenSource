@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: Board pin porting header. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-03-24, Create file. \n
  */
@@ -26,7 +26,8 @@ extern "C" {
 /**
  * @brief  Pin none, board port should use this macro if pin is not connected.
  */
-#define TIOT_PIN_NONE    0xFFFFFFFFU
+#define TIOT_PIN_NONE        0xFFFFFFFFU
+#define TIOT_PIN_UART_WAKEUP_NUM    0x80000000U    /* 用于uart rx唤醒. */
 
 /**
  * @brief  Pin level enum.

@@ -1,4 +1,4 @@
-/* Copyright (c) @CompanyNameMagicTag 2022-2022. All rights reserved. */
+/* Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2022-2022. All rights reserved. */
 #define CONFIG_DEV_BSXX 1
 #define CONFIG_BSXX_DEV_NUM 1
 #define CONFIG_BSXX_WAKEUP_TYPE_GPIO 1

@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description:  \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-10-24, Create file. \n
  */
@@ -12,6 +12,7 @@
 #ifdef __KERNEL__
 #include <linux/kernel.h>
 #include <linux/version.h>
+#include <linux/poll.h>
 #else
 #include <stdint.h>
 #endif
@@ -36,6 +37,8 @@ typedef struct {
     uint8_t *buff; /* 用户需要创建静态buff */
     uint32_t buff_len;
     void (*rx_callback)(const uint8_t *buff, uint32_t len);
+    uint32_t flags;
+    bool enable_at;
 } tiot_service_open_param;
 
 /**

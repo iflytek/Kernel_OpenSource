@@ -40,6 +40,13 @@ config DRM_EDID
 	help
 	  DRM EDID read and parse function.
 
+config CTG30
+	bool "ctg30 edp"
+	depends on DRM
+	default n
+	help
+	  CTG3.0 edp lcd probe.
+
 config DRM_IGNORE_IOTCL_PERMIT
 	bool "Ignore drm ioctl permission"
 	depends on DRM && ANDROID && NO_GKI

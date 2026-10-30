@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  */
 
 /dts-v1/;
+
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
+#define CONFIG_LCM_NT36532E_SU30PRO
+#endif
 
 #include "rk3588s-tablet-su30pro-v12.dtsi"
 #include "rk3588s-su30pro-camera.dtsi"
@@ -96,6 +101,8 @@
 		compatible = "novatek,NVT-ts-spi";
 		reg = <0>;
 		status = "ok";
+		pinctrl-names = "default";
+		pinctrl-0 = <&novatek_tp_irq>;
 		spi-max-frequency = <9600000>;
 		novatek,irq-gpio = <&gpio0 RK_PD3 GPIO_ACTIVE_HIGH>;
 		novatek,pen-support;
@@ -133,6 +140,17 @@
 
 	lsm6dsr: lsm6dsr@6b {
 		compatible = "st,lsm6dsr";
+		status = "okay";
+		reg = <0x6b>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lsm6dsr_irq>;
+		interrupt-parent = <&gpio3>;
+		interrupts = <RK_PB7 IRQ_TYPE_LEVEL_HIGH>;
+		position = <1>;/* x = y, y = -x, z = z */
+	};
+
+	lsm6dsow: lsm6dsow@6b {
+		compatible = "ifk,hwcimu";
 		status = "okay";
 		reg = <0x6b>;
 		pinctrl-names = "default";
@@ -214,9 +232,6 @@
 &pcie2x1l1 {
 	reset-gpios = <&gpio1 RK_PA7 GPIO_ACTIVE_HIGH>;
 	vpcie3v3-supply = <&vcc2v5_pcie20>;
-	pinctrl-names = "default";
-	pinctrl-0 = <&pcie20x1_1_clkreqn_m1>;
-	supports-clkreq;
 	rockchip,suspend-add-ms = <200>;
 	status = "okay";
 };
@@ -225,6 +240,21 @@
 	pcie-ssd {
 		pcie20x1_1_clkreqn_m1: pcie20x1-1-clkreqn-m1 {
 			rockchip,pins = <1 RK_PA0 4 &pcfg_pull_up>;
+		};
+	};
+
+	spi0 {
+		/omit-if-no-ref/
+		spi0m2_cs0: spi0m2-cs0 {
+			rockchip,pins =
+				/* spi0_cs0_m2 */
+				<1 RK_PB4 8 &pcfg_pull_down>;
+		};
+	};
+
+	novatek-tp {
+		novatek_tp_irq: novatek-tp-irq {
+			rockchip,pins = <0 RK_PD3 RK_FUNC_GPIO &pcfg_pull_down>;
 		};
 	};
 };

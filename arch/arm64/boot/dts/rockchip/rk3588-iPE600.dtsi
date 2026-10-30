@@ -25,8 +25,6 @@
 		};
 	};
 
-	//#ifdef VENDOR_EDIT
-	//Add by zkpan2@iflytek.com
 	rk_sound: rk-sound {
 		status = "okay";
 		compatible = "simple-audio-card";
@@ -46,7 +44,6 @@
 			sound-dai = <&es8156_codec>;
 		};
 	};
-	//#endif VENDOR_EDIT
 
 	es8388_sound: es8388-sound {
 		status = "disabled";
@@ -639,8 +636,6 @@
 &i2c7 {
 	status = "okay";
 
-	//#ifdef VENDOR_EDIT
-	//Modify by zkpan2@iflytek.com
 	es8156_codec: es8156-codec@9 {
 		reg = <0x09>;
 		compatible = "everest,es8156";
@@ -650,7 +645,6 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&i2s0_mclk>;
 	};
-	//#endif VENDOR_EDIT
 
 	es8388: es8388@11 {
 		status = "disabled";
@@ -709,9 +703,6 @@
 	status = "okay";
 };
 
-//#ifdef VENDOR_EDIT
-//Add by zqlin4@iflytek.com, pcie基线代码有问题，如果总线无设备，
-//这里使能了会开机异常。因为安卓端不挂登临卡，所以直接禁用
 &pcie30phy {
 	rockchip,pcie30-phymode = <PHY_MODE_PCIE_AGGREGATION>;
 	status = "disabled";
@@ -722,7 +713,6 @@
 	vpcie3v3-supply = <&vcc3v3_pcie30>;
 	status = "disabled";
 };
-//#endif VENDOR_EDIT
 
 &pinctrl {
 	cam {

@@ -9,6 +9,6 @@
 #include "ctg3.dtsi"
 
 / {
-	model = "iFLYTEK CTG3.0 V1 Board";
+	model = "BestService CTG3.0 V1 Board";
 	compatible = "rockchip,ctg3-v1", "rockchip,rk3588";
 };

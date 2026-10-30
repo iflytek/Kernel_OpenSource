@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2024-2024. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2024-2024. All rights reserved.
  *
  * Description:  \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2024-01-29, Create file. \n
  */
@@ -36,7 +36,19 @@ typedef struct {
 typedef struct {
     uint32_t timeout_ms; /*!< Wait timeout ms. */
     uint32_t subsys;     /*!< Read for which sub system, varies for different device. */
+#ifdef __KERNEL__
+    struct file *filp;     /*!< for poll */
+    poll_table *poll_wait; /*!< for poll */
+#endif
 } tiot_service_rx_param;
+
+typedef enum {
+    TIOT_PM_CTRL_SUSPEND_PREPARE,
+    TIOT_PM_CTRL_SUSPEND,
+    TIOT_PM_CTRL_RESUME_PREPARE,
+    TIOT_PM_CTRL_RESUME,
+    TIOT_PM_CTRL_BUTT
+} tiot_service_pm_ctrl_cmd;
 
 /**
  * @brief  TIoT Service Write Message extende interface.
@@ -64,6 +76,14 @@ int32_t tiot_service_write_ext(tiot_handle handle, const uint8_t *data,
  *         for continous message read, call this interface repeatly.
  */
 int32_t tiot_service_read_ext(tiot_handle handle, uint8_t *buff, uint32_t buff_len, const tiot_service_rx_param *param);
+
+/**
+ * @brief  TIoT Service Pm Control interface.
+ * @param  [in]  handle Service instance handle, should be return by tiot_service_open.
+ * @param  [in]  cmd Service pm ctrl cmd.
+ * @return return 0 if success else return -1.
+ */
+int32_t tiot_service_pm_ctrl(tiot_handle handle, tiot_service_pm_ctrl_cmd cmd);
 
 /**
  * @}

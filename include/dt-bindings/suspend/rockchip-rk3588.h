@@ -53,7 +53,6 @@
 #define RKPM_PMUMCU_CEC_WKUP_EN		BIT(20)
 #define RKPM_PMUMCU_VAD_WKUP_EN		BIT(21)
 
-// zhaosheng add begin for tp
 /* io retention config */
 #define RKPM_EMMCIO_RET_EN		BIT(0)
 #define RKPM_VCCIO1_RET_EN		BIT(1)
@@ -63,5 +62,4 @@
 #define RKPM_VCCIO5_RET_EN		BIT(5)
 #define RKPM_VCCIO6_RET_EN		BIT(6)
 #define RKPM_PMUIO2_RET_EN		BIT(7)
-// add end
 #endif

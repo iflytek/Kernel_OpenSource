@@ -75,7 +75,11 @@ tiot-fw-objs += ${tiot-fw-hiburn-objs}
 endif
 tiot-fw-objs := $(addprefix common/fw_load/,$(tiot-fw-objs))
 
-tiot-pm-objs += tiot_pm.o tiot_pm_default.o
+tiot-pm-objs += tiot_pm.o tiot_pm_wakelock.o
+tiot-pm-objs += pm_default/tiot_pm_default.o
+ifeq ($(CONFIG_DEV_TIOT_SLAVE), y)
+tiot-pm-objs += pm_slave/tiot_pm_slave.o
+endif
 tiot-pm-objs := $(addprefix common/pm/,$(tiot-pm-objs))
 
 tiot-transfer-objs += tiot_xfer.o tiot_xfer_utils.o
@@ -90,6 +94,12 @@ tiot-nci-packet-objs := $(addprefix packet_handle/nci_packet/,$(tiot-nci-packet-
 tiot-transfer-objs += $(tiot-nci-packet-objs)
 endif
 tiot-transfer-objs := $(addprefix common/transfer/,$(tiot-transfer-objs))
+
+tiot-sys-msg-handler-objs += tiot_sys_msg_handle.o
+ifeq ($(CONFIG_DEV_TIOT_SLAVE), y)
+tiot-sys-msg-handler-objs += tiot_sys_msg_slave_handle.o
+endif
+tiot-sys-msg-handler-objs := $(addprefix common/sys_msg_handler/,$(tiot-sys-msg-handler-objs))
 
 # Utils
 tiot-circ-queue-objs += circ_queue/tiot_circ_queue.o
@@ -121,6 +131,8 @@ tiot_driver-objs += $(tiot-pm-objs)
 
 tiot_driver-objs += $(tiot-transfer-objs)
 
+tiot_driver-objs += $(tiot-sys-msg-handler-objs)
+
 tiot_driver-objs += $(tiot-utils-objs)
 
 tiot_driver-objs += $(tiot-porting-objs)
@@ -149,6 +161,10 @@ TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/interface/board_interface/board
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/interface/board_interface/osal_porting
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/interface/device_interface
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/pm
+TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/pm/pm_default
+ifeq ($(CONFIG_DEV_TIOT_SLAVE), y)
+TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/pm/pm_slave
+endif
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/transfer
 ifeq ($(CONFIG_XFER_PACKET_TIOT), y)
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/transfer/packet_handle/tiot_packet
@@ -156,6 +172,7 @@ endif
 ifeq ($(CONFIG_XFER_PACKET_NCI), y)
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/transfer/packet_handle/nci_packet
 endif
+TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/sys_msg_handler
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/utils
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/utils/list
 TIOT_HEADER_LIST += -I$(TIOT_DRIVER_PATH)/common/utils/circ_buf

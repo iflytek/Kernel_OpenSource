@@ -2,6 +2,7 @@
 /*
  * Copyright (C) Fuzhou Rockchip Electronics Co.Ltd
  * Author:Mark Yao <mark.yao@rock-chips.com>
+ * Copyright (C) 2023-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #ifndef _ROCKCHIP_VOP_REG_H
@@ -1709,6 +1710,7 @@
 #define RK3588_PMU_SUBMEM_PWR_GATE_CON1			0x1B4
 #define RK3588_PMU_SUBMEM_PWR_GATE_CON2			0x1B8
 #define RK3588_PMU_SUBMEM_PWR_GATE_STATUS		0x1BC
+#define RK3588_PMU_SUBMEM_PWR_STATUS			0x1E4
 #define RK3588_PMU_BISR_CON3				0x20C
 #define RK3588_PMU_BISR_STATUS5				0x294
 

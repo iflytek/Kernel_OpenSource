@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: TIoT firmware load module utils. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-12-05, Create file. \n
  */
@@ -31,11 +31,18 @@ static inline int32_t tiot_firmware_write(tiot_fw *fw, const uint8_t *data, uint
     return tiot_xfer_send(&controller->transfer, data, len, NULL);
 }
 
+static inline int32_t tiot_firmware_read_timeout(tiot_fw *fw, uint8_t *data, uint32_t len, uint32_t timeout_ms)
+{
+    tiot_xfer_rx_param rx_param = { 0 };
+    tiot_controller *controller = tiot_container_of(fw, tiot_controller, firmware);
+    rx_param.timeout = timeout_ms;
+    rx_param.subsys  = 0;
+    return tiot_xfer_recv(&controller->transfer, data, len, &rx_param);
+}
+
 static inline int32_t tiot_firmware_read(tiot_fw *fw, uint8_t *data, uint32_t len)
 {
-    tiot_xfer_rx_param rx_param = { TIOT_XFER_RECV_WAIT_FOREVER, 0 };
-    tiot_controller *controller = tiot_container_of(fw, tiot_controller, firmware);
-    return tiot_xfer_recv(&controller->transfer, data, len, &rx_param);
+    return tiot_firmware_read_timeout(fw, data, len, TIOT_XFER_RECV_WAIT_FOREVER);
 }
 
 /**

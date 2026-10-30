@@ -3,10 +3,12 @@
  * MFD core driver for Rockchip RK806
  *
  * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Xu Shengfei <xsf@rock-chips.com>
  */
 
+#include <asm-generic/errno.h>
 #include <linux/interrupt.h>
 #include <linux/mfd/core.h>
 #include <linux/mfd/rk806.h>
@@ -496,6 +498,12 @@ int rk806_field_read(struct rk806 *rk806,
 	int val;
 
 	ret = regmap_field_read(rk806->rmap_fields[field_id], &val);
+	if (ret == -ETIMEDOUT) {
+		struct device *dev = rk806->dev;
+
+		ret = regmap_field_read(rk806->rmap_fields[field_id], &val);
+		dev_err(dev, "retry read %s %d\n", ret ? "failed" : "success", ret);
+	}
 	if (ret < 0)
 		return ret;
 
@@ -507,7 +515,17 @@ int rk806_field_write(struct rk806 *rk806,
 		      enum rk806_fields field_id,
 		      unsigned int val)
 {
-	return regmap_field_write(rk806->rmap_fields[field_id], val);
+	int ret;
+
+	ret = regmap_field_write(rk806->rmap_fields[field_id], val);
+	if (ret == -ETIMEDOUT) {
+		struct device *dev = rk806->dev;
+
+		ret = regmap_field_write(rk806->rmap_fields[field_id], val);
+		dev_err(dev, "retry write %s %d\n", ret ? "failed" : "success", ret);
+	}
+
+	return ret;
 }
 EXPORT_SYMBOL_GPL(rk806_field_write);
 

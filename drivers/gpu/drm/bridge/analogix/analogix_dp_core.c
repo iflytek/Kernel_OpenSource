@@ -4,6 +4,7 @@
 *
 * Copyright (C) 2012 Samsung Electronics Co., Ltd.
 * Author: Jingoo Han <jg1.han@samsung.com>
+* Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
 */
 
 #include <linux/clk.h>
@@ -34,6 +35,22 @@
 #include "analogix_dp_reg.h"
 
 #define to_dp(nm)	container_of(nm, struct analogix_dp_device, nm)
+
+#ifdef CONFIG_CTG30
+
+#ifndef CTG30_1ST_LCD_PRODUCT_ID
+#define CTG30_1ST_LCD_PRODUCT_ID	0x0b75
+#endif
+
+#ifndef CTG30_2ND_LCD_PRODUCT_ID
+#define CTG30_2ND_LCD_PRODUCT_ID	0x131b
+#endif
+
+#ifndef CTG30_2ND_LCD_INVALID_FREQ
+#define CTG30_2ND_LCD_INVALID_FREQ	60
+#endif
+
+#endif
 
 static const bool verify_fast_training;
 
@@ -1278,7 +1295,7 @@ static int analogix_dp_disable_psr(struct analogix_dp_device *dp)
 	return analogix_dp_send_psr_spd(dp, &psr_vsc, true);
 }
 
-//add by yanglin to get second panel edid
+#ifdef CONFIG_CTG30
  u16 get_prod_code_from_edid(struct analogix_dp_device *dp)
 {
 	u16 product_id = 0;
@@ -1302,14 +1319,16 @@ static int analogix_dp_disable_psr(struct analogix_dp_device *dp)
 
 	return product_id;
 }
-//add end
+#endif
 
 static int analogix_dp_get_modes(struct drm_connector *connector)
 {
 	struct analogix_dp_device *dp = to_dp(connector);
 	struct edid *edid;
 	int ret, num_modes = 0;
+#ifdef CONFIG_CTG30
 	u16 product_id;
+#endif
 
 	if (dp->plat_data->right && dp->plat_data->right->plat_data->bridge) {
 		struct drm_bridge *bridge = dp->plat_data->right->plat_data->bridge;
@@ -1320,17 +1339,25 @@ static int analogix_dp_get_modes(struct drm_connector *connector)
 		}
 	}
 
+#ifdef CONFIG_CTG30
 	product_id = get_prod_code_from_edid(dp);
 	dp->product_id = product_id;
 	dev_info(dp->dev, "product_id: 0x%04x\n", product_id);
 
-	//if (product_id == 0x0b75) {
+	if (CTG30_1ST_LCD_PRODUCT_ID == product_id) {
+		if (dp->plat_data->panel)
+			num_modes += drm_panel_get_modes(dp->plat_data->panel, connector);
+
+		if (dp->plat_data->bridge)
+			num_modes += drm_bridge_get_modes(dp->plat_data->bridge, connector);
+	}
+#else
 	if (dp->plat_data->panel)
 		num_modes += drm_panel_get_modes(dp->plat_data->panel, connector);
 
 	if (dp->plat_data->bridge)
 		num_modes += drm_bridge_get_modes(dp->plat_data->bridge, connector);
-	//}
+#endif
 
 	if (!num_modes) {
 		ret = analogix_dp_phy_power_on(dp);
@@ -1940,8 +1967,17 @@ analogix_dp_bridge_mode_valid(struct drm_bridge *bridge,
 	struct analogix_dp_device *dp = bridge->driver_private;
 	struct drm_display_mode m;
 	u32 max_link_rate, max_lane_count;
+#ifdef CONFIG_CTG30
+	u16 product_id;
+#endif
 
 	drm_mode_copy(&m, mode);
+
+#ifdef CONFIG_CTG30
+	product_id = dp->product_id;
+	if (CTG30_2ND_LCD_PRODUCT_ID == product_id && CTG30_2ND_LCD_INVALID_FREQ == drm_mode_vrefresh(mode))
+		return MODE_BAD;
+#endif
 
 	if (dp->plat_data->split_mode)
 		dp->plat_data->convert_to_origin_mode(&m);

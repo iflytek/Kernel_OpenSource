@@ -1,8 +1,8 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description: kernel board log port. \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-05-06, Create file. \n
  */
@@ -29,7 +29,7 @@ extern "C" {
 #define TIOT_LOG_INFO     3   /*!< Log level info. */
 #define TIOT_LOG_DEBUG    4   /*!< Log level debug. */
 
-#define TIOT_BOARD_LOG_LEVEL  TIOT_LOG_DEBUG    /* 驱动日志默认为INFO等级，可按需要替换为其他等级. */
+#define TIOT_BOARD_LOG_LEVEL  TIOT_LOG_INFO    /* 驱动日志默认为INFO等级，可按需要替换为其他等级. */
 
 #define BOARD_PRINT_FUNCTION_NAME           printk(KERN_INFO KBUILD_MODNAME ":D]%s]", __func__)
 #define board_print_dbg(s, args...)         printk(KERN_INFO KBUILD_MODNAME ":D]%s]" s, __func__, ##args)

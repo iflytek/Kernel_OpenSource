@@ -161,11 +161,9 @@
 	};
 };
 
-/* modified by lifeizhu 20220829 for one firmware support emmc and ssd begin */
 &sdhci {
 	status = "okay";
 };
-/* modified by lifeizhu 20220829 for one firmware support emmc and ssd end */
 
 &sfc {
         status = "okay";

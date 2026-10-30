@@ -517,7 +517,6 @@ config TSL4531
 	  To compile this driver as a module, choose M here: the
 	  module will be called tsl4531.
 
-# modified by lifeizhu begin
 config UCS12CM0
 	tristate "UCS12CM0 illuminance and correlated color temperature sensor"
 	depends on I2C
@@ -527,7 +526,6 @@ config UCS12CM0
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called ucs12cm0.
-# modified by lifeizhu end
 
 config US5182D
 	tristate "UPISEMI light and proximity sensor"
@@ -617,7 +615,6 @@ config STK3A5X
 	  To compile this driver as a module, choose M here: the
 	  module will be called STK3A5X.
 
-# add by yanglin
 source "drivers/iio/light/stk3a5x/Kconfig"
 
 endmenu

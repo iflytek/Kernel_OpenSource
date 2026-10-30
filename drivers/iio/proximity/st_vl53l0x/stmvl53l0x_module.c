@@ -2319,7 +2319,6 @@ static ssize_t in_distance_xtalk_show(struct device *dev,
 	return sprintf(buf, "%d.%09u", tmp0, abs(tmp1));
 }
 
-//added by bwwei@iflytek.com begin
 static ssize_t calibclean_store(struct device *dev,
 					    struct device_attribute *attr,
 					    const char *buf, size_t len)
@@ -2341,19 +2340,18 @@ static ssize_t calibclean_store(struct device *dev,
 
 	return len;
 }
-//added by bwwei@iflytek.com end
 
 
 static IIO_DEVICE_ATTR_WO(in_distance_caliboffset, 0);
 static IIO_DEVICE_ATTR_WO(in_distance_calibxtalk, 0);
 static IIO_DEVICE_ATTR_RO(in_distance_xtalk, 0);
-static IIO_DEVICE_ATTR_WO(calibclean, 0);//added by bwwei@iflytek.com
+static IIO_DEVICE_ATTR_WO(calibclean, 0);
 
 static struct attribute *stmvl53l0x_iio_attributes[] = {
 	&iio_dev_attr_in_distance_caliboffset.dev_attr.attr,
 	&iio_dev_attr_in_distance_calibxtalk.dev_attr.attr,
 	&iio_dev_attr_in_distance_xtalk.dev_attr.attr,
-	&iio_dev_attr_calibclean.dev_attr.attr,//added by bwwei@iflytek.com
+	&iio_dev_attr_calibclean.dev_attr.attr,
 	NULL
 };
 

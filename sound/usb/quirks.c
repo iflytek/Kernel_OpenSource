@@ -1698,11 +1698,18 @@ void snd_usb_ctl_msg_quirk(struct usb_device *dev, unsigned int pipe,
 	 * otherwise requests like get/set frequency return
 	 * as failed despite actually succeeding.
 	 */
+#if 0
+	/*
+	 * now multiple usb headphone cannot recognized such as
+	 * (2717,3802) and (12d1,3a07), so just do delay here.
+	 */
 	if ((chip->usb_id == USB_ID(0x1686, 0x00dd) ||
 	     USB_ID_VENDOR(chip->usb_id) == 0x046d  || /* Logitech */
 	     chip->usb_id == USB_ID(0x0b0e, 0x0349) ||
 	     chip->usb_id == USB_ID(0x0951, 0x16ad)) &&
 	    (requesttype & USB_TYPE_MASK) == USB_TYPE_CLASS)
+#endif
+	if ((requesttype & USB_TYPE_MASK) == USB_TYPE_CLASS)
 		usleep_range(1000, 2000);
 
 	/*

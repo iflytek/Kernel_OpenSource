@@ -1,15 +1,17 @@
 /**
- * Copyright (c) @CompanyNameMagicTag 2023-2023. All rights reserved. \n
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2023. All rights reserved.
  *
  * Description:  \n
- * Author: @CompanyNameTag \n
+ *
  * History: \n
  * 2023-08-03, Create file. \n
  */
 
 #include "tiot_packet.h"
+#include "tiot_sys_msg_handle.h"
 #include "tiot_controller.h"
 #include "tiot_board_log.h"
+#include "tiot_board_pin_port.h"
 #include "tiot_xfer_utils.h"
 #include "securec.h"
 
@@ -61,6 +63,11 @@ static inline void tiot_cur_packet_to_queue(tiot_packet_context *ctx)
 /* 丢包时释放packet节点，重置当前packet节点为空，收到新数据时重新获取对应节点. */
 static inline void tiot_cur_packet_discard(tiot_packet_context *ctx)
 {
+#ifndef CONFIG_BOARD_DYNAMIC_ALLOC
+    if (ctx->packet != NULL) {
+        circ_buf_update_read_pos(&(ctx->rx_buff.buf), ctx->packet->len);
+    }
+#endif
     tiot_packet_manager_discard_packet(&ctx->rx_manager, ctx->rx_queue_id);
     ctx->frame_cnt = 0;
     ctx->packet = NULL;
@@ -73,6 +80,32 @@ static inline void tiot_cur_packet_update(tiot_packet_context *ctx, uint8_t subs
     if ((ctx->packet == NULL) || (queue_id != ctx->rx_queue_id)) {
         ctx->rx_queue_id = queue_id;
         ctx->packet = tiot_packet_manager_get_packet(&ctx->rx_manager, queue_id);
+    }
+}
+
+static inline void packet_frame_error(tiot_packet_context *ctx)
+{
+    ctx->frame_error = 1;
+    ctx->pos = NULL;
+}
+
+static void tiot_packet_report_work(tiot_packet_context *ctx)
+{
+    tiot_controller *ctrl;
+    tiot_xfer_manager *xfer;
+    uint32_t wakein_pin;
+    if (ctx == NULL) {
+        return;
+    }
+    xfer = ctx->xfer;
+    if (xfer == NULL) {
+        return;
+    }
+    ctrl = tiot_container_of(xfer, tiot_controller, transfer);
+    wakein_pin = ctrl->pm.pm_info[TIOT_PIN_DEVICE_WAKEUP_HOST];
+    if (wakein_pin == TIOT_PIN_NONE) {
+        /* 没有dev_wkup_host管脚时，host不休眠(只是PM状态切换)，通过上报消息来判断device状态 */
+        tiot_pm_set_event(&ctrl->pm, TIOT_PM_EVENT_REPORT_WORK);
     }
 }
 
@@ -135,25 +168,16 @@ void tiot_packet_deinit(tiot_packet_context *ctx)
     osal_mutex_destroy(&ctx->tx_packet_mutex);
 }
 
-static void tiot_pkt_sys_msg_handle(tiot_packet_context *ctx, uint8_t code)
-{
-    tiot_xfer_manager *xfer = ctx->xfer;
-    tiot_controller *controller = tiot_container_of(xfer, tiot_controller, transfer);
-    if ((code == SYS_INF_GNSS_INIT) || (code == SYS_INF_GNSS_LPPE_INIT)) {
-        tiot_pm_set_event(&controller->pm, TIOT_PM_EVENT_REPORT_WORK);
-    }
-    if (code == SYS_INF_REQUEST_SLEEP) {
-        tiot_pm_set_event(&controller->pm, TIOT_PM_EVENT_REQUEST_SLEEP);
-    }
-}
-
 static void tiot_packet_sys_func(tiot_packet_context *ctx)
 {
     uint8_t syschar = ctx->sys_msg;
-    if (syschar < SYS_INF_BUTT) {
-        tiot_pkt_sys_msg_handle(ctx, syschar);
+    tiot_xfer_manager *xfer = ctx->xfer;
+    tiot_controller *ctrl = tiot_container_of(xfer, tiot_controller, transfer);
+
+    if (ctrl->dev_info->pkt_sys_msg_handle != NULL) {
+        ctrl->dev_info->pkt_sys_msg_handle(ctrl, syschar);
     } else {
-        tiot_print_warning("[TIoT]bfgx recv unsupport msg:0x%x\n", syschar);
+        tiot_print_warning("[TIoT][pkt]pkt_sys_msg_handle is NULL.\r\n");
     }
 }
 
@@ -162,11 +186,21 @@ static void tiot_packet_cums_recv_handle(tiot_packet_context *ctx)
     int32_t copy_len;
     tiot_packet_queue *queue;
     tiot_xfer_cbk_param rx_cbk_param = ctx->xfer->rx_cbk_param;
+
+    /* 直接使用上一次的rx_queue_id. */
+    queue = tiot_packet_manager_find_queue(&ctx->rx_manager, ctx->rx_queue_id);
+    if (queue == NULL) {
+        tiot_print_err("[TIoT:pkt]can't find subsys queue(%d).\r\n", ctx->rx_queue_id);
+        return;
+    }
+
     if (rx_cbk_param.rx_callback != NULL) {
-        /* 直接使用上一次的rx_queue_id. */
-        queue = tiot_packet_manager_find_queue(&ctx->rx_manager, ctx->rx_queue_id);
+        /* 用户注册了rx callback，直接就地处理 */
         copy_len = tiot_packet_copy_from_queue(ctx, queue, rx_cbk_param.buff, rx_cbk_param.buff_len);
         rx_cbk_param.rx_callback(rx_cbk_param.buff, copy_len);
+    } else {
+        /* 唤醒等待的reader */
+        osal_wait_wakeup_interruptible(&queue->rx_wait);
     }
 }
 
@@ -192,7 +226,7 @@ static void tiot_packet_recv_seperated_data(tiot_packet_context *ctx)
         /* First 包必须为第一个包 */
         if (ctx->frame_cnt != 1) {
             tiot_print_err("[TIoT:pkt]parse error: expect first packet.\r\n");
-            ctx->frame_error = 1;
+            packet_frame_error(ctx);
         }
         return;
     }
@@ -200,7 +234,7 @@ static void tiot_packet_recv_seperated_data(tiot_packet_context *ctx)
         /* 必须先有fisrt包再有common包，所以收到common包时frame_cnt最小为2 */
         if (ctx->frame_cnt < 2) {
             tiot_print_err("[TIoT:pkt]parse error: expect first-common packet.\r\n");
-            ctx->frame_error = 1;
+            packet_frame_error(ctx);
         }
         return;
     }
@@ -229,12 +263,47 @@ static int32_t tiot_packet_head_check(tiot_packet_head *head)
         tiot_print_err("[TIoT:pkt]subsys error: 0x%x\r\n", head->subsys_code);
         return -1;
     }
+    /* 系统消息特殊判断, 长度必须为0x6. */
+    if ((head->subsys_code == SYS_MSG) && (head->len != (TIOT_PKT_PKG_SIZE + sizeof(uint8_t)))) {
+        tiot_print_err("[TIoT:pkt]sys msg len error: 0x%x\r\n", head->len);
+        return -1;
+    }
     /* payload大小 小于0 或大于最大包大小 */
     if ((head->len <= TIOT_PKT_PKG_SIZE) ||
         (head->len > (TIOT_PKT_PAYLOAD_MAX_SIZE + TIOT_PKT_PKG_SIZE))) {
         tiot_print_err("[TIoT:pkt]payload error: 0x%x\r\n", head->len);
         return -1;
     }
+    return 0;
+}
+
+static int32_t tiot_packet_head_try_recovery(tiot_packet_context *ctx)
+{
+    uint8_t i;
+    uint8_t *head_data;
+    errno_t err;
+    head_data = (uint8_t *)&ctx->head;
+    /* 出现问题时，先把上一个起始标志位丢弃. */
+    for (i = 1; i < sizeof(tiot_packet_head); i++) {
+        /* 头部出现其他pkt_head时，可以尝试恢复. */
+        if (head_data[i] == TIOT_PKT_HEAD) {
+            break;
+        }
+    }
+    if (i == sizeof(tiot_packet_head)) {
+        return -1;
+    }
+    tiot_print_dbg("[TIoT][pkt]head: [%x %x %x %x].\r\n",
+                   head_data[0], head_data[1], head_data[2], head_data[3]);  /* 打印恢复前head数据. */
+    tiot_print_warning("[TIoT][pkt]head recovery.\r\n");
+    err = memmove_s((void *)&ctx->head, sizeof(tiot_packet_head), &head_data[i], sizeof(tiot_packet_head) - i);
+    if (err != EOK) {
+        tiot_print_err("[TIoT][pkt]memmove_s error.\r\n");
+        return -1;
+    }
+    /* 更新需要读取的个数 & 位置. */
+    ctx->frame_need_read = i;
+    ctx->pos = &head_data[sizeof(tiot_packet_head) - i];
     return 0;
 }
 
@@ -246,11 +315,17 @@ static void tiot_packet_head_done(tiot_packet_context *ctx)
     tiot_packet_rx_node *node = NULL;
 #endif
     if (tiot_packet_head_check(head) != 0) {
+        if (tiot_packet_head_try_recovery(ctx) == 0) {
+            /* 恢复成功，继续处理. */
+            return;
+        }
         goto discard;
     }
+    /* 消息头校验OK时，认为work. */
+    tiot_packet_report_work(ctx);
     /* 系统消息不分包特殊处理，避免申请内存. */
     if (head->subsys_code == SYS_MSG) {
-        ctx->frame_need_read = payload_len;
+        ctx->frame_need_read = sizeof(uint8_t);
         ctx->pos = &ctx->sys_msg;
         ctx->current_frame = TIOT_PKT_FRAME_PAYLOAD;
         return;
@@ -261,22 +336,19 @@ static void tiot_packet_head_done(tiot_packet_context *ctx)
     if (ctx->packet != NULL) {
         node = tiot_packet_rx_node_malloc(payload_len);
         if (node == NULL) {
-            ctx->frame_error = 1;
-            ctx->pos = NULL;
+            packet_frame_error(ctx);
         } else {
             tiot_list_add_tail(&(node->node), ctx->packet->head);
             ctx->pos = node->data;
         }
     } else {
         tiot_print_err("[TIoT:rx]circ queue no space.\n");
-        ctx->frame_error = 1;
-        ctx->pos = NULL;
+        packet_frame_error(ctx);
     }
 #else
     if ((ctx->packet == NULL) || (circ_buf_query_free(&(ctx->rx_buff.buf)) <= payload_len)) {
         tiot_print_err("[TIoT:rx]circ queue or rx buff no space.\n");
-        ctx->frame_error = 1;
-        ctx->pos = NULL;
+        packet_frame_error(ctx);
     }
     if (ctx->packet != NULL) {
         ctx->packet->len += payload_len;
@@ -306,6 +378,7 @@ static void tiot_packet_tail_done(tiot_packet_context *ctx)
     if (tail != TIOT_PKT_TAIL) {
         tiot_cur_packet_discard(ctx);
         ctx->current_frame = TIOT_PKT_FRAME_IDLE;
+        ctx->frame_error = 0;
         return;
     }
 
@@ -333,8 +406,7 @@ uint32_t tiot_packet_handle(tiot_packet_context *ctx, uint8_t *data, uint32_t da
 #else
     /* 系统消息直接拷贝；buffer放不下时丢包处理，使用frame_error标识. */
     if ((ctx->current_frame == TIOT_PKT_FRAME_PAYLOAD) &&
-        (ctx->head.subsys_code != SYS_MSG) &&
-        (ctx->frame_error == 0)) {
+        (ctx->head.subsys_code != SYS_MSG)) {
         circ_buf_write_data(&(ctx->rx_buff.buf), data, handle_len, ctx->rx_buff.buff_write);
         circ_buf_update_write_pos(&(ctx->rx_buff.buf), handle_len);
     } else {
@@ -461,6 +533,8 @@ uint32_t tiot_packet_ascii_handle(tiot_packet_context *ctx, uint8_t *data, uint3
         /* 2. 不支持上报ascii数据，直接丢包处理. */
         goto discard;
     }
+    /* 支持上报ascii数据时，有数据认为work. */
+    tiot_packet_report_work(ctx);
     tiot_packet_ascii_line_handle(ctx, data, handle_len);
 discard:
     return handle_len;
@@ -485,14 +559,10 @@ void tiot_packet_rx_data_parse(tiot_packet_context *ctx, uint8_t *data, uint32_t
 
 void tiot_packet_rx_data_store(tiot_xfer_manager *xfer, uint8_t *data, uint32_t len)
 {
+    tiot_packet_context *ctx = NULL;
     /* 入参已在调用处判空 */
-    tiot_controller *controller = tiot_container_of(xfer, tiot_controller, transfer);
-    tiot_pm_set_event(&controller->pm, TIOT_PM_EVENT_REPORT_WORK);
-    tiot_packet_context *ctx = (tiot_packet_context *)xfer->pkt_context;
+    ctx = (tiot_packet_context *)xfer->pkt_context;
     tiot_packet_rx_data_parse(ctx, data, len);
-    if (tiot_packet_manager_need_wakeup_wait(&ctx->rx_manager) != 0) {
-        osal_wait_wakeup_interruptible(&xfer->rx_wait);
-    }
 }
 
 static int tiot_packet_read_out_check(const void *param)
@@ -502,7 +572,8 @@ static int tiot_packet_read_out_check(const void *param)
     tiot_xfer_manager *xfer = query->xfer;
     tiot_packet_context *ctx = (tiot_packet_context *)xfer->pkt_context;
     if (ctx == NULL) {
-        return 0;
+        tiot_print_warning("[TIoT][rx]read out check: pkt_context is NULL\n");
+        return 1;
     }
     check = (xfer->rx_wait_func(xfer) != 0) ||
             (tiot_packet_manager_has_data(&ctx->rx_manager, query->queue_id));
@@ -612,6 +683,22 @@ static int32_t tiot_packet_copy_from_queue(tiot_packet_context *ctx, tiot_packet
 }
 #endif
 
+#ifdef __KERNEL__
+static int32_t packet_poll(tiot_packet_manager_query *query, tiot_packet_queue *queue, const tiot_xfer_rx_param *param)
+{
+    if (tiot_packet_read_out_check(query) != 0) {
+        return 1;
+    }
+
+    poll_wait(param->filp, (wait_queue_head_t *)(queue->rx_wait.wait), param->poll_wait);
+
+    if (tiot_packet_read_out_check(query) != 0) {
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 int32_t tiot_packet_read_out(tiot_xfer_manager *xfer, uint8_t *buff, uint32_t len, const tiot_xfer_rx_param *param)
 {
     int32_t read_ret;
@@ -627,12 +714,37 @@ int32_t tiot_packet_read_out(tiot_xfer_manager *xfer, uint8_t *buff, uint32_t le
     }
     query.xfer = xfer;
     query.queue_id = param->subsys;  /* 对应queue_id. */
-    /* 等待接收到一个完整包. */
-    read_ret = osal_wait_timeout_interruptible(&xfer->rx_wait, tiot_packet_read_out_check, &query, param->timeout);
-    if (read_ret <= 0) {
-        tiot_print_dbg("[TIoT:pkt]osal_wait timeout.\r\n");
-        return read_ret;
+
+#ifdef __KERNEL__
+    if (param->filp != NULL && param->poll_wait != NULL) { /* poll mode */
+        return packet_poll(&query, queue, param);
     }
+#endif
+
+    if (param->timeout == 0) { /* 非阻塞. */
+        /* 没有数据直接返回. */
+        if (tiot_packet_read_out_check(&query) == 0) {
+            tiot_print_dbg("[TIoT:pkt][%d]no data to read.\r\n", param->subsys);
+            return 0;
+        }
+    } else { /* 阻塞. */
+        if (queue->flags & TIOT_PACKET_QUEUE_RX_WAITING) {
+            tiot_print_err("[TIoT:pkt][%d]there's already a thread blocking read().\r\n", param->subsys);
+            return -1;
+        }
+        queue->flags |= TIOT_PACKET_QUEUE_RX_WAITING;
+        /* 等待接收到一个完整包. */
+        read_ret = osal_wait_timeout_interruptible(&queue->rx_wait, tiot_packet_read_out_check, &query, param->timeout);
+        if (xfer->pkt_context == 0) {
+            read_ret = 0;
+        }
+        queue->flags &= ~TIOT_PACKET_QUEUE_RX_WAITING;
+        if (read_ret <= 0) {
+            tiot_print_warning("[TIoT:pkt][%d]osal_wait timeout.\r\n", param->subsys);
+            return read_ret;
+        }
+    }
+
     return tiot_packet_copy_from_queue(ctx, queue, buff, len);
 }
 
@@ -671,6 +783,8 @@ int32_t tiot_packet_tx_push(tiot_xfer_manager *xfer, const uint8_t *data, uint32
         tiot_print_err("[TIoT:pkt]tx param is NULL or len is 0.\r\n");
         return -1;
     }
+
+    total_len = len;
     subsys_info = &g_tiot_pkt_subsys_info[param->subsys];
     /* 分包个数: tx_len / 4095 + (tx_len % 4095 ? 1 : 0) ==> (tx_len + (4095 - 1)) / 4095。 */
     packet_count = (total_len + TIOT_PKT_PAYLOAD_MAX_SIZE - 1) / TIOT_PKT_PAYLOAD_MAX_SIZE;

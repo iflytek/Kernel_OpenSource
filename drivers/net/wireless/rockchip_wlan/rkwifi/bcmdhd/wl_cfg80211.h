@@ -2,6 +2,7 @@
  * Linux cfg80211 driver
  *
  * Copyright (C) 2020, Broadcom.
+ * Copyright (C) 2022-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -2546,6 +2547,11 @@ wl_iftype_to_str(int wl_iftype)
 #define wdev_to_ndev(wdev) (wdev->netdev)
 
 #ifdef WL_BLOCK_P2P_SCAN_ON_STA
+#define IS_P2P_IFACE(wdev) (wdev && \
+		((wdev->iftype == NL80211_IFTYPE_P2P_DEVICE) || \
+		(wdev->iftype == NL80211_IFTYPE_P2P_GO) || \
+		(wdev->iftype == NL80211_IFTYPE_P2P_CLIENT)))
+#else
 #define IS_P2P_IFACE(wdev) (wdev && \
 		((wdev->iftype == NL80211_IFTYPE_P2P_DEVICE) || \
 		(wdev->iftype == NL80211_IFTYPE_P2P_GO) || \

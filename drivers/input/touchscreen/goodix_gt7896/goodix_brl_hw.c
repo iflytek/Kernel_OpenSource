@@ -935,7 +935,7 @@ static void goodix_parse_pen(struct goodix_pen_data *pen_data,
 	}
 
 	//cur_key_map = 0; // TODO confirm stylus key info
-	cur_key_map = (buf[3] & 0x0F) >> 1;//fpwang5 add 20210527
+	cur_key_map = (buf[3] & 0x0F) >> 1;
 	for (i = 0; i < GOODIX_MAX_PEN_KEY; i++) {
 		if (!(cur_key_map & (1 << i)))
 			continue;

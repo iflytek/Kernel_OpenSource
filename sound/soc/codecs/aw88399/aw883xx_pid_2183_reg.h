@@ -2,6 +2,7 @@
  * aw883xx_pid_2183_reg.h   aw883xx codec driver
  *
  * Copyright (c) 2020 AWINIC Technology CO., LTD
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *  Author: Bruce zhao <zhaolei@awinic.com>
  *
@@ -572,7 +573,6 @@ const unsigned char aw_pid_2183_reg_access[AW_PID_2183_REG_MAX] = {
 #define AW_PID_2183_BIT_SYSST_CHECK_MASK \
 		(~(AW_PID_2183_UVLS_NORMAL_VALUE | \
 		AW_PID_2183_BSTOCS_OVER_CURRENT_VALUE | \
-		AW_PID_2183_BSTS_FINISHED_VALUE | \
 		AW_PID_2183_SWS_SWITCHING_VALUE | \
 		AW_PID_2183_NOCLKS_NO_CLOCK_VALUE | \
 		AW_PID_2183_CLKS_STABLE_VALUE | \
@@ -583,13 +583,11 @@ const unsigned char aw_pid_2183_reg_access[AW_PID_2183_REG_MAX] = {
 /* Not Check AW_PID_2183_SWS_SWITCHING_VALUE*/
 
 #define AW_PID_2183_BIT_SYSST_NOSWS_CHECK \
-		(AW_PID_2183_BSTS_FINISHED_VALUE | \
-		AW_PID_2183_CLKS_STABLE_VALUE | \
+		(AW_PID_2183_CLKS_STABLE_VALUE | \
 		AW_PID_2183_PLLS_LOCKED_VALUE)
 
 #define AW_PID_2183_BIT_SYSST_SWS_CHECK \
-		(AW_PID_2183_BSTS_FINISHED_VALUE | \
-		AW_PID_2183_CLKS_STABLE_VALUE | \
+		(AW_PID_2183_CLKS_STABLE_VALUE | \
 		AW_PID_2183_PLLS_LOCKED_VALUE | \
 		AW_PID_2183_SWS_SWITCHING_VALUE)
 

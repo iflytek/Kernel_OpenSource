@@ -3,6 +3,7 @@
  * ov02b10 driver
  *
  * Copyright (C) 2020 Rockchip Electronics Co., Ltd.
+ * Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * V0.0X01.0X00 first version.
  * V0.0X01.0X01 fix power on & off sequence
@@ -813,6 +814,7 @@ static int ov02b10_s_power(struct v4l2_subdev *sd, int on)
 	struct ov02b10 *ov02b10 = to_ov02b10(sd);
 	struct i2c_client *client = ov02b10->client;
 	int ret = 0;
+	dev_info(&client->dev, "%s(%d) on(%d)\n", __func__, __LINE__, on);
 
 	mutex_lock(&ov02b10->mutex);
 

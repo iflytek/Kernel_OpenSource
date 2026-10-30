@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: (GPL-2.0+ OR MIT) */
 /*
  * Copyright (C) 2019, Fuzhou Rockchip Electronics Co., Ltd
+ * Copyright (C) 2024-2025, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #ifndef __SOC_ROCKCHIP_SYSTEM_STATUS_H
 #define __SOC_ROCKCHIP_SYSTEM_STATUS_H
 
 #if IS_ENABLED(CONFIG_ROCKCHIP_SYSTEM_MONITOR)
+#include <dt-bindings/soc/rockchip-system-status.h>
+
 int rockchip_register_system_status_notifier(struct notifier_block *nb);
 int rockchip_unregister_system_status_notifier(struct notifier_block *nb);
 void rockchip_set_system_status(unsigned long status);

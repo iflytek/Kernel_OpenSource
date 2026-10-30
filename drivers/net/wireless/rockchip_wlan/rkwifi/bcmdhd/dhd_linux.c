@@ -3,6 +3,7 @@
  * Basically selected code segments from usb-cdc.c and usb-rndis.c
  *
  * Copyright (C) 2020, Broadcom.
+ * Copyright (C) 2022-2025, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *      Unless you and Broadcom execute a separate written software license
  * agreement governing use of this software, this software is licensed to you
@@ -553,6 +554,7 @@ uint dhd_driver_init_done = FALSE;
 #endif
 /* Flag to indicate if we should download firmware on driver load */
 uint dhd_download_fw_on_driverload = TRUE;
+uint gv_dhd_EventWaitIgnore = FALSE;
 
 /* Definitions to provide path to the firmware and nvram
  * example nvram_path[MOD_PARAM_PATHLEN]="/projects/wlan/nvram.txt"
@@ -610,6 +612,11 @@ int logdump_prsrv_tailsize = DHD_LOG_DUMP_MAX_TAIL_FLUSH_SIZE;
 int host_edl_support = TRUE;
 module_param(host_edl_support, int, 0644);
 #endif
+
+#ifdef DHD_AVOID_PW_OFF
+static bool dhd_allow_stop = TRUE;
+module_param(dhd_allow_stop, bool, 0660);
+#endif /* DHD_AVOID_PW_OFF */
 
 /* deferred handlers */
 static void dhd_ifadd_event_handler(void *handle, void *event_info, u8 event);
@@ -2298,6 +2305,9 @@ static int dhd_set_suspend(int value, dhd_pub_t *dhd)
 					dhd_arp_offload_enable(dhd, TRUE);
 				}
 #endif /* ARP_OFFLOAD_SUPPORT */
+#ifdef ICMP_OFFLOAD_SUPPORT
+				dhd_icmp_offload_enable(dhd, TRUE);
+#endif /* ICMP_OFFLOAD_SUPPORT */
 
 #ifdef PASS_ALL_MCAST_PKTS
 				allmulti = 0;
@@ -2523,6 +2533,10 @@ static int dhd_set_suspend(int value, dhd_pub_t *dhd)
 					dhd_arp_offload_enable(dhd, FALSE);
 				}
 #endif /* ARP_OFFLOAD_SUPPORT */
+#ifdef ICMP_OFFLOAD_SUPPORT
+				dhd_icmp_offload_enable(dhd, FALSE);
+#endif /* ICMP_OFFLOAD_SUPPORT */
+
 #ifdef PKT_FILTER_SUPPORT
 				/* disable pkt filter */
 				dhd_enable_packet_filter(0, dhd);
@@ -8738,6 +8752,9 @@ dhd_stop(struct net_device *net)
 
 	DHD_OS_WAKE_LOCK(&dhd->pub);
 	WL_MSG(net->name, "Enter\n");
+	gv_dhd_EventWaitIgnore = TRUE;
+	printk("JLOG->%s,%d,gv_dhd_EventWaitIgnore = TRUE.\n",__func__,__LINE__);
+	wake_up_interruptible(&dhd->pub.conf->event_complete);
 	dhd->pub.rxcnt_timeout = 0;
 	dhd->pub.txcnt_timeout = 0;
 
@@ -8793,6 +8810,19 @@ dhd_stop(struct net_device *net)
 		goto exit;
 	}
 #endif /* DHD_NOTIFY_MAC_CHANGED */
+#if defined(DHD_AVOID_PW_OFF)
+	if (!atomic_read(&exit_in_progress) && !dhd_allow_stop) {
+		int ret = 0;
+		uint wl_down = 1;
+		ret = dhd_wl_ioctl_cmd(&dhd->pub, WLC_DOWN,
+			(char *)&wl_down, sizeof(wl_down), TRUE, 0);
+
+		DHD_ERROR(("set FW down ret=%d, skip chip reset.\n", ret));
+		skip_reset = true;
+		wl_cfg80211_sta_ifdown(net);
+		goto exit;
+	}
+#endif /* DHD_AVOID_PW_OFF */
 
 #ifdef WL_CFG80211
 	if (ifidx == 0) {
@@ -8935,6 +8965,9 @@ dhd_stop(struct net_device *net)
 	dhd_prot_stop(&dhd->pub);
 
 	OLD_MOD_DEC_USE_COUNT;
+#ifdef DHD_AVOID_PW_OFF
+	dhd_allow_stop = TRUE;
+#endif /* DHD_AVOID_PW_OFF */
 exit:
 	if (skip_reset == false) {
 #ifdef WL_ESCAN
@@ -9192,6 +9225,15 @@ dhd_open(struct net_device *net)
 
 	mutex_lock(&dhd->pub.ndev_op_sync);
 
+#if defined(DHD_AVOID_PW_OFF)
+	if (!dhd_allow_stop) {
+		uint wl_up = 1;
+		ret = dhd_wl_ioctl_cmd(&dhd->pub, WLC_UP,
+			(char *)&wl_up, sizeof(wl_up), TRUE, 0);
+		DHD_ERROR(("Set FW up ret=%d\n", ret));
+	}
+#endif /* DHD_AVOID_PW_OFF  */
+
 #ifdef SCAN_SUPPRESS
 	wl_ext_reset_scan_busy(&dhd->pub);
 #endif
@@ -9334,7 +9376,7 @@ dhd_open(struct net_device *net)
 			 * any moment, and if kthread is not active, FW event logs will
 			 * not be available
 			 */
-			if (dhd_reinit_logtrace_process(dhd) != BCME_OK) {
+			if ((ret = dhd_reinit_logtrace_process(dhd)) != BCME_OK) {
 				goto exit;
 			}
 #endif /* SHOW_LOGTRACE */
@@ -9572,6 +9614,10 @@ exit:
 	mutex_unlock(&dhd->pub.ndev_op_sync);
 	if (ret) {
 		dhd_stop(net);
+#ifndef ENABLE_INSMOD_NO_FW_LOAD
+	} else if (!dhd_download_fw_on_driverload) {
+		dhd_download_fw_on_driverload  = TRUE;
+#else
 	} else {
 #if defined(ENABLE_INSMOD_NO_FW_LOAD) && defined(NO_POWER_OFF_AFTER_OPEN)
 		dhd_download_fw_on_driverload = TRUE;
@@ -9580,9 +9626,18 @@ exit:
 		dhd_download_fw_on_driverload = FALSE;
 		dhd_driver_init_done = TRUE;
 #endif
+#endif /* !ENABLE_INSMOD_NO_FW_LOAD */
 	}
 
 	DHD_OS_WAKE_UNLOCK(&dhd->pub);
+
+#ifdef DHD_AVOID_PW_OFF
+	if (ret == BCME_OK) {
+		if (!(dhd->pub.op_mode & DHD_FLAG_MFG_MODE)) {
+			dhd_allow_stop = FALSE;
+		}
+	}
+#endif /* DHD_AVOID_PW_OFF */
 
 	WL_MSG(net->name, "Exit ret=%d\n", ret);
 	return ret;
@@ -16412,6 +16467,11 @@ dhd_legacy_preinit_ioctls(dhd_pub_t *dhd)
 		dhd_ecounter_configure(dhd, TRUE);
 	}
 
+
+#ifdef ICMP_OFFLOAD_SUPPORT
+	dhd_icmp_offload_enable(dhd, FALSE);
+#endif /* ICMP_OFFLOAD_SUPPORT */
+
 #ifdef CONFIG_SILENT_ROAM
 	dhd->sroam_turn_on = TRUE;
 	dhd->sroamed = FALSE;
@@ -16729,6 +16789,12 @@ static int dhd_inetaddr_notifier_call(struct notifier_block *this,
 			aoe_update_host_ipv4_table(dhd_pub, ifa->ifa_address, TRUE, idx);
 #endif /* AOE_IP_ALIAS_SUPPORT */
 			dhd_conf_set_garp(dhd_pub, idx, ifa->ifa_address, TRUE);
+
+#ifdef ICMP_OFFLOAD_SUPPORT
+			dhd_icmp_offload_hostip_clr(dhd_pub, idx);
+			dhd_icmp_offload_add_ip(dhd_pub, ifa->ifa_address, idx);
+#endif /* ICMP_OFFLOAD_SUPPORT */
+
 			break;
 
 		case NETDEV_DOWN:
@@ -16750,6 +16816,11 @@ static int dhd_inetaddr_notifier_call(struct notifier_block *this,
 				dhd_aoe_arp_clr(&dhd->pub, idx);
 			}
 			dhd_conf_set_garp(dhd_pub, idx, ifa->ifa_address, FALSE);
+
+#ifdef ICMP_OFFLOAD_SUPPORT
+			dhd_icmp_offload_hostip_clr(&dhd->pub, idx);
+#endif /* ICMP_OFFLOAD_SUPPORT */
+
 			break;
 
 		default:
@@ -16809,6 +16880,12 @@ dhd_inet6_work_handler(void *dhd_info, void *event_data, u8 event)
 				DHD_ERROR(("%s: Adding a host ip for NDO failed %d\n",
 					__FUNCTION__, ret));
 			}
+
+#ifdef ICMP_OFFLOAD_SUPPORT
+			ret = dhd_icmp_offload_add_ipv6(dhdp,
+					&ndo_work->ipv6_addr[0], ndo_work->if_idx);
+#endif /* ICMP_OFFLOAD_SUPPORT */
+
 			break;
 		case NETDEV_DOWN:
 			if (dhdp->ndo_version > 0) {
@@ -16842,6 +16919,11 @@ dhd_inet6_work_handler(void *dhd_info, void *event_data, u8 event)
 				goto done;
 			}
 #endif /* NDO_CONFIG_SUPPORT */
+
+#ifdef ICMP_OFFLOAD_SUPPORT
+			dhd_icmp_offload_hostipv6_clr(dhdp, ndo_work->if_idx);
+#endif /* ICMP_OFFLOAD_SUPPORT */
+
 			break;
 
 		default:
@@ -17895,6 +17977,9 @@ dhd_module_exit(void)
 #ifdef DHD_BUZZZ_LOG_ENABLED
 	dhd_buzzz_detach();
 #endif /* DHD_BUZZZ_LOG_ENABLED */
+#ifdef DHD_AVOID_PW_OFF
+	dhd_allow_stop = TRUE;
+#endif /* DHD_AVOID_PW_OFF  */
 	dhd_module_cleanup();
 	unregister_reboot_notifier(&dhd_reboot_notifier);
 	dhd_destroy_to_notifier_skt();
@@ -20588,11 +20673,19 @@ int dhd_os_send_hang_message(dhd_pub_t *dhdp)
 	struct net_device *primary_ndev;
 	struct bcm_cfg80211 *cfg;
 #endif /* WL_CFG80211 */
+#if defined(DHD_AVOID_PW_OFF)
+	dhd_allow_stop = TRUE;
+#endif /* DHD_AVOID_PW_OFF */
 
 	if (!dhdp) {
 		DHD_ERROR(("%s: dhdp is null\n", __FUNCTION__));
 		return -EINVAL;
 	}
+
+#ifndef ENABLE_INSMOD_NO_FW_LOAD
+	dhd_download_fw_on_driverload  = FALSE;
+	dhd_driver_init_done = TRUE;
+#endif /* !ENABLE_INSMOD_NO_FW_LOAD */
 
 	dhd_info = (dhd_info_t *)dhdp->info;
 	BCM_REFERENCE(dhd_info);

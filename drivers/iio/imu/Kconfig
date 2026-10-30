@@ -97,6 +97,7 @@ source "drivers/iio/imu/qmi8658/Kconfig"
 source "drivers/iio/imu/sh3201/Kconfig"
 source "drivers/iio/imu/st_lsm6dsr/Kconfig"
 source "drivers/iio/imu/st_lsm6dsx/Kconfig"
+source "drivers/iio/imu/hwcimu/Kconfig"
 
 endmenu
 

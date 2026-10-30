@@ -5,6 +5,7 @@
  * Copyright (C) 2007 Intel
  * Copyright (C) Zhang Yanmin (yanmin.zhang@intel.com)
  * Copyright (C) Shaohua Li (shaohua.li@intel.com)
+ * Copyright (C) 2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/kernel.h>
@@ -19,6 +20,8 @@
 #include <linux/jiffies.h>
 #include <linux/delay.h>
 #include "../pci.h"
+
+#include <linux/aspm_ext.h>
 
 #ifdef MODULE_PARAM_PREFIX
 #undef MODULE_PARAM_PREFIX
@@ -353,6 +356,9 @@ static u32 calc_l1_acceptable(u32 encoding)
 /* Convert L1SS T_pwr encoding to usec */
 static u32 calc_l1ss_pwron(struct pci_dev *pdev, u32 scale, u32 val)
 {
+#ifdef ROCKCHIP_PCIE_ERR_EVENT_REDUNDANCY
+	rockchip_pcie_err_event_dump(pdev);
+#endif
 	switch (scale) {
 	case 0:
 		return val * 2;
@@ -362,6 +368,7 @@ static u32 calc_l1ss_pwron(struct pci_dev *pdev, u32 scale, u32 val)
 		return val * 100;
 	}
 	pci_err(pdev, "%s: Invalid T_PwrOn scale: %u\n", __func__, scale);
+	rockchip_pcie_err_event_dump(pdev);
 	return 0;
 }
 

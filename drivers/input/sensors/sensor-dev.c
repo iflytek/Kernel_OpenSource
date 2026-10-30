@@ -47,7 +47,6 @@ static int sensor_probe_times[SENSOR_NUM_ID];
 static struct class *sensor_class;
 static struct sensor_calibration_data sensor_cali_data;
 
-/* modified by lifeizhu begin */
 int sensor_calibration_data_write(struct sensor_calibration_data *calibration_data)
 {
 	int ret;
@@ -82,7 +81,6 @@ int sensor_calibration_data_read(struct sensor_calibration_data *calibration_dat
 	return 0;
 }
 EXPORT_SYMBOL(sensor_calibration_data_read);
-/* modified by lifeizhu end */
 
 static ssize_t accel_calibration_show(struct class *class,
 		struct class_attribute *attr, char *buf)

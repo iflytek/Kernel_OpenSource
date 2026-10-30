@@ -22,6 +22,8 @@
 #include <linux/slab.h>
 #include "pci.h"
 
+#include <linux/aspm_ext.h>
+
 static void pci_std_update_resource(struct pci_dev *dev, int resno)
 {
 	struct pci_bus_region region;
@@ -98,10 +100,13 @@ static void pci_std_update_resource(struct pci_dev *dev, int resno)
 
 	pci_write_config_dword(dev, reg, new);
 	pci_read_config_dword(dev, reg, &check);
-
+#ifdef ROCKCHIP_PCIE_ERR_EVENT_REDUNDANCY
+	rockchip_pcie_err_event_dump(dev);
+#endif
 	if ((new ^ check) & mask) {
 		pci_err(dev, "BAR %d: error updating (%#08x != %#08x)\n",
 			resno, new, check);
+		rockchip_pcie_err_event_dump(dev);
 	}
 
 	if (res->flags & IORESOURCE_MEM_64) {
@@ -111,6 +116,7 @@ static void pci_std_update_resource(struct pci_dev *dev, int resno)
 		if (check != new) {
 			pci_err(dev, "BAR %d: error updating (high %#08x != %#08x)\n",
 				resno, new, check);
+			rockchip_pcie_err_event_dump(dev);
 		}
 	}
 

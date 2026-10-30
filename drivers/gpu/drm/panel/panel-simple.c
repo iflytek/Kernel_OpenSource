@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2013, NVIDIA Corporation.  All rights reserved.
+ * Copyright (C) 2024-2025, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -43,7 +44,13 @@
 #include "panel-simple.h"
 
 #ifdef CONFIG_LCM_NT36532E_SU30PRO
+extern bool if_gesture_switch_enable(void);
+extern void disable_nt36xxx_irq(void);
+extern void shutdown_ktz8868(void);
 struct panel_simple *g_panel_simple = NULL;
+volatile bool g_if_regulator_power_on = false;
+volatile bool g_if_panel_shutdown = false;
+volatile bool g_if_panel_display_on = false;
 #endif
 
 struct panel_cmd_header {
@@ -543,9 +550,17 @@ static int panel_simple_regulator_enable(struct panel_simple *p)
 {
 	int err;
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (false == g_if_regulator_power_on && p && p->supplies) {
+		err = regulator_bulk_enable(ARRAY_SIZE(p->supplies), p->supplies);
+		if (err < 0)
+			return err;
+	}
+#else
 	err = regulator_bulk_enable(ARRAY_SIZE(p->supplies), p->supplies);
 	if (err < 0)
 		return err;
+#endif
 
 	if (p->power_invert) {
 		if (regulator_is_enabled(p->supply) > 0)
@@ -556,6 +571,9 @@ static int panel_simple_regulator_enable(struct panel_simple *p)
 			return err;
 	}
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	g_if_regulator_power_on = true;
+#endif
 	return 0;
 }
 
@@ -573,8 +591,17 @@ static int panel_simple_regulator_disable(struct panel_simple *p)
 		regulator_disable(p->supply);
 	}
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (true == g_if_regulator_power_on && p && p->supplies) {
+		if (p->supplies[1].consumer) regulator_disable(p->supplies[1].consumer);
+		if (p->supplies[2].consumer) regulator_disable(p->supplies[2].consumer);
+		if (p->supplies[3].consumer) regulator_disable(p->supplies[3].consumer);
+		if (p->supplies[0].consumer) regulator_disable(p->supplies[0].consumer);
+	}
+	g_if_regulator_power_on = false;
+#else
 	regulator_bulk_disable(ARRAY_SIZE(p->supplies), p->supplies);
-
+#endif
 	return 0;
 }
 
@@ -611,10 +638,34 @@ static int panel_simple_disable(struct drm_panel *panel)
 	return 0;
 }
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+bool __maybe_unused panel_shutdown_by_tp(void)
+{
+	if(!g_panel_simple) {
+		return false;
+	}
+
+	if (if_gesture_switch_enable()) {
+		panel_simple_regulator_disable(g_panel_simple);
+		msleep(5);
+	}
+	shutdown_ktz8868();
+	gpiod_direction_output(g_panel_simple->reset_gpio, 1);
+
+	return true;
+}
+EXPORT_SYMBOL(panel_shutdown_by_tp);
+#endif
+
 static int panel_simple_unprepare(struct drm_panel *panel)
 {
 	struct panel_simple *p = to_panel_simple(panel);
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	g_if_panel_display_on = false;
+#endif
+
+	dev_info(p->base.dev, "%s:%d\n", __func__, __LINE__);
 	if (!p->prepared)
 		return 0;
 
@@ -623,17 +674,21 @@ static int panel_simple_unprepare(struct drm_panel *panel)
 		msleep(p->desc->delay.unprepare);
 #endif
 
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 	if (p->desc->exit_seq)
 		if (p->dsi)
 			panel_simple_xfer_dsi_cmd_seq(p, p->desc->exit_seq);
+#endif
 
-#ifndef CONFIG_LCM_NT36532E_SU30PRO
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (false == if_gesture_switch_enable() && true == g_if_regulator_power_on && false == g_if_panel_shutdown) {
+		msleep(100);
+		panel_simple_regulator_disable(p);
+	}
+#else
 	gpiod_direction_output(p->reset_gpio, 1);
-
 	gpiod_direction_output(p->enable_gpio, 0);
-
 	panel_simple_regulator_disable(p);
-
 	if (p->desc->delay.unprepare)
 		msleep(p->desc->delay.unprepare);
 #endif
@@ -668,6 +723,34 @@ static int panel_simple_get_hpd_gpio(struct device *dev,
 	return 0;
 }
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+static int panel_simple_xfer(struct drm_panel *panel, bool on)
+{
+	struct panel_simple *p = to_panel_simple(panel);
+
+	//dev_info(p->base.dev, "%s:%d\n", __func__, __LINE__);
+
+	if (on && p->desc->init_seq) {
+		if (p->dsi) {
+			dev_info(p->base.dev, "%s:%d\n", __func__, __LINE__);
+			panel_simple_xfer_dsi_cmd_seq(p, p->desc->init_seq);
+		}
+	}
+
+
+	if (!on && p->desc->exit_seq) {
+		if (p->dsi) {
+			if (p->desc->delay.unprepare) msleep(p->desc->delay.unprepare);
+			dev_info(p->base.dev, "%s:%d\n", __func__, __LINE__);
+			panel_simple_xfer_dsi_cmd_seq(p, p->desc->exit_seq);
+		}
+	}
+
+
+	return 0;
+}
+#endif
+
 static int panel_simple_prepare(struct drm_panel *panel)
 {
 	struct panel_simple *p = to_panel_simple(panel);
@@ -675,6 +758,7 @@ static int panel_simple_prepare(struct drm_panel *panel)
 	int err;
 	int hpd_asserted;
 
+	dev_info(p->base.dev, "%s:%d\n", __func__, __LINE__);
 	if (p->prepared)
 		return 0;
 
@@ -712,6 +796,11 @@ static int panel_simple_prepare(struct drm_panel *panel)
 			return err;
 		}
 	}
+#else
+	if (false == if_gesture_switch_enable()) {
+		panel_simple_regulator_enable(p);
+		msleep(15);
+	}
 #endif
 
 	gpiod_direction_output(p->reset_gpio, 1);
@@ -722,21 +811,26 @@ static int panel_simple_prepare(struct drm_panel *panel)
 	gpiod_direction_output(p->reset_gpio, 0);
 
 #ifdef CONFIG_LCM_NT36532E_SU30PRO
-	msleep(20);
+	msleep(1);
 	gpiod_direction_output(p->reset_gpio, 1);
-	msleep(20);
+	msleep(1);
 	gpiod_direction_output(p->reset_gpio, 0);
 #endif
 
 	if (p->desc->delay.init)
 		msleep(p->desc->delay.init);
 
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 	if (p->desc->init_seq)
 		if (p->dsi)
 			panel_simple_xfer_dsi_cmd_seq(p, p->desc->init_seq);
+#endif
 
 	p->prepared = true;
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	g_if_panel_display_on = true;
+#endif
 	return 0;
 }
 
@@ -803,6 +897,11 @@ static const struct drm_panel_funcs panel_simple_funcs = {
 	.unprepare = panel_simple_unprepare,
 	.prepare = panel_simple_prepare,
 	.enable = panel_simple_enable,
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	.xfer = panel_simple_xfer,
+#endif
+
 	.get_modes = panel_simple_get_modes,
 	.get_timings = panel_simple_get_timings,
 };
@@ -5289,36 +5388,21 @@ static int panel_simple_dsi_remove(struct mipi_dsi_device *dsi)
 
 static void panel_simple_dsi_shutdown(struct mipi_dsi_device *dsi)
 {
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	disable_nt36xxx_irq();
+	g_if_panel_shutdown = true;
+#endif
 	panel_simple_shutdown(&dsi->dev);
 }
 
 #ifdef CONFIG_LCM_NT36532E_SU30PRO
-bool lcd_power_off(void)
-{
-	if(!g_panel_simple) {
-		return false;
-	}
-
-	gpiod_direction_output(g_panel_simple->reset_gpio, 1);
-	msleep(5);
-
-	panel_simple_regulator_disable(g_panel_simple);
-	msleep(10);
-
-	gpiod_direction_output(g_panel_simple->enable_gpio, 0);
-
-	return true;
-}
-EXPORT_SYMBOL(lcd_power_off);
-
 bool if_panel_simple_prepared(void)
 {
 	if(!g_panel_simple) {
 		return false;
 	}
 
-	if(g_panel_simple->prepared) return true;
-	return false;
+	return g_if_panel_display_on;
 }
 EXPORT_SYMBOL(if_panel_simple_prepared);
 #endif
