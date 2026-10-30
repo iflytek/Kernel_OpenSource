@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2017 Rockchip Electronics Co., Ltd
+ * (C) Copyright 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:     GPL-2.0+
  */
@@ -134,6 +135,16 @@ int resource_image_check_header(void *rsce_hdr)
 
 void resource_destroy(void *hdr)
 {
+	struct resource_file *file;
+	struct list_head *node;
+
+	list_for_each(node, &entrys_head) {
+		file = list_entry(node, struct resource_file, link);
+		if (file) {
+			free(file);
+		}
+	}
+
 	list_del_init(&entrys_head);
 	list_del_init(&entrys_dtbs_head);
 }

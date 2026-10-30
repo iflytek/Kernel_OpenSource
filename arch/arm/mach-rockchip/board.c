@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2017 Rockchip Electronics Co., Ltd.
+ * (C) Copyright 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:     GPL-2.0+
  */
@@ -82,28 +83,6 @@ __weak int set_armclk_rate(void)
 
 __weak int rk_board_init(void)
 {
-#ifdef CONFIG_SU30PRO_UBOOT_RESET_GPIO
-	gpio_request(41, "spi2_miso");
-	gpio_direction_output(41, 0);
-	gpio_free(41);
-
-	gpio_request(42, "spi2_mosi");
-	gpio_direction_output(42, 0);
-	gpio_free(42);
-
-	gpio_request(43, "spi2_clk");
-	gpio_direction_output(43, 0);
-	gpio_free(43);
-
-	gpio_request(44, "spi2_cs");
-	gpio_direction_output(44, 0);
-	gpio_free(44);
-
-	gpio_request(108, "lcm_rst");
-	gpio_direction_output(108, 0);
-	gpio_free(108);
-#endif
-
 	return 0;
 }
 

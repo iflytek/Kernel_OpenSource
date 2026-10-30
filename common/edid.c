@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2012 The Chromium OS Authors.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * (C) Copyright 2010
  * Petr Stetiar <ynezz@true.cz>
@@ -83,6 +84,18 @@ struct detailed_mode_closure {
 #define LEVEL_GTF	1
 #define LEVEL_GTF2	2
 #define LEVEL_CVT	3
+
+#ifdef CONFIG_CTG30
+
+#ifndef CTG30_2ND_LCD_PRODUCT_ID
+#define CTG30_2ND_LCD_PRODUCT_ID	0x131b
+#endif
+
+#ifndef CTG30_2ND_LCD_INVALID_FREQ
+#define CTG30_2ND_LCD_INVALID_FREQ	60
+#endif
+
+#endif
 
 static struct edid_quirk {
 	char vendor[4];
@@ -1969,6 +1982,9 @@ int edid_get_drm_mode(u8 *buf, int buf_size, struct drm_display_mode *mode,
 	struct edid1_info *edid = (struct edid1_info *)buf;
 	bool timing_done;
 	int i;
+#ifdef CONFIG_CTG30
+	u16 product_id = 0;
+#endif
 
 	if (buf_size < sizeof(*edid) || edid_check_info(edid)) {
 		debug("%s: Invalid buffer\n", __func__);
@@ -1980,6 +1996,12 @@ int edid_get_drm_mode(u8 *buf, int buf_size, struct drm_display_mode *mode,
 		return -ENOENT;
 	}
 
+#ifdef CONFIG_CTG30
+	if (edid && edid->product_code[0] && edid->product_code[1]) {
+		product_id = edid->product_code[0] | edid->product_code[1] << 8;
+	}
+#endif
+
 	/* Look for detailed timing */
 	timing_done = false;
 	for (i = 0; i < 4; i++) {
@@ -1988,6 +2010,10 @@ int edid_get_drm_mode(u8 *buf, int buf_size, struct drm_display_mode *mode,
 		desc = &edid->monitor_details.descriptor[i];
 		if (desc->zero_flag_1 != 0) {
 			decode_mode((u8 *)desc, mode);
+#ifdef CONFIG_CTG30
+			if (CTG30_2ND_LCD_PRODUCT_ID == product_id && CTG30_2ND_LCD_INVALID_FREQ == drm_get_vrefresh(mode))
+				continue;
+#endif
 			timing_done = true;
 			break;
 		}

@@ -18,11 +18,8 @@
 #include <dm/uclass.h>
 #include <power/fuel_gauge.h>
 #include <asm/arch-rockchip/param.h>
-//#ifdef VENDOR_EDIT
-//dshuang4@iflytek.com.feature,BUGID:none,i20230704,Add for re-enter loader model after check the sn
 #include <key.h>
 #include <linux/delay.h>
-//#endif VENDOR_EDIT
 
 #ifdef CONFIG_ROCKCHIP_VENDOR_PARTITION
 #include <asm/arch/vendor.h>
@@ -157,18 +154,13 @@ static int rkusb_check_lun(struct fsg_common *common)
 
 	return 0;
 }
-//#ifdef VENDOR_EDIT
-//dshuang4@iflytek.com.feature,BUGID:none,i20221205,Add for shutdown after readkey
 extern int uclass_get_device(enum uclass_id id, int index, struct udevice **devp);
 extern int pmic_shutdown(struct udevice *dev);
-//#endif VENDOR_EDIT
 static void __do_reset(struct usb_ep *ep, struct usb_request *req)
 {
 	u32 boot_flag = BOOT_NORMAL;
 
 	int ret;
-	//#ifdef VENDOR_EDIT
-	//dshuang4@iflytek.com.feature,BUGID:none,i20221205,Add for shutdown after readkey
 	if(rkusb_rst_code == 0x05) {
 		struct udevice *pmic = NULL;
 		ret = uclass_get_device(UCLASS_PMIC, 0, &pmic);
@@ -187,7 +179,6 @@ static void __do_reset(struct usb_ep *ep, struct usb_request *req)
 			pmic_shutdown(pmic);
 		}
 	}
-	//#endif VENDOR_EDIT
 	if (rkusb_rst_code == 0x03)
 		boot_flag = BOOT_BROM_DOWNLOAD;
 

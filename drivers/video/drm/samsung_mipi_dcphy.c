@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
  * (C) Copyright 2008-2018 Fuzhou Rockchip Electronics Co., Ltd
+ * (C) Copyright 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Guochun Huang <hero.huang@rock-chips.com>
  */
@@ -1271,10 +1272,19 @@ static void samsung_mipi_dcphy_bias_block_enable(struct samsung_mipi_dcphy *sams
 {
 	phy_write(samsung, BIAS_CON0, 0x0010);
 	phy_write(samsung, BIAS_CON1, 0x0110);
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	phy_write(samsung, BIAS_CON2, 0x3243);
+#else
 	phy_write(samsung, BIAS_CON2, 0x3223);
+#endif
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	phy_update_bits(samsung, BIAS_CON4, I_MUX_SEL_MASK, I_MUX_SEL(2));
+#else
 	if (samsung->c_option)
 		phy_update_bits(samsung, BIAS_CON4, I_MUX_SEL_MASK, I_MUX_SEL(2));
+#endif
+
 }
 
 static void samsung_mipi_dcphy_bias_block_disable(struct samsung_mipi_dcphy *samsung)

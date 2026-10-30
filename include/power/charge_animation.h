@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2017 Rockchip Electronics Co., Ltd
+ * (C) Copyright 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:     GPL-2.0+
  */
@@ -26,6 +27,7 @@ struct charge_animation_pdata {
 	int auto_wakeup_interval;/* timeout seconds to auto wakeup system */
 	int auto_wakeup_screen_invert;/* auto wakeup system, 1: enable, 0: disable */
 	int auto_off_screen_interval;/* timeout seconds to auto turn off screen */
+	int poweron_reason_check;/* check poweron reason when charger offline */
 
 	struct regulator_mem *regulators_mem; /* assigned regulator suspend state */
 };

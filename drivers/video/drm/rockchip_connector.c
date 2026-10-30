@@ -3,6 +3,7 @@
  * Rockchip Connector Helper Function
  *
  * Copyright (C) 2021 Rockchip Electronics Co., Ltd
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <dm/device.h>
@@ -210,14 +211,24 @@ int rockchip_connector_get_edid(struct display_state *state)
 static int rockchip_connector_path_pre_enable(struct rockchip_connector *conn,
 					      struct display_state *state)
 {
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (conn->panel)
+		rockchip_panel_prepare(conn->panel);
+#endif
+
 	if (conn->funcs->prepare)
 		conn->funcs->prepare(conn, state);
 
 	if (conn->bridge)
 		rockchip_bridge_pre_enable(conn->bridge);
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (conn->panel)
+		rockchip_panel_xfer(conn->panel, true);
+#else
 	if (conn->panel)
 		rockchip_panel_prepare(conn->panel);
+#endif
 
 	return 0;
 }
@@ -297,14 +308,24 @@ int rockchip_connector_disable(struct display_state *state)
 static int rockchip_connector_path_post_disable(struct rockchip_connector *conn,
 						struct display_state *state)
 {
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (conn->panel)
+		rockchip_panel_xfer(conn->panel, false);
+#else
 	if (conn->panel)
 		rockchip_panel_unprepare(conn->panel);
+#endif
 
 	if (conn->bridge)
 		rockchip_bridge_post_disable(conn->bridge);
 
 	if (conn->funcs->unprepare)
 		conn->funcs->unprepare(conn, state);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (conn->panel)
+		rockchip_panel_unprepare(conn->panel);
+#endif
 
 	return 0;
 }

@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2022 Rockchip Electronics Co., Ltd
+ * (C) Copyright 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
@@ -168,6 +169,12 @@ static int dbg_enable = 1;
 #define SGM4154x_EN_PUMPX		BIT(7)
 #define SGM4154x_PUMPX_UP		BIT(6)
 #define SGM4154x_PUMPX_DN		BIT(5)
+
+/* CHIP RESET */
+#define SGM415XX_REG_RESET_MASK		GENMASK(7, 7)
+
+/* JEITA ENABLE */
+#define SGM415XX_JEITA_EN_MASK		BIT(0)
 
 struct sgm41542 {
 	struct udevice *dev;
@@ -460,9 +467,17 @@ __retry:
 	if (!state_of_charger)
 		sgm4154x_set_prechrg_curr(charger, SGM4154x_PRECHRG_I_DEF_uA);
 
-	SGM_DBG("dump register:\n");
-	for (i = SGM4154x_CHRG_CTRL_0; i < SGM4154x_CHRG_CTRL_f; i++)
-		SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
+	//SGM_DBG("dump register:\n");
+	//for (i = SGM4154x_CHRG_CTRL_0; i < SGM4154x_CHRG_CTRL_f; i++)
+	//	SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
+
+	value = sgm41542_read(charger, SGM4154x_CHRG_FAULT);
+	if (value) {
+		printf("%s, Warning!!, reg_falut: 0x%02x, dump register:\n",
+		       __func__, value);
+		for (i = SGM4154x_CHRG_CTRL_0; i <= SGM4154x_CHRG_CTRL_f; i++)
+			printf("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
+	}
 
 	return state_of_charger;
 }
@@ -516,17 +531,32 @@ static int sgm41542_ofdata_to_platdata(struct udevice *dev)
 	return 0;
 }
 
+static int sgm415xx_reset_chip(struct sgm41542 *charger)
+{
+	int ret = 0;
+
+	ret = sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_b,
+			     SGM415XX_REG_RESET_MASK,
+			     SGM415XX_REG_RESET_MASK);
+	printf("%s, ret:%d\n", __func__, ret);
+
+	return ret;
+}
+
 static int sgm41542_probe(struct udevice *dev)
 {
 	struct sgm41542 *charger = dev_get_priv(dev);
-	int i;
+	//int i;
 
 	SGM_DBG("sgm41542 driver version-20220903\n");
-	SGM_DBG("dump register:\n");
-	for (i = SGM4154x_CHRG_CTRL_0; i < SGM4154x_CHRG_CTRL_f; i++)
-		SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
+	//SGM_DBG("%s, dump register:\n", __func__);
+	//for (i = SGM4154x_CHRG_CTRL_0; i <= SGM4154x_CHRG_CTRL_f; i++)
+	//	SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
 
 	charger->dev = dev;
+
+	sgm415xx_reset_chip(charger);
+
 	/* disable watchdog */
 	sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_5,
 			     SGM4154x_WDT_TIMER_MASK,
@@ -536,8 +566,20 @@ static int sgm41542_probe(struct udevice *dev)
 			     SGM4154x_VINDPM_INT_MASK | SGM4154x_IINDPM_INT_MASK,
 			     SGM4154x_VINDPM_INT_DIS | SGM4154x_IINDPM_INT_DIS);
 
+	sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_6,
+			     SGM4154x_VAC_OVP_MASK,
+			     SGM4154x_VAC_OVP_MASK); 	//set ovp to 14V
+
+	sgm41542_update_bits(charger, SGM4154x_CHRG_CTRL_d,
+			     SGM415XX_JEITA_EN_MASK,
+			     0); 	// disable jeita
+
 	sgm4154x_set_ichrg_curr(charger, charger->ichg);
 	sgm4154x_set_chrg_volt(charger, charger->vchg);
+
+	//SGM_DBG("%s, dump register:\n", __func__);
+	//for (i = SGM4154x_CHRG_CTRL_0; i <= SGM4154x_CHRG_CTRL_f; i++)
+	//	SGM_DBG("[%d]: 0x%x\n", i, sgm41542_read(charger, i));
 
 	if (0 && charger->irq) {
 		SGM_DBG("enable sgm42542 irq\n");

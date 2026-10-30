@@ -1,5 +1,6 @@
 /*
  **Copyright (C) 2021 Rockchip Electronics Co., Ltd
+ * Copyright (C) 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
@@ -33,6 +34,7 @@ DECLARE_GLOBAL_DATA_PTR;
 #define RK806_VSEL_CTR_SEL0		0x64
 #define RK806_DVS_CTR_SEL4		0x6e
 #define RK806_SYS_CFG3			0x72
+#define RK806_ON_SOURCE_REASON		0x74
 #define RK806_PWRON_KEY			0x76
 #define RK806_INT_STS0			0x77
 #define RK806_INT_MSK0			0x78
@@ -340,11 +342,9 @@ static int rk8xx_spi_probe(struct udevice *dev)
 		}
 	}
 
-	// add by zhaosheng
 	rk806_spi_read(dev, 0x76, &value, 1);
 	value |= 0x10;
 	rk806_spi_write(dev, 0x76, &value, 1);
-	// add end
 
 	rk8xx_spi_irq_chip_init(dev);
 
@@ -461,6 +461,18 @@ static int rk806_resume(struct udevice *dev)
 	return ret;
 }
 
+static int rk806_poweron_reason(struct udevice *dev) {
+	int ret = 0;
+	u8 val;
+
+	ret = rk806_spi_read(dev, RK806_ON_SOURCE_REASON, &val, 1);
+	if (ret)
+		return ret;
+
+	printf("get on_source reg:%x\n", val);
+	return val;
+}
+
 static struct dm_pmic_ops rk8xx_spi_ops = {
 	.reg_count = rk8xx_spi_reg_count,
 	.read = rk806_spi_read,
@@ -468,6 +480,7 @@ static struct dm_pmic_ops rk8xx_spi_ops = {
 	.shutdown = rk8xx_spi_shutdown,
 	.suspend = rk806_suspend,
 	.resume = rk806_resume,
+	.poweron_reason = rk806_poweron_reason,
 };
 
 static const struct udevice_id rk8xx_spi_ids[] = {

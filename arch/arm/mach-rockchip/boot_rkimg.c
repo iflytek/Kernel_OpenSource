@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2017 Rockchip Electronics Co., Ltd
+ * (C) Copyright 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:     GPL-2.0+
  */
@@ -338,12 +339,23 @@ void setup_download_mode(void)
 			/* try rockusb download and brom download */
 			run_command("download", 0);
 		} else {
-			printf("entering recovery mode!\n");
-			env_set("reboot_mode", "recovery-key");
+			// printf("entering recovery mode!\n");
+			// env_set("reboot_mode", "recovery-key");
 		}
 	} else if (is_hotkey(HK_FASTBOOT)) {
 		env_set("reboot_mode", "fastboot");
 	}
+#if defined(CONFIG_DM_KEY)
+	if (key_is_pressed(key_read(KEY_VOLUMEDOWN))) {
+#ifdef CONFIG_CMD_ROCKUSB
+		vbus = rockchip_u2phy_vbus_detect();
+#endif
+		if (vbus <= 0) {
+			printf("entering recovery mode!\n");
+			env_set("reboot_mode", "recovery-key");
+		}
+	}
+#endif
 }
 
 void board_run_recovery_wipe_data(void)

@@ -568,12 +568,10 @@ static int rockchip_pcie_init_port(struct udevice *dev)
 	struct rk_pcie *priv = dev_get_priv(dev);
 	union phy_configure_opts phy_cfg;
 
-/* modified by lifeizhu begin */
 	dev_err(priv->dev, "rockchip_pcie_init_port\n");
 	/* Rest the device */
 	if (dm_gpio_is_valid(&priv->rst_gpio))
 		dm_gpio_set_value(&priv->rst_gpio, 0);
-/* modified by lifeizhu end */
 
 	/* Set power and maybe external ref clk input */
 	if (priv->vpcie3v3) {

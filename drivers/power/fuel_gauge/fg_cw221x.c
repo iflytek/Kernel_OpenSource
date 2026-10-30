@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2008-2015 Fuzhou Rockchip Electronics Co., Ltd
+ * (C) Copyright 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
@@ -10,7 +11,7 @@
 #include <console.h>
 #include <dm.h>
 #include <errno.h>
-#include <i2c.h> 
+#include <i2c.h>
 #include <linux/usb/phy-rockchip-usb2.h>
 #include <power/fuel_gauge.h>
 #ifdef CONFIG_IRQ
@@ -277,7 +278,7 @@ static int cw221x_get_vol(struct cw221x_info *cw221x)
 	}
 
 	voltage = value16 * 5 / 16;
-	CW_DBG("cw221x voltage:%d\n", voltage);
+	//CW_DBG("cw221x voltage:%d\n", voltage);
 
 	return voltage;
 }
@@ -347,7 +348,7 @@ static int cw221x_get_soc(struct cw221x_info *cw221x)
 
 	if (ui_soc >= 100)
 		ui_soc = 100;
-	CW_DBG("soc: %d\n", ui_soc);
+	//CW_DBG("soc: %d\n", ui_soc);
 
 	return ui_soc;
 }
@@ -478,7 +479,7 @@ static int cw_config_start_ic(struct cw221x_info *cw221x)
 static int cw221X_init(struct cw221x_info *cw221x)
 {
 	int ret;
-	int i;
+	//int i;
 
 	cw221X_get_chip_id(cw221x);
 	if (cw221x->chip_id != IC_VCHIP_ID) {
@@ -486,7 +487,7 @@ static int cw221X_init(struct cw221x_info *cw221x)
 		return -EINVAL;
 	}
 
-	CW_DBG("cw221X:\n");
+	//CW_DBG("cw221X:\n");
 	ret = cw221X_get_state(cw221x);
 
 	if (ret != 0) {
@@ -497,11 +498,12 @@ static int cw221X_init(struct cw221x_info *cw221x)
 	} else {
 		CW_DBG("not need update profile\n");
 	}
-	printf("dump cw221x registers\n");
-	for (i = 0; i <= 0xff; i++)
-		printf("reg[%02x] = %02x\n", i, cw221x_read(cw221x, i));
 
-	CW_DBG("cw221X init success!\n");
+	//printf("dump cw221x registers\n");
+	//for (i = 0; i <= 0xff; i++)
+	//	printf("reg[%02x] = %02x\n", i, cw221x_read(cw221x, i));
+
+	//CW_DBG("cw221X init success!\n");
 
 	return 0;
 }

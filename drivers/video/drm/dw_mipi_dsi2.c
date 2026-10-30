@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2008-2017 Fuzhou Rockchip Electronics Co., Ltd
+ * (C) Copyright 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:	GPL-2.0+
  *
@@ -457,6 +458,15 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 			msg->flags & MIPI_DSI_MSG_USE_LPM ?
 			LPDT_DISPLAY_CMD_EN : 0);
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->slave) {
+		//dw_mipi_dsi2_clk_management(dsi2->slave);
+		dsi_update_bits(dsi2->slave, DSI2_DSI_VID_TX_CFG, LPDT_DISPLAY_CMD_EN,
+				msg->flags & MIPI_DSI_MSG_USE_LPM ?
+				LPDT_DISPLAY_CMD_EN : 0);
+	}
+#endif
+
 	/* create a packet to the DSI protocol */
 	ret = mipi_dsi_create_packet(&packet, msg);
 	if (ret) {
@@ -469,6 +479,14 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 	if (ret)
 		return ret;
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->slave) {
+		ret = cri_fifos_wait_avail(dsi2->slave);
+		if (ret)
+			return ret;
+	}
+#endif
+
 	/* Send payload */
 	while (DIV_ROUND_UP(packet.payload_length, 4)) {
 		if (packet.payload_length < 4) {
@@ -476,10 +494,22 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 			val = 0;
 			memcpy(&val, packet.payload, packet.payload_length);
 			dsi_write(dsi2, DSI2_CRI_TX_PLD, val);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+			if (dsi2->slave)
+				dsi_write(dsi2->slave, DSI2_CRI_TX_PLD, val);
+#endif
+
 			packet.payload_length = 0;
 		} else {
 			val = get_unaligned_le32(packet.payload);
 			dsi_write(dsi2, DSI2_CRI_TX_PLD, val);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+			if (dsi2->slave)
+				dsi_write(dsi2->slave, DSI2_CRI_TX_PLD, val);
+#endif
+
 			packet.payload += 4;
 			packet.payload_length -= 4;
 		}
@@ -490,9 +520,14 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 	val = get_unaligned_le32(packet.header);
 	dsi_write(dsi2, DSI2_CRI_TX_HDR, mode | val);
 
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	if (dsi2->slave)
+		dsi_write(dsi2->slave, DSI2_CRI_TX_HDR, mode | val);
+#else
 	ret = cri_fifos_wait_avail(dsi2);
 	if (ret)
 		return ret;
+#endif
 
 	if (msg->rx_len) {
 		ret = dw_mipi_dsi2_read_from_fifo(dsi2, msg);
@@ -500,11 +535,13 @@ static ssize_t dw_mipi_dsi2_transfer(struct dw_mipi_dsi2 *dsi2,
 			return ret;
 	}
 
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 	if (dsi2->slave) {
 		ret = dw_mipi_dsi2_transfer(dsi2->slave, msg);
 		if (ret < 0)
 			return ret;
 	}
+#endif
 
 	return msg->rx_len ? msg->rx_len : msg->tx_len;
 }

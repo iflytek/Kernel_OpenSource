@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2011 Sebastian Andrzej Siewior <bigeasy@linutronix.de>
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
@@ -53,7 +54,14 @@ u32 android_bcb_msg_sector_offset(void)
 	 * this is a compatibility according to android image 'os_version'.
 	 */
 #ifdef CONFIG_RKIMG_BOOTLOADER
-	return (android_image_major_version() >= ANDROID_Q_VER) ? 0x00 : 0x20;
+	u32 and_ver = android_image_major_version();
+
+	 /* Set defaut android version */
+	if (and_ver == 0) {
+		and_ver =  ANDROID_Q_VER;
+	}
+
+	return (and_ver >= ANDROID_Q_VER) ? 0x00 : 0x20;
 #else
 	return 0x00;
 #endif

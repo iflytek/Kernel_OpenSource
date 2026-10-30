@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2008-2017 Fuzhou Rockchip Electronics Co., Ltd
+ * (C) Copyright 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
@@ -16,6 +17,11 @@ struct rockchip_panel_funcs {
 	void (*unprepare)(struct rockchip_panel *panel);
 	void (*enable)(struct rockchip_panel *panel);
 	void (*disable)(struct rockchip_panel *panel);
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	void (*xfer)(struct rockchip_panel *panel, bool on);
+#endif
+
 	int (*get_mode)(struct rockchip_panel *panel,
 			struct drm_display_mode *mode);
 };
@@ -83,5 +89,16 @@ static inline void rockchip_panel_disable(struct rockchip_panel *panel)
 	if (panel->funcs && panel->funcs->disable)
 		panel->funcs->disable(panel);
 }
+
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+static inline void rockchip_panel_xfer(struct rockchip_panel *panel, bool on)
+{
+	if (!panel)
+		return;
+
+	if (panel->funcs && panel->funcs->xfer)
+		panel->funcs->xfer(panel, on);
+}
+#endif
 
 #endif	/* _ROCKCHIP_PANEL_H_ */

@@ -318,7 +318,7 @@
 
 /* lane_reg031E */
 #define LN_POLARITY_INV				BIT(2)
-#define LN_LANE_MODE				BIT(1)  //add by yanglin
+#define LN_LANE_MODE				BIT(1)
 
 #define LANE_REG(lane, offset)			(0x400 * (lane) + (offset))
 
@@ -989,7 +989,6 @@ static int rockchip_hdptx_phy_power_on(struct phy *phy)
 		u32 invert = hdptx->lane_polarity_invert[lane];
 
 		phy_update_bits(hdptx, LANE_REG(lane, 0x0c78),
-//add by yanglin
 		LN_POLARITY_INV,
 				FIELD_PREP(LN_POLARITY_INV, invert));
 /*
@@ -997,7 +996,6 @@ static int rockchip_hdptx_phy_power_on(struct phy *phy)
 				   FIELD_PREP(LN_POLARITY_INV, invert) |
 				   FIELD_PREP(LN_LANE_MODE, 1));
 */
-//add end
 	}
 
 	if (mode == PHY_MODE_DP) {

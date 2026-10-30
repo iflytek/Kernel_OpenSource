@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2017 Rockchip Electronics Co., Ltd
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:     GPL-2.0+
  */
@@ -20,6 +21,7 @@ static void rk8xx_pwron_rise_handler(int irq, void *data)
 	key->rise_ms = key_timer(0);
 
 	debug("%s: %llu ms\n", __func__, key->rise_ms);
+	printf("%s: %llu ms\n", __func__, key->rise_ms);
 }
 
 static void rk8xx_pwron_fall_handler(int irq, void *data)
@@ -31,6 +33,7 @@ static void rk8xx_pwron_fall_handler(int irq, void *data)
 	key->fall_ms = key_timer(0);
 
 	debug("%s: %llu ms\n", __func__, key->fall_ms);
+	printf("%s: %llu ms\n", __func__, key->fall_ms);
 }
 
 static int rk8xx_pwrkey_probe(struct udevice *dev)

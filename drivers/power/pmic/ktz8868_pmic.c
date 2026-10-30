@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2015 Google, Inc
+ * Copyright (C) 2024-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Written by Simon Glass <sjg@chromium.org>
  *
  * SPDX-License-Identifier:	GPL-2.0+
@@ -27,7 +28,7 @@ struct reg_sequence ktz8868_reg_default[] = {
 	{ BL_CFG2,			0x8d },
 	{ BL_EN,			0x3f },
 	{ BL_OPTION2,			0x77 },
-	{ PWM_UP_DOWN_RAMP_AND_IFS,	0x68 },
+	{ PWM_UP_DOWN_RAMP_AND_IFS,	0x58 },
 	{ BACKLIGHT_ENABLE,		0x01 },
 };
 
@@ -104,8 +105,8 @@ static int ktz8868_pmic_probe(struct udevice *dev)
 
 		mdelay(ktz8868_reg_default[i].delay_ms);
 		ktz8868_read(dev, ktz8868_reg_default[i].reg, &val, 1);
-		printf("%s:reg:0x%x, 0x%x\n", dev->name,
-		       ktz8868_reg_default[i].reg, val);
+		//printf("%s:reg:0x%x, 0x%x\n", dev->name,
+		//       ktz8868_reg_default[i].reg, val);
 	}
 
 	return 0;

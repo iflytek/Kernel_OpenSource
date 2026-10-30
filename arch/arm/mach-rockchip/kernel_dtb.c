@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2019 Rockchip Electronics Co., Ltd
+ * (C) Copyright 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:     GPL-2.0+
  */
@@ -301,7 +302,6 @@ int init_kernel_dtb(void)
 #endif
 	ulong fdt_addr = 0;
 	int ret = -ENODEV;
-	int init_resource = 0;
 
 	printf("DM: v%d\n", IS_ENABLED(CONFIG_USING_KERNEL_DTB_V2) ? 2 : 1);
 
@@ -319,7 +319,6 @@ int init_kernel_dtb(void)
 	}
 
 	if (IS_ENABLED(CONFIG_EMBED_KERNEL_DTB_ALWAYS)) {
-		init_resource = 1;
 		printf("Always embed kernel dtb\n");
 		goto dtb_embed;
 	}
@@ -341,24 +340,17 @@ dtb_embed:
 	if (gd->fdt_blob_kern) {
 		if (!resource_image_check_header((void *)gd->fdt_blob_kern)) {
 			struct blk_desc desc;
-			void *resc_addr;
 			ulong resc_size;
 			int hash_size = 0;
 			char *hash;
 
 			desc.blksz = 512;
 			resc_size = resource_totalsize(&desc, (void *)gd->fdt_blob_kern);
-			resc_addr = memalign(ARCH_DMA_MINALIGN, resc_size);
-			if (!resc_addr)
-				return -ENOMEM;
 
-			memcpy(resc_addr, gd->fdt_blob_kern, resc_size);
-			ret = resource_create_ram_list(&desc, resc_addr);
+			ret = resource_create_ram_list(&desc, (void *)gd->fdt_blob_kern);
 			if (ret) {
-				free(resc_addr);
 				return ret;
 			}
-
 			if (resc_size > GLB_KERN_DTB_MAXSIZE) {
 				printf("ERROR: embedded resource.img size 0x%08lx "
 				       "is larger than GLB_KERN_DTB_MAXSIZE: 0x%08x!\n",
@@ -367,19 +359,16 @@ dtb_embed:
 			}
 
 			fdt_addr = (ulong)memalign(ARCH_DMA_MINALIGN,
-						   GLB_KERN_DTB_MAXSIZE);
+						   resc_size);
 			if (!fdt_addr) {
-				free(resc_addr);
 				return -ENOMEM;
 			}
 
 			ret = rockchip_read_resource_dtb((void *)fdt_addr, &hash, &hash_size);
 			if (ret) {
-				free(resc_addr);
 				return ret;
 			}
-			resource_destroy(resc_addr);
-			free(resc_addr);
+			resource_destroy(NULL);
 			printf("dtb is from embed resource.img\n");
 		} else {
 			fdt_addr = (ulong)memalign(ARCH_DMA_MINALIGN,
@@ -437,9 +426,6 @@ dtb_okay:
 	ret = boot_fdt_add_sysmem_rsv_regions((void *)gd->fdt_blob);
 	if (ret)
 		return ret;
-
-	if (init_resource)
-		resource_init_list();
 
 	return 0;
 }

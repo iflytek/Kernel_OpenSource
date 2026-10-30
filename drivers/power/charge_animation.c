@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2017 Rockchip Electronics Co., Ltd
+ * (C) Copyright 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:     GPL-2.0+
  */
@@ -225,6 +226,10 @@ static int charge_animation_ofdata_to_platdata(struct udevice *dev)
 
 	pdata->auto_off_screen_interval =
 		dev_read_u32_default(dev, "rockchip,auto-off-screen-interval", 15);
+
+	/** check power key when charge offline*/
+	pdata->poweron_reason_check =
+		dev_read_u32_default(dev, "rockchip,poweron-reason-check", 0);
 
 	if (pdata->screen_on_voltage > pdata->exit_charge_voltage)
 		pdata->screen_on_voltage = pdata->exit_charge_voltage;
@@ -502,7 +507,6 @@ static int sys_shutdown(struct udevice *dev)
 	return 0;
 }
 
-//added by lifeizhu 20220801 begin
 static int sys_batttery_temperature_agro(struct udevice *dev)
 {
 	struct charge_animation_priv *priv = dev_get_priv(dev);
@@ -554,7 +558,6 @@ static int sys_batttery_temperature_agro(struct udevice *dev)
 
 	return 0;
 }
-//added by lifeizhu 20220801 end
 
 static int charge_extrem_low_power(struct udevice *dev)
 {
@@ -569,7 +572,7 @@ static int charge_extrem_low_power(struct udevice *dev)
 	int key_state;
 	int lower_power_check = 1;
 
-	sys_batttery_temperature_agro(dev);//added by lifeizhu 20220801
+	sys_batttery_temperature_agro(dev);
 
 	voltage = fuel_gauge_get_voltage(fg);
 	if (voltage < 0)
@@ -593,7 +596,7 @@ if (charging > 0) {
 	}
 */
 	while (voltage < pdata->low_power_voltage + 50) {
-		sys_batttery_temperature_agro(dev);//added by lifeizhu 20220801
+		sys_batttery_temperature_agro(dev);
 		/* Check charger online */
 		charging = fg_charger_get_chrg_online(dev);
 		if (charging <= 0) {
@@ -747,6 +750,14 @@ static int charge_animation_show(struct udevice *dev)
 
 	/* No charger online, exit */
 	if (charging <= 0) {
+		/** check poweron reason when charger offline*/
+		if (pdata->poweron_reason_check > 0 &&
+		    pdata->poweron_reason_check !=
+		    (pdata->poweron_reason_check & pmic_poweron_reason(priv->pmic))) {
+			printf("No charging and no power key pressed, just into shutdown\n");
+			sys_shutdown(dev);
+		}
+
 		printf("Exit charge: due to charger offline\n");
 		return 0;
 	}

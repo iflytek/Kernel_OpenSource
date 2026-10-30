@@ -1,5 +1,6 @@
 /*
  *  Copyright (C) 2014-2015 Samsung Electronics
+ *  Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *  Przemyslaw Marczak <p.marczak@samsung.com>
  *
  *  Copyright (C) 2011-2012 Samsung Electronics
@@ -168,6 +169,7 @@ struct dm_pmic_ops {
 	int (*suspend)(struct udevice *dev);
 	int (*resume)(struct udevice *dev);
 	int (*shutdown)(struct udevice *dev);
+	int (*poweron_reason)(struct udevice *dev);
 };
 
 /**
@@ -325,6 +327,14 @@ int pmic_resume(struct udevice *dev);
  * @return 0 on success or negative value of errno.
  */
 int pmic_shutdown(struct udevice *dev);
+
+/**
+ * pmic_poweron_reason() - get the poweron reason of PMIC
+ *
+ * @dev:	PMIC device to update
+ * @return great or equal 0 on success or negative value of errno.
+ */
+int pmic_poweron_reason(struct udevice *dev);
 
 #endif /* CONFIG_DM_PMIC */
 

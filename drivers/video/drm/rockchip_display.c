@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2008-2017 Fuzhou Rockchip Electronics Co., Ltd
+ * (C) Copyright 2022-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
@@ -52,6 +53,14 @@
 #define BMP_PROCESSED_FLAG 8399
 #define BYTES_PER_PIXEL sizeof(uint32_t)
 #define MAX_IMAGE_BYTES (8 * 1024 * 1024)
+
+#ifdef CONFIG_CTG30
+
+#ifndef CTG30_1ST_LCD_PRODUCT_ID
+#define CTG30_1ST_LCD_PRODUCT_ID	0x0b75
+#endif
+
+#endif
 
 DECLARE_GLOBAL_DATA_PTR;
 static LIST_HEAD(rockchip_display_list);
@@ -568,7 +577,6 @@ void drm_mode_set_crtcinfo(struct drm_display_mode *p, int adjust_flags)
 	if ((p == NULL) || ((p->type & DRM_MODE_TYPE_CRTC_C) == DRM_MODE_TYPE_BUILTIN))
 		return;
 
-	//added by iflytek
 	printf("[TEST]{set_crtcinfo line %d}{%s}hdisplay = %d, vdisplay = %d, crtc_hsync_end = %d, crtc_vsync_end = %d\n", __LINE__, __func__,
 		p->hdisplay, p->vdisplay, p->crtc_hsync_end, p->crtc_vsync_end);
 
@@ -632,7 +640,6 @@ void drm_mode_set_crtcinfo(struct drm_display_mode *p, int adjust_flags)
 	p->crtc_hblank_start = min(p->crtc_hsync_start, p->crtc_hdisplay);
 	p->crtc_hblank_end = max(p->crtc_hsync_end, p->crtc_htotal);
 
-	//added by iflytek
 	printf("[TEST]{set_crtcinfo line %d}{%s}hdisplay = %d, vdisplay = %d, crtc_hsync_end = %d, crtc_vsync_end = %d\n", __LINE__, __func__,
 		p->hdisplay, p->vdisplay, p->crtc_hsync_end, p->crtc_vsync_end);
 }
@@ -856,7 +863,6 @@ static int display_init(struct display_state *state)
 		goto deinit;
 
 	if (conn->panel) {
-	//added by iflytek begin
 #ifndef CONFIG_CTG30
 		ret = display_get_timing(state);
 		if (!ret)
@@ -876,13 +882,12 @@ static int display_init(struct display_state *state)
 		}
 		printf("%s:product_id:0x%04x\n", __func__, product_id);
 		ret = -EINVAL;
-		if (product_id == 0x0b75) {
+		if (CTG30_1ST_LCD_PRODUCT_ID == product_id) {
 			ret = display_get_timing(state);
 			if (!ret)
 				conn_state->bpc = conn->panel->bpc;
 		}
 #endif
-	//added by iflytek end
 
 #if defined(CONFIG_I2C_EDID)
 		if (ret < 0 && conn->funcs->get_edid) {
@@ -2536,7 +2541,6 @@ void rockchip_display_fixup(void *blob)
 		FDT_SET_U32("overscan,top_margin", s->conn_state.overscan.top_margin);
 		FDT_SET_U32("overscan,bottom_margin", s->conn_state.overscan.bottom_margin);
 
-		//added by iflytek
 		printf("[TEST]{FDT_SET_U32}{%s}video hdisplay = %d, video vdisplay = %d, video crtc_hsync_end = %d, video crtc_vsync_end = %d\n", __func__,
 			s->conn_state.mode.hdisplay, s->conn_state.mode.vdisplay, s->conn_state.mode.crtc_hsync_end, s->conn_state.mode.crtc_vsync_end);
 

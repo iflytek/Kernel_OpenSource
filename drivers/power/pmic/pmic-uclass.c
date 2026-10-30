@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2014-2015 Samsung Electronics
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Przemyslaw Marczak <p.marczak@samsung.com>
  *
  * SPDX-License-Identifier:	GPL-2.0+
@@ -217,6 +218,17 @@ int pmic_shutdown(struct udevice *dev)
 		return -ENOSYS;
 
 	return ops->shutdown(dev);
+}
+
+int pmic_poweron_reason(struct udevice *dev)
+{
+	const struct dm_pmic_ops *ops = dev_get_driver_ops(dev);
+
+
+	if (!ops || !ops->poweron_reason)
+		return -ENOSYS;
+
+	return ops->poweron_reason(dev);
 }
 
 UCLASS_DRIVER(pmic) = {

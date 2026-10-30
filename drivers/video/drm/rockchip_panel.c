@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2008-2017 Fuzhou Rockchip Electronics Co., Ltd
+ * (C) Copyright 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
@@ -267,12 +268,51 @@ static int rockchip_panel_send_dsi_cmds(struct mipi_dsi_device *dsi,
 	return 0;
 }
 
-static void panel_simple_prepare(struct rockchip_panel *panel)
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+static void panel_simple_xfer(struct rockchip_panel *panel, bool on)
 {
 	struct rockchip_panel_plat *plat = dev_get_platdata(panel->dev);
 	struct rockchip_panel_priv *priv = dev_get_priv(panel->dev);
 	struct mipi_dsi_device *dsi = dev_get_parent_platdata(panel->dev);
 	int ret;
+
+	if (on && plat->on_cmds) {
+		if (priv->cmd_type == CMD_TYPE_SPI)
+			ret = rockchip_panel_send_spi_cmds(panel, panel->state,
+							   plat->on_cmds);
+		else if (priv->cmd_type == CMD_TYPE_MCU)
+			ret = rockchip_panel_send_mcu_cmds(panel, panel->state,
+							   plat->on_cmds);
+		else
+			ret = rockchip_panel_send_dsi_cmds(dsi, plat->on_cmds);
+		if (ret)
+			printf("failed to send on cmds: %d\n", ret);
+	}
+
+	if (!on && plat->off_cmds) {
+		if (priv->cmd_type == CMD_TYPE_SPI)
+			ret = rockchip_panel_send_spi_cmds(panel, panel->state,
+							   plat->off_cmds);
+		else if (priv->cmd_type == CMD_TYPE_MCU)
+			ret = rockchip_panel_send_mcu_cmds(panel, panel->state,
+							   plat->off_cmds);
+		else
+			ret = rockchip_panel_send_dsi_cmds(dsi, plat->off_cmds);
+		if (ret)
+			printf("failed to send off cmds: %d\n", ret);
+	}
+}
+#endif
+
+static void panel_simple_prepare(struct rockchip_panel *panel)
+{
+	struct rockchip_panel_plat *plat = dev_get_platdata(panel->dev);
+	struct rockchip_panel_priv *priv = dev_get_priv(panel->dev);
+
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
+	struct mipi_dsi_device *dsi = dev_get_parent_platdata(panel->dev);
+	int ret;
+#endif
 
 	if (priv->prepared)
 		return;
@@ -346,6 +386,7 @@ static void panel_simple_prepare(struct rockchip_panel *panel)
 	if (plat->delay.init)
 		mdelay(plat->delay.init);
 
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 	if (plat->on_cmds) {
 		if (priv->cmd_type == CMD_TYPE_SPI)
 			ret = rockchip_panel_send_spi_cmds(panel, panel->state,
@@ -358,6 +399,7 @@ static void panel_simple_prepare(struct rockchip_panel *panel)
 		if (ret)
 			printf("failed to send on cmds: %d\n", ret);
 	}
+#endif
 
 	priv->prepared = true;
 }
@@ -366,12 +408,16 @@ static void panel_simple_unprepare(struct rockchip_panel *panel)
 {
 	struct rockchip_panel_plat *plat = dev_get_platdata(panel->dev);
 	struct rockchip_panel_priv *priv = dev_get_priv(panel->dev);
+
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 	struct mipi_dsi_device *dsi = dev_get_parent_platdata(panel->dev);
 	int ret;
+#endif
 
 	if (!priv->prepared)
 		return;
 
+#ifndef CONFIG_LCM_NT36532E_SU30PRO
 	if (plat->off_cmds) {
 		if (priv->cmd_type == CMD_TYPE_SPI)
 			ret = rockchip_panel_send_spi_cmds(panel, panel->state,
@@ -384,6 +430,7 @@ static void panel_simple_unprepare(struct rockchip_panel *panel)
 		if (ret)
 			printf("failed to send off cmds: %d\n", ret);
 	}
+#endif
 
 	if (dm_gpio_is_valid(&priv->reset_gpio))
 		dm_gpio_set_value(&priv->reset_gpio, 1);
@@ -439,6 +486,9 @@ static const struct rockchip_panel_funcs rockchip_panel_funcs = {
 	.unprepare = panel_simple_unprepare,
 	.enable = panel_simple_enable,
 	.disable = panel_simple_disable,
+#ifdef CONFIG_LCM_NT36532E_SU30PRO
+	.xfer = panel_simple_xfer,
+#endif
 };
 
 static int rockchip_panel_ofdata_to_platdata(struct udevice *dev)
