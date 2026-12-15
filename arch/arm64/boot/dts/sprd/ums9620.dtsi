@@ -3,6 +3,7 @@
  * Unisoc Qogirn6pro platform DTS file
  *
  * Copyright (C) 2020, Unisoc Inc.
+ * Copyright (C) 2023, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <dt-bindings/interrupt-controller/arm-gic.h>
@@ -1130,4 +1131,9 @@
 	<&g5l_pll CLK_TGPLL_512M>,
 	<&g5r_pll CLK_GPLL>,
 	<&g5r_pll CLK_GPLL_850M>;
+};
+
+&dsi1 {
+    clock-names = "clk_dsi1_eb";
+    clocks = <&dpu_vsp_gate CLK_DSI1_EB>;
 };

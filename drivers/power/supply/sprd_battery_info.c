@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2011 Unisoc Co., Ltd.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Jinfeng.Lin <Jinfeng.Lin1@unisoc.com>
  *
  * This program is free software; you can redistribute it and/or modify
@@ -701,6 +702,10 @@ int sprd_battery_get_battery_info(struct power_supply *psy, struct sprd_battery_
 	info->cur.fchg_cur = -EINVAL;
 	info->cur.fchg_limit = -EINVAL;
 	info->cur.flash_cur = -EINVAL;
+	info->cur.switch_charge_max_ibat = -EINVAL;
+	info->cur.switch_charge_max_ibus = -EINVAL;
+	info->cur.cp_charge_max_ibat = -EINVAL;
+	info->cur.cp_charge_max_ibus = -EINVAL;
 	info->cur.flash_limit = -EINVAL;
 	info->cur.wl_bpp_cur = -EINVAL;
 	info->cur.wl_bpp_limit = -EINVAL;
@@ -802,6 +807,14 @@ int sprd_battery_get_battery_info(struct power_supply *psy, struct sprd_battery_
 				   &info->cur.flash_cur);
 	of_property_read_u32_index(battery_np, "charge-flash-current-microamp", 1,
 				   &info->cur.flash_limit);
+	of_property_read_u32_index(battery_np, "charge-switch-current-microamp", 0,
+	               &info->cur.switch_charge_max_ibat);
+	of_property_read_u32_index(battery_np, "charge-switch-current-microamp", 1,
+	               &info->cur.switch_charge_max_ibus);
+	of_property_read_u32_index(battery_np, "charge-cp-current-microamp", 0,
+	               &info->cur.cp_charge_max_ibat);
+	of_property_read_u32_index(battery_np, "charge-cp-current-microamp", 1,
+	               &info->cur.cp_charge_max_ibus);
 	of_property_read_u32_index(battery_np, "charge-wl-bpp-current-microamp", 0,
 				   &info->cur.wl_bpp_cur);
 	of_property_read_u32_index(battery_np, "charge-wl-bpp-current-microamp", 1,

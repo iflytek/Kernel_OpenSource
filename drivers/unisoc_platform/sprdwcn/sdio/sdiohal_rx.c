@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2020 Unisoc Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Filename : sdiohal_rx.c
  * Abstract : This file is a implementation for wcn sdio hal function
@@ -228,7 +229,7 @@ int sdiohal_rx_thread(void *data)
 		sdiohal_pr_perf("rx sch time:%ld\n",
 			(long)(p_data->tm_end_irq - p_data->tm_begin_irq));
 
-		sdiohal_resume_wait();
+		sdiohal_resume_check();
 		sdiohal_cp_rx_wakeup(PACKER_RX);
 
 read_again:

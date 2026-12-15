@@ -8,6 +8,11 @@ subdir-ccflags-y := \
 	-I $(srctree)/$(src)/sleep \
 	-I $(srctree)/$(src)/sipc
 
+#log control add by lqzhang7 on 20230906 begin
+ifeq ($(TARGET_BUILD_VARIANT),userdebug)
+ccflags-y += -DDEBUG_LOG
+endif
+#log control add by lqzhang7 on 20230906 end
 # compile WCN_PCIE or not
 ifeq ($(CONFIG_PCIE_SPRD),m)
 BUILD_WCN_PCIE := true

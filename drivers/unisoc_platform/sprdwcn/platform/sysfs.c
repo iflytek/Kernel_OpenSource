@@ -17,6 +17,7 @@
 #include "wcn_glb.h"
 #include "wcn_debug_bus.h"
 #include "wcn_boot.h"
+#include "wcn_types.h"
 
 static bool from_ddr;
 extern int is_wcn_shutdown;
@@ -59,7 +60,7 @@ int notify_at_cmd_finish(void *buf, unsigned char len)
 	return 0;
 }
 
-static int wcn_send_atcmd(void *cmd, unsigned char cmd_len,
+static int wcn_send_atcmd(void *cmd, size_t cmd_len,
 			  void *response, size_t *response_len)
 {
 	struct mbuf_t *head = NULL;
@@ -76,6 +77,11 @@ static int wcn_send_atcmd(void *cmd, unsigned char cmd_len,
 	struct wcn_pcie_info *pcie_dev;
 	/* common buf for kmalloc */
 	unsigned char *com_buf = NULL;
+
+	if (cmd_len > 128) {
+		WCN_ERR("%s:cmd_len %ld should not be larger than 128\n", __func__, cmd_len);
+		return -1;
+	}
 
 	if (g_match_config && !g_match_config->unisoc_wcn_integrated) {
 		if (flag_download_done != 1) {
@@ -139,8 +145,15 @@ static int wcn_send_atcmd(void *cmd, unsigned char cmd_len,
 
 	reinit_completion(&sysfs_info.cmd_completion);
 	ret = sprdwcn_bus_push_list(0, head, tail, num);
-	if (ret)
+	if (ret) {
 		WCN_INFO("sprdwcn_bus_push_list error=%d\n", ret);
+		if ((ret == -E_INVALIDPARA) && g_match_config && g_match_config->unisoc_wcn_sipc)
+			sprdwcn_bus_list_free(0, head, tail, num);
+		else if ((ret == -ENODEV) && g_match_config && g_match_config->unisoc_wcn_sdio)
+			sprdwcn_bus_list_free(0, head, tail, num);
+		wcn_send_atcmd_unlock();
+		return -ENOMEM;
+	}
 	timeleft = wait_for_completion_timeout(&sysfs_info.cmd_completion,
 					       3 * HZ);
 	if (g_match_config && g_match_config->unisoc_wcn_sdio) {
@@ -584,7 +597,6 @@ static ssize_t wcn_sysfs_store_reset_dump(struct device *dev,
 	} else if (strncmp(buf, "reset", 5) == 0) {
 		atomic_set(&sysfs_info.is_reset, WCN_ASSERT_ONLY_RESET);
 	} else if (strncmp(buf, "manual_dump", 11) == 0) {
-		sprdwcn_bus_set_carddump_status(true);
 		wcn_assert_interface(WCN_SOURCE_BTWF, "dumpmem");
 	} else
 		return -EINVAL;

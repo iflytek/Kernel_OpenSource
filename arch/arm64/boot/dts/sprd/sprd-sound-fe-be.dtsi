@@ -3,7 +3,7 @@
 		compatible = "unisoc,headset";
 		status = "disabled";
 		/* 0: normal-open jack; 1: normal-close jack */
-		sprd,jack-type = <0>;
+		/* sprd,jack-type = <1>; */
 		io-channels = <&pmic_adc 20>;
 		io-channel-names = "headmic_in_little";
 		gpios = <&pmic_eic 6 GPIO_ACTIVE_HIGH>;

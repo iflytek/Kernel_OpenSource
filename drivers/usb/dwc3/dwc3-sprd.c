@@ -3,6 +3,7 @@
  *
  * Copyright (c) 2018 Spreadtrum Co., Ltd.
  *		http://www.spreadtrum.com
+ * Copyright (c) 2022-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2  of
@@ -124,8 +125,16 @@ struct dwc3_sprd {
 	struct notifier_block	id_nb;
 	struct notifier_block	audio_nb;
 	struct regulator	*vbus;
+#ifdef CONFIG_HW_CK1
+
+	struct gpio_desc *otg5v_gpio;
+#endif
 
 	struct wakeup_source	*wake_lock;
+#ifdef CONFIG_HW_CK1
+	struct wakeup_source	*usb_wake_lock;
+#endif
+
 	spinlock_t		lock;
 
 	enum dwc3_id_state	id_state;
@@ -325,9 +334,125 @@ static void dwc3_sprd_usb_notify_exit(struct platform_device *pdev)
 	dev_info(&pdev->dev, "[%s] --\n", __func__);
 }
 
+#ifdef CONFIG_HW_CK1
+
+static struct dwc3_sprd *sdwc_glue = NULL;
+static int dwc3_sprd_vbus_handler(unsigned int event)// 1 plugin ,0 plugout
+{
+	struct dwc3_sprd *sdwc = sdwc_glue;
+	unsigned long flags;
+	/* In usb audio mode, we turn off dwc3, but still keep the vbus on.
+	 * It should income invalid vbus notifier, filter them
+	 */
+
+	spin_lock_irqsave(&sdwc->lock, flags);
+	if (sdwc->is_audio_dev) {
+		spin_unlock_irqrestore(&sdwc->lock, flags);
+		dev_info(sdwc->dev, "ignore vbus state in audio dev mode.\n");
+
+		return NOTIFY_DONE;
+	}
+	if (sdwc->id_state == DWC3_ID_GROUND) {
+		spin_unlock_irqrestore(&sdwc->lock, flags);
+		dev_info(sdwc->dev, "ignore vbus state in id ground mode.\n");
+		return NOTIFY_DONE;
+	}
+	if (sdwc->vbus_active == event) {
+		spin_unlock_irqrestore(&sdwc->lock, flags);
+		dev_info(sdwc->dev, "ignore repeated vbus active event.\n");
+		return NOTIFY_DONE;
+	}
+	dev_info(sdwc->dev, "vbus:%ld event received\n", event);
+	sdwc->vbus_active = event;
+	if (sdwc->vbus_active && sdwc->chg_state == USB_CHG_STATE_UNDETECT) {
+
+		spin_unlock_irqrestore(&sdwc->lock, flags);
+		queue_delayed_work(sdwc->sm_usb_wq, &sdwc->chg_detect_work, 0);
+		return NOTIFY_DONE;
+	}
+	if (!sdwc->vbus_active) {
+
+		spin_unlock_irqrestore(&sdwc->lock, flags);
+		flush_delayed_work(&sdwc->chg_detect_work);
+		spin_lock_irqsave(&sdwc->lock, flags);
+		sdwc->chg_state = USB_CHG_STATE_UNDETECT;
+		sdwc->charging_mode = false;
+		sdwc->retry_chg_detect_count = 0;
+	}
+	spin_unlock_irqrestore(&sdwc->lock, flags);
+	queue_work(sdwc->dwc3_wq, &sdwc->evt_prepare_work);
+	return NOTIFY_DONE;
+}
+static int dwc3_sprd_id_handler(unsigned int event)// 1 plugin ,0 plugout
+{
+	struct dwc3_sprd *sdwc = sdwc_glue;
+	enum dwc3_id_state id;
+	unsigned long flags;
+
+	id = event ? DWC3_ID_GROUND : DWC3_ID_FLOAT;
+	spin_lock_irqsave(&sdwc->lock, flags);
+	if (sdwc->id_state == id) {
+		spin_unlock_irqrestore(&sdwc->lock, flags);
+		return NOTIFY_DONE;
+	}
+	dev_info(sdwc->dev, "host:%ld (id:%d) event received\n", event, id);
+	sdwc->id_state = id;
+	if (sdwc->id_state != DWC3_ID_GROUND) {
+		if (sdwc->is_audio_dev) {
+			sdwc->is_audio_dev = false;
+			/* notify musb to stop */
+			call_sprd_usbm_event_notifiers(SPRD_USBM_EVENT_HOST_MUSB, false, NULL);
+		}
+	}
+
+	sdwc->chg_state = USB_CHG_STATE_UNDETECT;
+	sdwc->charging_mode = false;
+	sdwc->retry_chg_detect_count = 0;
+	spin_unlock_irqrestore(&sdwc->lock, flags);
+	queue_work(sdwc->dwc3_wq, &sdwc->evt_prepare_work);
+
+	return NOTIFY_DONE;
+}
+static ssize_t dwc3usbhost_change_show(struct device *dev,
+				       struct device_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%s\n", "dwc3usbhost_change_show test");
+}
+static ssize_t dwc3usbhost_change_store(struct device *dev,
+					struct device_attribute *attr,
+					const char *buf, size_t size)
+{
+	u32 change;
+
+	if (!sdwc_glue)
+		return -EINVAL;
+
+	if (kstrtouint(buf, 0, &change))
+		return -EINVAL;
+	if (change == 1) {
+		pr_info("super dwc3usbhost_change == 1\n");
+		dwc3_sprd_id_handler(1);
+		msleep(500);
+		dwc3_sprd_vbus_handler(1);
+	} else if (change == 0) {
+		pr_info("super dwc3usbhost_change == 0\n");
+		dwc3_sprd_id_handler(0);
+		msleep(500);
+		dwc3_sprd_vbus_handler(0);
+	}
+	return size;
+}
+static DEVICE_ATTR_RW(dwc3usbhost_change);
+
+#endif
+
+
 static struct attribute *dwc3_sprd_attrs[] = {
 	&dev_attr_maximum_speed.attr,
 	&dev_attr_current_speed.attr,
+#ifdef CONFIG_HW_CK1
+	&dev_attr_dwc3usbhost_change.attr,
+#endif
 	NULL
 };
 ATTRIBUTE_GROUPS(dwc3_sprd);
@@ -575,9 +700,13 @@ static int dwc3_sprd_otg_start_peripheral(struct dwc3_sprd *sdwc, int on)
  */
 static int dwc3_sprd_otg_start_host(struct dwc3_sprd *sdwc, int on)
 {
-	int ret;
+
 	struct dwc3 *dwc = platform_get_drvdata(sdwc->dwc3);
 
+
+#ifndef CONFIG_HW_CK1
+
+	int ret;
 	if (!sdwc->vbus) {
 		sdwc->vbus = devm_regulator_get(sdwc->dev, "vbus");
 		if (IS_ERR_OR_NULL(sdwc->vbus)) {
@@ -587,10 +716,13 @@ static int dwc3_sprd_otg_start_host(struct dwc3_sprd *sdwc, int on)
 				return -EPROBE_DEFER;
 		}
 	}
+#endif
+
 
 	if (on) {
 		dev_info(sdwc->dev, "%s: turn on host\n", __func__);
 		if (!sdwc->use_pdhub_c2c) {
+#ifndef CONFIG_HW_CK1
 			if (!regulator_is_enabled(sdwc->vbus)) {
 				ret = regulator_enable(sdwc->vbus);
 				if (ret) {
@@ -599,6 +731,13 @@ static int dwc3_sprd_otg_start_host(struct dwc3_sprd *sdwc, int on)
 					return ret;
 				}
 			}
+#else
+			if (sdwc->otg5v_gpio)
+			{
+				gpiod_direction_output(sdwc->otg5v_gpio, 1);
+				mdelay(10);
+			}
+#endif
 		}
 
 		usb_phy_vbus_on(sdwc->ss_phy);
@@ -613,12 +752,19 @@ static int dwc3_sprd_otg_start_host(struct dwc3_sprd *sdwc, int on)
 	} else {
 		dev_info(sdwc->dev, "%s: turn off host\n", __func__);
 		if (!sdwc->use_pdhub_c2c) {
+#ifndef CONFIG_HW_CK1
 			if (regulator_is_enabled(sdwc->vbus)) {
 				ret = regulator_disable(sdwc->vbus);
 			if (ret)
 				dev_err(sdwc->dev,
 					"Failed to disable vbus: %d\n", ret);
 			}
+#else
+			if (sdwc->otg5v_gpio)
+			{
+				gpiod_direction_output(sdwc->otg5v_gpio, 0);
+			}
+#endif
 		}
 
 		usb_role_switch_set_role(dwc->role_sw, USB_ROLE_DEVICE);
@@ -758,6 +904,10 @@ static int dwc3_sprd_vbus_notifier(struct notifier_block *nb,
 		if (sdwc->use_pdhub_c2c && sc27xx_get_dr_swap_executing()) {
 			sdwc->chg_state = USB_CHG_STATE_DETECTED;
 		} else {
+#ifdef CONFIG_HW_CK1
+			__pm_stay_awake(sdwc->usb_wake_lock);
+			pr_info("%s: %d usb_wake_lock __pm_stay_awake \n", __func__,__LINE__);
+#endif
 			spin_unlock_irqrestore(&sdwc->lock, flags);
 			queue_delayed_work(sdwc->sm_usb_wq, &sdwc->chg_detect_work, 0);
 			return NOTIFY_DONE;
@@ -765,6 +915,10 @@ static int dwc3_sprd_vbus_notifier(struct notifier_block *nb,
 	}
 
 	if (!sdwc->vbus_active) {
+#ifdef CONFIG_HW_CK1
+		__pm_relax(sdwc->usb_wake_lock);
+		pr_info("%s: %d usb_wake_lock __pm_relax \n", __func__,__LINE__);
+#endif
 		spin_unlock_irqrestore(&sdwc->lock, flags);
 		flush_delayed_work(&sdwc->chg_detect_work);
 		spin_lock_irqsave(&sdwc->lock, flags);
@@ -831,6 +985,10 @@ static void dwc3_sprd_detect_cable(struct dwc3_sprd *sdwc)
 		queue_work(sdwc->dwc3_wq, &sdwc->evt_prepare_work);
 	} else if (extcon_get_state(sdwc->edev, EXTCON_USB) == true) {
 		dev_info(sdwc->dev, "device connection detected from VBUS GPIO.\n");
+#ifdef CONFIG_HW_CK1
+		__pm_stay_awake(sdwc->usb_wake_lock);
+		pr_info("%s: %d usb_wake_lock __pm_stay_awake \n", __func__,__LINE__);
+#endif
 		sdwc->vbus_active = true;
 		if (sdwc->vbus_active &&
 			sdwc->chg_state == USB_CHG_STATE_UNDETECT) {
@@ -977,7 +1135,9 @@ static void dwc3_sprd_hotplug_sm_work(struct work_struct *work)
 		pm_runtime_enable(sdwc->dev);
 		pm_runtime_get_noresume(sdwc->dev);
 		pm_runtime_mark_last_busy(sdwc->dev);
+		pr_info("runtime_debug### %s do autosuspend -start-\n", __func__);
 		pm_runtime_put_autosuspend(sdwc->dev);
+		pr_info("runtime_debug### %s do autosuspend -end-\n", __func__);
 
 		device_init_wakeup(sdwc->dev, true);
 		/* put controller and phy in suspend if no cable connected */
@@ -1143,7 +1303,6 @@ static void dwc3_sprd_hotplug_sm_work(struct work_struct *work)
 		} else if (test_bit(A_AUDIO, &sdwc->inputs)) {
 			dev_dbg(sdwc->dev, "A_AUDIO\n");
 			dwc3_sprd_otg_start_host(sdwc, 0);
-
 			/* start musb */
 			call_sprd_usbm_event_notifiers(SPRD_USBM_EVENT_HOST_MUSB,
 										true, NULL);
@@ -1182,6 +1341,21 @@ int dwc3_sprd_probe_finish(void)
 	return dwc3_probe_finish;
 }
 EXPORT_SYMBOL_GPL(dwc3_sprd_probe_finish);
+
+#ifdef CONFIG_HW_CK1
+int otg_vbus_power_en(int en)
+{
+	if(en == 0)
+	{
+		gpiod_direction_output(sdwc_glue->otg5v_gpio, 0);
+	} else
+	{
+		gpiod_direction_output(sdwc_glue->otg5v_gpio, 1);
+	}
+	return 0;
+}
+EXPORT_SYMBOL_GPL(otg_vbus_power_en);
+#endif
 
 static int dwc3_sprd_probe(struct platform_device *pdev)
 {
@@ -1250,11 +1424,21 @@ static int dwc3_sprd_probe(struct platform_device *pdev)
 
 	if (IS_ENABLED(CONFIG_USB_DWC3_DUAL_ROLE) ||
 		IS_ENABLED(CONFIG_USB_DWC3_HOST)) {
+#ifndef CONFIG_HW_CK1
 		sdwc->vbus = devm_regulator_get(dev, "vbus");
 		if (IS_ERR(sdwc->vbus)) {
 			dev_warn(dev, "unable to get vbus supply\n");
 			sdwc->vbus = NULL;
 		}
+#else
+		sdwc->vbus = NULL;
+		sdwc->otg5v_gpio = devm_gpiod_get_optional(dev, "otg5v",
+							 GPIOD_ASIS);
+		if (sdwc->otg5v_gpio)
+		{
+			gpiod_direction_output(sdwc->otg5v_gpio, 0);
+		}
+#endif
 	}
 
 	sdwc->ipa_usb_ref_clk = devm_clk_get(dev, "ipa_usb_ref");
@@ -1444,12 +1628,20 @@ static int dwc3_sprd_probe(struct platform_device *pdev)
 	sdwc->use_pdhub_c2c = of_property_read_bool(node, "use_pdhub_c2c");
 	sdwc->wake_lock = wakeup_source_create("dwc3-sprd");
 	wakeup_source_add(sdwc->wake_lock);
+#ifdef CONFIG_HW_CK1
+	sdwc->usb_wake_lock = wakeup_source_create("dwc3-sprd-usb");
+	wakeup_source_add(sdwc->usb_wake_lock);
+#endif
 
 	atomic_set(&sdwc->runtime_suspended, 0);
 	dwc3_sprd_ext_event_notify(sdwc);
 
 	dwc3_probe_finish = 1;
 	dev_info(sdwc->dev, "sprd dwc3 probe finish!\n");
+
+#ifdef CONFIG_HW_CK1
+	sdwc_glue = sdwc;
+#endif
 
 	return 0;
 
@@ -1586,8 +1778,9 @@ static int dwc3_sprd_suspend(struct dwc3_sprd *sdwc)
 	}
 
 	dwc3_sprd_disable(sdwc);
-
+#ifndef CONFIG_HW_CK1
 	__pm_relax(sdwc->wake_lock);
+#endif
 	atomic_set(&sdwc->runtime_suspended, 1);
 	mutex_unlock(&sdwc->suspend_resume_mutex);
 
@@ -1605,7 +1798,9 @@ static int dwc3_sprd_resume(struct dwc3_sprd *sdwc)
 		return 0;
 	}
 
+#ifndef CONFIG_HW_CK1
 	__pm_stay_awake(sdwc->wake_lock);
+#endif
 
 	dwc3_sprd_enable(sdwc);
 
@@ -1626,12 +1821,18 @@ static int dwc3_sprd_pm_suspend(struct device *dev)
 		dev_info(sdwc->dev, "Abort PM suspend in device mode!!\n");
 		return -EBUSY;
 	}
-
+#ifndef CONFIG_HW_CK1
 	if (sdwc->glue_dr_mode == USB_DR_MODE_HOST &&
 	    !atomic_read(&sdwc->runtime_suspended)) {
 		dev_info(sdwc->dev, "Abort PM suspend in host mode when power always on\n");
 		return -EBUSY;
 	}
+#else
+	if (!atomic_read(&sdwc->runtime_suspended)) {
+		dev_info(sdwc->dev, "Abort PM suspend in host mode when power always on %d \n",__LINE__);
+		//return -EBUSY;
+	}
+#endif
 
 	flush_workqueue(sdwc->dwc3_wq);
 	atomic_set(&sdwc->pm_suspended, 1);

@@ -3,6 +3,7 @@
  * gadget.c - DesignWare USB3 DRD Controller Gadget Framework Link
  *
  * Copyright (C) 2010-2011 Texas Instruments Incorporated - http://www.ti.com
+ * Copyright (C) 2023-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Authors: Felipe Balbi <balbi@ti.com>,
  *	    Sebastian Andrzej Siewior <bigeasy@linutronix.de>
@@ -2112,6 +2113,7 @@ static int dwc3_gadget_pullup(struct usb_gadget *g, int is_on)
 		pm_runtime_put(dwc->dev);
 		return 0;
 	}
+	pr_info("runtime_debug### %s get sync\n", __func__);
 
 	/*
 	 * Synchronize and disable any further event handling while controller
@@ -2157,7 +2159,9 @@ static int dwc3_gadget_pullup(struct usb_gadget *g, int is_on)
 	spin_unlock_irqrestore(&dwc->lock, flags);
 	enable_irq(dwc->irq_gadget);
 
+	pr_info("runtime_debug### %s put -start-\n", __func__);
 	pm_runtime_put(dwc->dev);
+	pr_info("runtime_debug### %s put -end-\n", __func__);
 
 	return ret;
 }

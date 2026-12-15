@@ -1,5 +1,6 @@
  /*
  * Copyright (C) 2015-2022 Unisoc Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -11,8 +12,8 @@
  * GNU General Public License for more details.
  */
 
-#ifndef _UFS_SPRD_H_
-#define _UFS_SPRD_H_
+#ifndef _UFS_SPRD_QOGIRN6PRO_H_
+#define _UFS_SPRD_QOGIRN6PRO_H_
 #include "ufshpb-sprd.h"
 
 struct syscon_ufs {
@@ -114,6 +115,9 @@ struct ufs_sprd_host {
 #define CBCREGRDWRSEL				0x811C
 #define CBCRCTRL				0x811F
 #define CBREFCLKCTRL2				0x8132
+#ifndef CONFIG_HW_CK1
+#define CBUPLH8					0x8130
+#endif
 
 /*
  *Synopsys RX implementation specific M-PHY Attributes
@@ -127,4 +131,18 @@ struct ufs_sprd_host {
 /* Define debug bus register */
 #define REG_DEBUG_BUS_SYSSEL	0x7800A100
 
-#endif/* _UFS_SPRD_H_ */
+#ifndef CONFIG_HW_CK1
+/*
+ * This capability allows the host controller enter
+ * ULP state in Hibernate8, if it is set
+ */
+#define UFSHCD_CAP_H8_ULP (1 << 31)
+
+/* compensation time for TActivate in Hibernate ULP state */
+#define ULP_TACTIVATE_COMP_TIME 200
+
+/* Enable ULP H8 */
+#define ULP_H8_EN 0x1
+#endif
+
+#endif/* _UFS_SPRD_QOGIRN6PRO_H_ */

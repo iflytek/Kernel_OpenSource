@@ -53,11 +53,21 @@ ifeq ($(BSP_BUILD_FAMILY),qogirn6pro)
 dtbo-$(CONFIG_ARCH_SPRD) += \
 	ums9620-1h10-overlay.dtbo \
 	ums9620-2h10-overlay.dtbo \
+	ums9620-ck10-overlay.dtbo \
+	ums9620-ca30pro-overlay.dtbo \
+	ums9620-se50-overlay.dtbo \
+	ums9620-tb-overlay.dtbo \
+	ums9620-su30-overlay.dtbo \
 	ums9620-2h10_uob-overlay.dtbo \
 	ums9620-2h10_uob_marlin3-overlay.dtbo
 
 ums9620-1h10-overlay.dtbo-base := ums9620.dtb
 ums9620-2h10-overlay.dtbo-base := ums9620.dtb
+ums9620-ck10-overlay.dtbo-base := ums9620.dtb
+ums9620-ca30pro-overlay.dtbo-base := ums9620.dtb
+ums9620-se50-overlay.dtbo-base := ums9620.dtb
+ums9620-tb-overlay.dtbo-base := ums9620.dtb
+ums9620-su30-overlay.dtbo-base := ums9620.dtb
 ums9620-2h10_uob-overlay.dtbo-base := ums9620.dtb
 ums9620-2h10_uob_marlin3-overlay.dtbo-base := ums9620.dtb
 endif
@@ -91,6 +101,11 @@ dtbo-$(CONFIG_ARCH_SPRD) += \
 	ums9230-4h10-overlay.dtbo \
 	ums9620-1h10-overlay.dtbo \
 	ums9620-2h10-overlay.dtbo \
+	ums9620-ck10-overlay.dtbo \
+	ums9620-se50-overlay.dtbo \
+	ums9620-ca30pro-overlay.dtbo \
+	ums9620-tb-overlay.dtbo \
+	ums9620-su30-overlay.dtbo \
 	ums9620-2h10_uob-overlay.dtbo \
 	ums9620-2h10_uob_marlin3-overlay.dtbo
 

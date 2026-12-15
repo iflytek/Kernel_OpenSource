@@ -3,6 +3,7 @@
  * Driver for Spreadtrum SC27XX USB Type-C
  *
  * Copyright (C) 2020 Spreadtrum Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/interrupt.h>
@@ -135,6 +136,10 @@
 #define CC2_DFP_CHECK			BIT(3)
 #define CC1_UFP_CON			BIT(0)
 #define CC_INSERT			GENMASK(7, 0)
+
+/* CC DETECT */
+#define SC2730_CC1_CHECK		BIT(5)
+#define SC2721_CC1_CHECK		BIT(4)
 
 enum sc27xx_typec_connection_state {
 	SC27XX_DETACHED_SNK,
@@ -306,42 +311,25 @@ static void typec_set_cc_polarity_role(struct sc27xx_typec *sc,
 static int sc27xx_typec_set_cc_polarity_role(struct sc27xx_typec *sc)
 {
 	enum sprd_typec_cc_polarity cc_polarity;
-	u32 val, tmp1, tmp2;
+	u32 val;
 	int ret;
 
-	if (sc->var_data->pmic_name == SC2721) {
-		ret = regmap_read(sc->regmap, sc->base + SC2721_STATUS, &val);
-		if (ret < 0) {
-			dev_err(sc->dev, "failed to read STATUS register.\n");
-			return ret;
-		}
-		val &= SC2721_CC_MASK;
-		tmp1 = val & CC1_DFP_CHECK;
-		tmp2 = val & CC2_DFP_CHECK;
-	} else {
-		ret = regmap_read(sc->regmap, sc->base + SC2730_DBG1, &val);
-		if (ret < 0) {
-			dev_err(sc->dev, "failed to read DBG1 register.\n");
-			return ret;
-		}
-		val &= SC2730_CC_MASK;
-		tmp1 = val & CC1_DFP_CHECK;
-		tmp2 = val & CC2_DFP_CHECK;
+	ret = regmap_read(sc->regmap, sc->base + SC27XX_STATUS, &val);
+	if (ret < 0) {
+		dev_err(sc->dev, "failed to read STATUS register.\n");
+		return ret;
 	}
 
-	if (tmp1 || tmp2) {
-		/* DFP MODE */
-		if (tmp1)
-			cc_polarity = SPRD_TYPEC_POLARITY_CC1;
-		else
-			cc_polarity = SPRD_TYPEC_POLARITY_CC2;
-	} else {
-		/* UFP MODE */
-		if (val & CC1_UFP_CON)
-			cc_polarity = SPRD_TYPEC_POLARITY_CC1;
-		else
-			cc_polarity = SPRD_TYPEC_POLARITY_CC2;
-	}
+	if (sc->var_data->pmic_name == SC2721)
+		val &= SC2721_CC1_CHECK;
+	else
+		val &= SC2730_CC1_CHECK;
+
+	if (val)
+		cc_polarity = SPRD_TYPEC_POLARITY_CC1;
+	else
+		cc_polarity = SPRD_TYPEC_POLARITY_CC2;
+
 	typec_set_cc_polarity_role(sc, cc_polarity);
 
 	return ret;

@@ -1,0 +1,165 @@
+/*
+ * su30 LCD config dtsi file for spreadtrum
+ *
+ * Copyright (C) 2018, Spreadtrum Communications Inc.
+ * Copyright (C) 2024-2025, Anhui Yunshu Zhihui Technology Co., Ltd.
+ *
+ * SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+ */
+
+/ {
+	fragment {
+		target-path = "/";
+		__overlay__ {
+			lcds {
+				lcd_hx83122a_boe_option_mipi_hd: lcd_hx83122a_boe_option_mipi_hd {
+
+					sprd,dsi-work-mode = <1>; /* video burst mode*/
+					sprd,dsi-lane-number = <4>;
+					sprd,dsi-color-format = "rgb888";
+
+					sprd,phy-bit-clock = <1200000>;	/* kbps */
+					sprd,phy-escape-clock = <20000>;/* kHz */
+				//	sprd,dpi-clk-div = <6>;
+				//	sprd,video-lp-cmd-enable = <1>;
+				//	sprd,hporch-lp-disable = <1>;
+
+					/*
+					sprd,width-mm = <68>;
+					sprd,height-mm = <121>;
+					*/
+					sprd,need-vblank-adj;
+					sprd,vblank-adj-val = <32>;
+
+					sprd,dual-dsi-enable = <1>;
+					sprd,esd-check-enable = <1>;
+					sprd,esd-check-mode = <1>;
+					sprd,esd-check-period = <1000>;
+					sprd,esd-check-register = <0x0A>;
+					sprd,esd-check-value = <0x9C>;
+
+					sprd,reset-on-sequence = <0 50>, <1 50>;
+					sprd,reset-off-sequence = <0 50>;
+
+					sprd,lcd-id-tokernel = <0xFFFF>;
+					sprd,use-dcs-write;
+					sprd,initial-command = [
+						39 00 00 06 B9 83 12 2A 55 00
+						15 00 00 02 E9 C4
+						15 00 00 02 D9 D3
+						15 00 00 02 E9 3F
+						39 00 00 23 B1 20 31 31 2B EB 63 6B 43 38 38 00 00 15 33 61 40 CD B7 0A 0A 15 98 00 88 C4 CC CC CC 0F 88 52 00 00 D0
+						15 00 00 02 E9 E5
+						39 00 00 03 B1 FF A0
+						15 00 00 02 E9 3F
+						15 00 00 02 BD 01
+						39 00 00 04 B1 01 23 00
+						15 00 00 02 BD 00
+						39 00 00 12 B2 00 6A 40 00 00 22 D4 00 81 00 00 11 00 00 00 15 2A
+						39 00 00 2D B4 00 6D 00 6D 00 6D 00 6D 00 6D 00 6D 02 79 00 00 00 13 00 27 07 07 07 00 00 00 00 00 00 00 00 00 00 00 FF 00 FF 10 00 02 2B 2B 2B 2B
+						15 00 00 02 E9 CD
+						39 00 00 04 BA 84 01 01
+						15 00 00 02 E9 3F
+						15 00 00 02 BD 01
+						15 00 00 02 E9 C5
+						15 00 00 02 BA 6F
+						15 00 00 02 E9 3F
+						15 00 00 02 BD 00
+						39 00 00 04 BC 34 02 00
+						39 00 00 08 BF 00 41 80 1C 36 00 85
+						15 00 00 02 BD 02
+						15 00 00 02 BF 70
+						15 00 00 02 BD 00
+						39 00 00 07 C0 09 09 44 22 08 D8
+						15 00 00 02 E9 D2
+						15 00 00 02 C0 FF
+						15 00 00 02 E9 3F
+						39 00 00 07 CB 00 13 38 00 0A 90
+						15 00 00 02 BD 01
+						39 00 00 08 CB 1F 55 03 28 1C 08 1B
+						15 00 00 02 E9 CB
+						15 00 00 02 CB 0B
+						15 00 00 02 E9 D2
+						15 00 00 02 CB A4
+						15 00 00 02 E9 3F
+						15 00 00 02 BD 00
+						39 00 00 04 CC 02 03 44
+						39 00 00 03 CE 00 8A
+						39 00 00 07 D0 07 C0 18 48 11 08
+						39 00 00 05 D1 07 03 0C FD
+						39 00 00 04 D2 1F 11 1F
+						15 00 00 02 E9 C9
+						15 00 00 02 D1 02
+						15 00 00 02 C7 80
+						15 00 00 02 E9 3F
+						15 00 00 02 BD 01
+						39 00 00 05 D2 00 00 00 78
+						15 00 00 02 BD 00
+						39 00 00 29 D3 00 C0 04 04 04 04 04 04 14 02 37 07 07 53 3F 0B 0B 03 03 03 03 32 10 07 00 07 32 10 02 00 02 32 1A 12 0A 12 00 00 FF 00
+						15 00 00 02 BD 01
+						15 00 00 02 E9 C8
+						39 00 00 03 D3 84 04
+						15 00 00 02 E9 3F
+						15 00 00 02 BD 00
+						39 00 00 31 D5 18 18 18 18 18 18 18 18 21 20 21 20 07 06 07 06 05 04 05 04 03 02 03 02 01 00 01 00 24 24 24 24 18 18 18 18 1E 1E 1E 1E 1F 1F 1F 1F 18 18 18 18
+						39 00 00 31 D6 18 18 18 18 18 18 18 18 21 20 21 20 07 06 07 06 05 04 05 04 03 02 03 02 01 00 01 00 24 24 24 24 18 18 18 18 1E 1E 1E 1E 1F 1F 1F 1F 18 18 18 18
+						39 00 00 25 D8 AA AA AA AA AA FA AA AA AA AA AA FA AA AA AA AA AA FA AA AA AA AA AA FA AA AA AA AA AA FA AA AA AA AA AA FA
+						15 00 00 02 BD 01
+						39 00 00 25 D8 AA AF FF FF AF FF AA AF FF FF AF FF AA AF FF FF AF FF AA AF FF FF AF FF AA AF FF FF AF FF AA AF FF FF AF FF
+						15 00 00 02 BD 02
+						39 00 00 0D D8 AA AF FF FF AF FF AA AF FF FF AF FF
+						15 00 00 02 BD 03
+						39 00 00 25 D8 AA AA AA AF AA AA AA AA AA AF AA AA AA AA AA AF AA AA AA AA AA AF AA AA AA AA AA AF AA AA AA AA AA AF AA AA
+						15 00 00 02 BD 00
+						39 00 00 2F E0 00 0A 1E 1F 25 5B 6E 78 7B 7E 80 81 80 7F 7D 7A 76 74 73 87 95 22 67 00 0A 1E 1F 25 5B 6E 78 7B 7E 80 81 80 7F 7D 7A 76 74 73 87 95 22 67
+						15 00 00 02 BD 03
+						15 00 00 02 E1 00
+						15 00 00 02 BD 00
+						39 00 00 0C E7 FA 10 10 1D 2A 41 00 6F 41 02 02
+						15 00 00 02 E9 D6
+						39 00 00 03 E7 03 88
+						15 00 00 02 E9 3F
+						15 00 00 02 BD 01
+						39 00 00 0B E7 02 00 4C 01 AC 0F B2 10 00 00
+						15 00 00 02 BD 02
+						39 00 00 23 E7 FD 04 FD 04 FD 04 03 03 03 17 00 17 81 02 40 10 20 79 06 05 04 03 02 01 00 00 00 00 00 00 00 00 00 00
+						15 00 00 02 BD 00
+						15 00 00 02 E9 C6
+						15 00 00 02 C8 83
+						15 00 00 02 E9 3F
+						39 00 00 05 B9 00 00 00 00
+						05 00 00 01 35
+						05 78 00 01 11
+						05 78 00 01 29
+					];
+
+					sprd,sleep-in-command = [
+						13 0A 00 01 28
+						13 65 00 01 10
+					];
+
+					/*
+					sprd,sleep-out-command = [
+						13 64 00 01 11
+						13 32 00 01 29
+					];
+					*/
+
+					display-timings {
+						timing0 {
+							clock-frequency = <153600000>;
+							hactive = <1600>;
+							vactive = <2560>;
+							hback-porch = <60>;
+							hfront-porch = <120>;
+							vback-porch = <32>;
+							vfront-porch = <214>;
+							hsync-len = <42>;
+							vsync-len = <4>;
+						};
+					};
+				 };
+			};
+		};
+	};
+};

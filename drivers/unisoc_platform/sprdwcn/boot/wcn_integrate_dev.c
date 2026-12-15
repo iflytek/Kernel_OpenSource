@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2017 Spreadtrum Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -987,6 +988,11 @@ static int wcn_parse_dt(struct platform_device *pdev,
 	WCN_INFO("wcn_dev->file_length:%d\n", wcn_dev->file_length);
 	if (ret)
 		return -EINVAL;
+
+	ret = of_property_read_u32_index(np,
+					 "sprd,rstpad-setting",
+					 0, &wcn_dev->rstpad_setting);
+	WCN_INFO("wcn_dev->rstpad_setting:%d ret:%d\n", wcn_dev->rstpad_setting, ret);
 
 	/* get wcn efuse values from dts */
 	if (wcn_dev->need_sync_efuse &&

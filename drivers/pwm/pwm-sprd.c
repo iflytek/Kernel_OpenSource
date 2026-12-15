@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2019 Spreadtrum Communications Inc.
+ * Copyright (C) 2023-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/clk.h>
@@ -166,6 +167,26 @@ static int sprd_pwm_config(struct sprd_pwm_chip *spc, struct pwm_device *pwm,
 	 * The hardware can ensures that current running period is completed
 	 * before changing a new configuration to avoid mixed settings.
 	 */
+	if (pwm->hwpwm == 3) { // 步进电机使用PWM3
+		if (period_ns == 100000) {
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_PRESCALE, 3);
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_MOD, 0x28A);
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_DUTY, 0x145);
+			return 0;
+		}
+		if (period_ns == 125000) {
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_PRESCALE, 4);
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_MOD, 0x289);
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_DUTY, 0x145);
+			return 0;
+		}
+		if (period_ns == 138888) {
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_PRESCALE, 22);
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_MOD, 156);
+			sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_DUTY, 78);
+			return 0;
+		}
+	}
 	sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_PRESCALE, prescale);
 	sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_MOD, SPRD_PWM_MOD_MAX);
 	sprd_pwm_write(spc, pwm->hwpwm, SPRD_PWM_DUTY, duty);

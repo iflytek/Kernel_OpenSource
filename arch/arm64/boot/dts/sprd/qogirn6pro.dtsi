@@ -3,6 +3,7 @@
  * Unisoc Qogirl6pro platform DTS file
  *
  * Copyright (C) 2020, Unisoc Inc.
+ * Copyright (C) 2023-2025, Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <dt-bindings/clock/sprd,ums9620-clk.h>
@@ -350,6 +351,7 @@
 					     "sprd,sc9836-uart";
 				reg = <0 0x100>;
 				interrupts = <GIC_SPI 196 IRQ_TYPE_LEVEL_HIGH>;
+				source-base = <0x2001004c>;
 				clock-names = "enable", "uart", "source";
 				clocks = <&apapb_gate CLK_UART0_EB>,
 					<&ap_clk CLK_AP_UART0>, <&ext_26m>;
@@ -361,6 +363,7 @@
 					     "sprd,sc9836-uart";
 				reg = <0x10000 0x100>;
 				interrupts = <GIC_SPI 195 IRQ_TYPE_LEVEL_HIGH>;
+				source-base = <0x20010058>;
 				clock-names = "enable", "uart", "source";
 				clocks = <&apapb_gate CLK_UART1_EB>,
 					<&ap_clk CLK_AP_UART1>, <&ext_26m>;
@@ -372,6 +375,7 @@
 					     "sprd,sc9836-uart";
 				reg = <0x20000 0x100>;
 				interrupts = <GIC_SPI 167 IRQ_TYPE_LEVEL_HIGH>;
+				source-base = <0x20010064>;
 				clock-names = "enable", "uart", "source";
 				clocks = <&apapb_gate CLK_UART2_EB>,
 					<&ap_clk CLK_AP_UART2>, <&ext_26m>;
@@ -383,6 +387,7 @@
 					     "sprd,sc9836-uart";
 				reg = <0x30000 0x100>;
 				interrupts = <GIC_SPI 166 IRQ_TYPE_LEVEL_HIGH>;
+				source-base = <0x20010070>;
 				clock-names = "enable", "uart", "source";
 				clocks = <&apapb_gate CLK_UART3_EB>,
 					<&ap_clk CLK_AP_UART3>, <&ext_26m>;
@@ -721,7 +726,7 @@
 				reg = <0x0 0x31000000 0x0 0x80>,
 				      <0x0 0x31001800 0x0 0x80>;
 				iova-base = <0x10000000>;
-				iova-size = <0x10000000>;
+				iova-size = <0x20000000>;
 				reg_name = "mmu_reg";
 				status = "disabled";
 				#iommu-cells = <0>;
@@ -767,6 +772,33 @@
 				#iommu-cells = <0>;
 			};
 
+            dsi1: dsi1@31400000 {
+                compatible = "sprd,qogirn6pro-dsi1-host";
+                reg = <0x0 0x31400000 0x0 0x1000>;
+                reset = <&dpu_vsp_apb_regs REG_DPU_VSP_APB_RST
+                MASK_DPU_VSP_APB_DSI1_SOFT_RST>;
+                syscon-names = "reset";
+                interrupts = <GIC_SPI 155 IRQ_TYPE_LEVEL_HIGH>,
+                <GIC_SPI 154 IRQ_TYPE_LEVEL_HIGH>;
+
+                status = "disabled";
+                dev-id = <1>;
+                sprd,ip = "sprd,dsi-ctrl", "r3p1";
+                sprd,soc = "qogirn6pro_s";
+
+                ports {
+                    #address-cells = <1>;
+                    #size-cells = <0>;
+
+                    port@0 {
+                        reg = <0>;
+                        dsi1_out: endpoint {
+                            remote-endpoint = <&dphy1_in>;
+                        };
+                    };
+                };
+            };
+
 			dsi: dsi@31300000 {
 				compatible = "sprd,qogirn6pro-dsi-host";
 				reg = <0x0 0x31300000 0x0 0x1000>;
@@ -801,6 +833,31 @@
 				};
 			};
 
+           dphy1: dphy1 {
+                compatible = "sprd,qogirn6pro-dsi1-phy";
+                #address-cells = <1>;
+                #size-cells = <0>;
+                reg = <0x0 0x31400000 0x0 0x1000>;
+                enable-syscon = <&dpu_vsp_apb_regs REG_DPU_VSP_APB_MISC_CKG_EB
+                    (MASK_DPU_VSP_APB_DPHY1_REF_CKG_EN |
+                    MASK_DPU_VSP_APB_DPHY1_CFG_CKG_EN)>;
+                power-syscon = <&pmu_apb_regs REG_PMU_APB_RF_ANALOG_PHY_PD_CFG
+                    MASK_PMU_APB_RF_DSI1_PD_REG>;
+                syscon-names = "enable", "power";
+                status = "disabled";
+                dev-id = <1>;
+                sprd,ip = "sprd,megacores-sharkl5";
+                sprd,soc = "qogirn6pro_s";
+                sprd,mipi-drive-capability = <4>;
+                /* input port*/
+                port@1 {
+                    reg = <1>;
+                    dphy1_in: endpoint {
+                        remote-endpoint = <&dsi1_out>;
+                    };
+                };
+            };
+
 			dphy: dphy {
 				compatible = "sprd,qogirn6pro-dsi-phy";
 				#address-cells = <1>;
@@ -817,7 +874,7 @@
 				aod_pd-syscon = <&aon_apb_regs REG_AON_APB_MIPI_DSI8_CTRL
 					MASK_AON_APB_MIPI_DSI_8LANE_DSI_AOD_PD_M>;
 				status = "disabled";
-				sprd,mipi-drive-capability = <7>;
+				sprd,mipi-drive-capability = <4>;
 				ports {
 					#address-cells = <1>;
 					#size-cells = <0>;
@@ -2295,6 +2352,23 @@
 					sprd,control = <0xd>;
 				};
 
+				//fpwang5 add
+				vbc_iism1_1: vbc-iism1-1 {
+				   pins = "QOGIRN6PRO_IIS_INF1_SYS_SEL";
+				   sprd,control = <0xe>;
+				};
+
+				vbc_iism1_3: vbc-iism1-3 {
+				   pins = "QOGIRN6PRO_IIS_INF3_SYS_SEL";
+				   sprd,control = <0xe>;
+				};
+
+				vbc_iism2_3: vbc-iism2-3 {
+				   pins = "QOGIRN6PRO_IIS_INF3_SYS_SEL";
+				   sprd,control = <0xf>;
+				};
+				//fpwang5 add end
+
 				vbc_iis0_3: vbc-iis0-3 {
 					pins = "QOGIRN6PRO_IIS_INF3_SYS_SEL";
 					sprd,control = <0x8>;
@@ -2781,7 +2855,8 @@
 				"aon_iis0_5", "audcp_iis0_5", "audcp_iis1_5", "audcp_iis2_5", "audcp_tdm3_5",
 				"vbc_iis0_5", "vbc_iis1_5", "vbc_iis2_5", "vbc_iis3_5", "vbc_iis4_5",
 				"vbc_mst_iis0_5", "vbc_mst_iis1_5", "vbc_mst_iis2_5", "audcp_tdm4_5",
-				"vad_din_sel_add0", "vad_din_sel_add1";
+				"vad_din_sel_add0", "vad_din_sel_add1", "vbc_iism1_3", "vbc_iism2_3",//fpwang5 add
+				"vbc_iism1_1";//fpwang5 add
 				pinctrl-0 = <&vbc_iis3_0>;
 				pinctrl-1 = <&vbc_iism0_0>;
 				pinctrl-2 = <&vbc_iis_to_pad>;
@@ -2814,6 +2889,11 @@
 				pinctrl-29 = <&audcp_tdm4_5>;
 				pinctrl-30 = <&vad_din_sel_add0>;
 				pinctrl-31 = <&vad_din_sel_add1>;
+				//fpwang5 add
+				pinctrl-32 = <&vbc_iism1_3>;
+				pinctrl-33 = <&vbc_iism2_3>;
+				pinctrl-34 = <&vbc_iism1_1>;
+				//fpwang5 end
 			};
 
 			pdm_dmic: pdm-dmic@56370000 {
@@ -3252,8 +3332,9 @@
 
 	audiocp_boot {
 		compatible = "unisoc,audcp-boot";
-		sysshutdown = <&pmu_apb_regs REG_PMU_APB_PD_AUDIO_CFG_0  MASK_PMU_APB_PD_AUDIO_FORCE_SHUTDOWN>;
-		coreshutdown = <&pmu_apb_regs REG_PMU_APB_PD_AUD_CEVA_CFG_0  MASK_PMU_APB_PD_AUD_CEVA_FORCE_SHUTDOWN>;
+		dsp-reboot-mode = <1>;
+		sysshutdown = <&pmu_apb_regs REG_PMU_APB_PD_AUDIO_CFG_0  (MASK_PMU_APB_PD_AUDIO_FORCE_SHUTDOWN|MASK_PMU_APB_PD_AUDIO_AUTO_SHUTDOWN_EN)>;
+		coreshutdown = <&pmu_apb_regs REG_PMU_APB_PD_AUD_CEVA_CFG_0  (MASK_PMU_APB_PD_AUD_CEVA_FORCE_SHUTDOWN|MASK_PMU_APB_PD_AUD_CEVA_AUTO_SHUTDOWN_EN)>;
 		deepsleep = <&pmu_apb_regs REG_PMU_APB_FORCE_DEEP_SLEEP_CFG_0  MASK_PMU_APB_AUDIO_FORCE_DEEP_SLEEP_REG>;
 		corereset = <&pmu_apb_regs REG_PMU_APB_DM_SOFT_RST  MASK_PMU_APB_AUD_CEVA_SOFT_RST>;
 		sysreset = <&pmu_apb_regs REG_PMU_APB_SYS_SOFT_RST_0  MASK_PMU_APB_AUDIO_SOFT_RST>;

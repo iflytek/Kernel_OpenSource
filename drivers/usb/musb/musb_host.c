@@ -6,6 +6,7 @@
  * Copyright (C) 2005-2006 by Texas Instruments
  * Copyright (C) 2006-2007 Nokia Corporation
  * Copyright (C) 2008-2009 MontaVista Software, Inc. <source@mvista.com>
+ * Copyright (C) 2024-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <linux/module.h>
@@ -206,6 +207,14 @@ musb_start_urb(struct musb *musb, int is_in, struct musb_qh *qh)
 	u32			offset = 0;
 	struct musb_hw_ep	*hw_ep = qh->hw_ep;
 	int			epnum = hw_ep->epnum;
+#if IS_ENABLED(CONFIG_USB_SPRD_LINKFIFO)
+	int i;
+
+	if (qh->linkfifo) {
+		urb = last_urb(qh);
+		buf = urb->transfer_buffer;
+	}
+#endif
 
 	/* initialize software qh state */
 	qh->offset = 0;
@@ -225,6 +234,14 @@ musb_start_urb(struct musb *musb, int is_in, struct musb_qh *qh)
 		qh->frame = 0;
 		offset = urb->iso_frame_desc[0].offset;
 		len = urb->iso_frame_desc[0].length;
+#if IS_ENABLED(CONFIG_USB_SPRD_LINKFIFO)
+		if (qh->linkfifo) {
+			len = 0;
+			offset = 0;
+			for (i = 0; i < urb->number_of_packets; i++)
+				len += urb->iso_frame_desc[i].length;
+		}
+#endif
 		break;
 	default:		/* bulk, interrupt */
 		/* actual_length may be nonzero on retry paths */
@@ -379,6 +396,11 @@ static void musb_advance_schedule(struct musb *musb, struct urb *urb,
 			break;
 		}
 	}
+
+#if IS_ENABLED(CONFIG_USB_SPRD_LINKFIFO)
+	if (qh && qh->linkfifo)
+		return;
+#endif
 
 	if (qh != NULL && qh->is_ready && !list_empty(&qh->hep->urb_list)) {
 		musb_dbg(musb, "... next ep%d %cX urb %p",
@@ -2655,8 +2677,17 @@ static int musb_urb_enqueue(
 	 * disabled, testing for empty qh->ring and avoiding qh setup costs
 	 * except for the first urb queued after a config change.
 	 */
-	if (qh || ret)
+	if (qh || ret) {
+#if IS_ENABLED(CONFIG_USB_SPRD_LINKFIFO)
+		if (qh && qh->linkfifo) {
+			dev_dbg(musb->controller, "%s urb %ps\n",  __func__, urb);
+			musb_start_urb(musb, (epd->bEndpointAddress & USB_ENDPOINT_DIR_MASK), qh);
+		}
+#endif
+		//spin_unlock_irqrestore(&musb->lock, flags);
 		return ret;
+	}
+	//spin_unlock_irqrestore(&musb->lock, flags);
 
 	/* Allocate and initialize qh, minimizing the work done each time
 	 * hw_ep gets reprogrammed, or with irqs blocked.  Then schedule it.
@@ -2775,6 +2806,28 @@ static int musb_urb_enqueue(
 		}
 	}
 
+//#if IS_ENABLED(CONFIG_USB_SPRD_ADAPTIVE)
+//     if ((musb->is_adaptive_in && !musb->adaptive_in_configured) ||
+//             (musb->is_adaptive_out && !musb->adaptive_out_configured))
+//             dev_info(musb->controller,
+//                     "ep:%d  dir:%s max:%d type:%d addr:%d type:0x%x intv:%d\n",
+//                     qh->epnum,  epd->bEndpointAddress & USB_ENDPOINT_DIR_MASK?"in":"out",
+//                     qh->maxpacket, qh->type, qh->addr_reg,
+//                     qh->type_reg, qh->intv_reg);
+//#endif
+
+#if IS_ENABLED(CONFIG_USB_SPRD_LINKFIFO)
+	if ((qh->type == USB_ENDPOINT_XFER_ISOC)
+		&& (!(epd->bEndpointAddress & USB_ENDPOINT_DIR_MASK))
+//#if IS_ENABLED(CONFIG_USB_SPRD_ADAPTIVE)
+//             && (!musb->adaptive_used)
+//#endif
+	)
+		qh->linkfifo = true;
+	else
+		qh->linkfifo = false;
+#endif
+
 	/* invariant: hep->hcpriv is null OR the qh that's already scheduled.
 	 * until we get real dma queues (with an entry for each urb/buffer),
 	 * we only have work to do in the former case.
@@ -2837,6 +2890,10 @@ static int musb_cleanup_urb(struct urb *urb, struct musb_qh *qh)
 				is_in ? 'R' : 'T', ep->epnum,
 				urb, status);
 			urb->actual_length += dma->actual_len;
+#if IS_ENABLED(CONFIG_USB_SPRD_LINKFIFO)
+			if (qh->linkfifo)
+				musb_linknode_clear(musb, !is_in, ep->epnum);
+#endif
 		}
 	}
 
@@ -3331,10 +3388,14 @@ static void musb_host_start(struct musb *musb)
 {
 	struct usb_otg		*otg = musb->xceiv->otg;
 	unsigned long		flags;
+	struct device *dev = musb->controller;
 
 	musb->softconnect = 0;
 
 	pm_runtime_get_sync(musb->controller);
+	pr_info("%s:%d after pm_get, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&dev->power.usage_count));
+
 
 	spin_lock_irqsave(&musb->lock, flags);
 	musb->is_active = 1;
@@ -3354,4 +3415,6 @@ static void musb_host_start(struct musb *musb)
 
 	pm_runtime_mark_last_busy(musb->controller);
 	pm_runtime_put_autosuspend(musb->controller);
+	pr_info("%s:%d after pm_put, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&dev->power.usage_count));
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 // Copyright (C) 2019 Spreadtrum Communications Inc.
+// Copyright (C) 2025 Anhui Yunshu Zhihui Technology Co., Ltd.
 
 #include <linux/delay.h>
 #include <linux/extcon-provider.h>
@@ -867,6 +868,18 @@ static int sc27xx_pd_set_rx(struct tcpc_dev *tcpc, bool on)
 
 	if (pd->shutdown_flag)
 		return 0;
+
+#if IS_ENABLED(CONFIG_IFLY_NO_PD_FAST_CHARGE)
+	/**
+	 * Cause of XIAOMI and UGREEN adapter cannot detect bc1.2 type normally,
+	 * ignore pd communication to avoid cc line influence. Just effect on device
+	 * that do not support pd fast charge.
+	 **/
+	if (!pd->use_pdhub_c2c) {
+		pr_info("enable CONFIG_IFLY_NO_PD_FAST_CHARGE, ignore pd\n");
+		return 0;
+	}
+#endif
 
 	mutex_lock(&pd->lock);
 	ret = sc27xx_pd_reset(pd, false);

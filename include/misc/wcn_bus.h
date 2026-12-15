@@ -324,6 +324,7 @@ struct sprdwcn_bus_ops {
 	int (*stop_wcn)(enum wcn_sub_sys subsys);
 	void (*debug_point_show)(void);
 	int (*pm_qos)(unsigned int mode, bool set);
+	bool (*is_suspended)(bool important);
 };
 
 extern struct atomic_notifier_head wcn_reset_notifier_list;
@@ -332,6 +333,7 @@ extern void module_bus_init(void);
 extern void module_bus_deinit(void);
 extern struct sprdwcn_bus_ops *get_wcn_bus_ops(void);
 extern void wcn_assert_interface(enum wcn_source_type, char *str);
+extern void wcn_assert_interface_async(enum wcn_source_type type, char *str);
 extern bool wcn_is_assert(void);
 bool wcn_push_list_condition_check(struct mbuf_t *head, struct mbuf_t *tail, int num);
 extern bool wcn_is_power_busy(void);
@@ -704,6 +706,17 @@ enum wcn_hard_intf_type sprdwcn_bus_get_hwintf_type(void)
 		return HW_TYPE_INVALIED;
 
 	return bus_ops->get_hwintf_type();
+}
+
+static inline
+bool sprdwcn_bus_is_suspended(bool suspending_op)
+{
+	struct sprdwcn_bus_ops *bus_ops = get_wcn_bus_ops();
+
+	if (!bus_ops || !bus_ops->is_suspended)
+		return false;
+
+	return bus_ops->is_suspended(suspending_op);
 }
 
 static inline

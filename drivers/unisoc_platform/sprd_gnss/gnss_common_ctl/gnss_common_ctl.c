@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2017 Spreadtrum Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -332,8 +333,8 @@ static void gnss_power_on(bool enable)
 		else {
 			gnss_common_ctl_dev.gnss_status = GNSS_STATUS_POWERON;
 		}
-	} else if (!enable && gnss_common_ctl_dev.gnss_status
-			== GNSS_STATUS_POWERON) {
+	} else if (!enable && ((gnss_common_ctl_dev.gnss_status
+					== GNSS_STATUS_POWERON) || (gnss_common_ctl_dev.gnss_status == GNSS_STATUS_ASSERT))) {
 		gnss_common_ctl_dev.gnss_status = GNSS_STATUS_POWEROFF_GOING;
 
 		/* only marlin3lite and qogirl6 need */

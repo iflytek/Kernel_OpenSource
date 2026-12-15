@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2011 Unisoc Co., Ltd.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Youxu.Zeng <Youxu.Zeng@unisoc.com>
  *
  * This program is free software; you can redistribute it and/or modify
@@ -183,6 +184,7 @@ static int sprd_get_pd_adapter_current(struct sprd_fchg_info *info,
 	struct sprd_tcpm_port *port;
 	enum sprd_pd_pdo_type pd_pdo_type = SPRD_PDO_TYPE_FIXED;
 	int i, ret = 0, adapter_ibus = 0;
+	u32 vbus_max_vol_mv = vbus_max_vol / 1000;	//vbus_max_vol default is uV, convert to mV
 
 	psy_tcpm = power_supply_get_by_name(SPRD_FCHG_TCPM_PD_NAME);
 	if (!psy_tcpm) {
@@ -209,8 +211,10 @@ static int sprd_get_pd_adapter_current(struct sprd_fchg_info *info,
 		pd_pdo_type = SPRD_PDO_TYPE_APDO;
 
 	for (i = 0; i < info->pd_source_cap.nr_source_caps; i++) {
+		dev_dbg(info->dev, "%s, vbus_max_vol_mv: %d, max_mv[%d]: %d, ma[%d]: %d, pd_type: %d, info_pd_type: %d\n",
+			__func__, vbus_max_vol_mv, i, info->pd_source_cap.max_mv[i], i, info->pd_source_cap.ma[i], pd_pdo_type, info->pd_source_cap.type[i]);
 		if (info->pd_source_cap.type[i] == pd_pdo_type &&
-		    vbus_max_vol >= info->pd_source_cap.max_mv[i])
+		    vbus_max_vol_mv >= info->pd_source_cap.max_mv[i])
 			adapter_ibus = info->pd_source_cap.ma[i];
 	}
 

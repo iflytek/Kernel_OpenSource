@@ -3,6 +3,7 @@
  * LEDs driver for GPIOs
  *
  * Copyright (C) 2007 8D Technologies inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Raphael Assenat <raph@8d.com>
  * Copyright (C) 2008 Freescale Semiconductor, Inc.
  */
@@ -34,9 +35,10 @@ static inline struct gpio_led_data *
 static void gpio_led_set(struct led_classdev *led_cdev,
 	enum led_brightness value)
 {
-	struct gpio_led_data *led_dat = cdev_to_gpio_led_data(led_cdev);
+	struct gpio_led_data *led_dat;
 	int level;
 
+	led_dat = cdev_to_gpio_led_data(led_cdev);
 	if (value == LED_OFF)
 		level = 0;
 	else
@@ -64,7 +66,8 @@ static int gpio_led_set_blocking(struct led_classdev *led_cdev,
 static int gpio_blink_set(struct led_classdev *led_cdev,
 	unsigned long *delay_on, unsigned long *delay_off)
 {
-	struct gpio_led_data *led_dat = cdev_to_gpio_led_data(led_cdev);
+	struct gpio_led_data *led_dat;
+	led_dat = cdev_to_gpio_led_data(led_cdev);
 
 	led_dat->blinking = 1;
 	return led_dat->platform_gpio_blink_set(led_dat->gpiod, GPIO_LED_BLINK,
@@ -133,11 +136,12 @@ static inline int sizeof_gpio_leds_priv(int num_leds)
 
 static struct gpio_leds_priv *gpio_leds_create(struct platform_device *pdev)
 {
-	struct device *dev = &pdev->dev;
+	struct device *dev;
 	struct fwnode_handle *child;
 	struct gpio_leds_priv *priv;
 	int count, ret;
 
+	dev = &pdev->dev;
 	count = device_get_child_node_count(dev);
 	if (!count)
 		return ERR_PTR(-ENODEV);
@@ -147,10 +151,11 @@ static struct gpio_leds_priv *gpio_leds_create(struct platform_device *pdev)
 		return ERR_PTR(-ENOMEM);
 
 	device_for_each_child_node(dev, child) {
-		struct gpio_led_data *led_dat = &priv->leds[priv->num_leds];
-		struct gpio_led led = {};
+		struct gpio_led_data *led_dat;
+		struct gpio_led led;
 		const char *state = NULL;
 
+		led_dat = &priv->leds[priv->num_leds];
 		/*
 		 * Acquire gpiod from DT with uninitialized label, which
 		 * will be updated after LED class device is registered,
@@ -255,10 +260,10 @@ static struct gpio_desc *gpio_led_get_gpiod(struct device *dev, int idx,
 
 static int gpio_led_probe(struct platform_device *pdev)
 {
-	struct gpio_led_platform_data *pdata = dev_get_platdata(&pdev->dev);
+	struct gpio_led_platform_data *pdata;
 	struct gpio_leds_priv *priv;
 	int i, ret = 0;
-
+ 	pdata = dev_get_platdata(&pdev->dev);
 	if (pdata && pdata->num_leds) {
 		priv = devm_kzalloc(&pdev->dev,
 				sizeof_gpio_leds_priv(pdata->num_leds),

@@ -5,6 +5,7 @@
  * Copyright 2005 Mentor Graphics Corporation
  * Copyright (C) 2005-2006 by Texas Instruments
  * Copyright (C) 2006-2007 Nokia Corporation
+ * Copyright (C) 2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 /*
@@ -1914,9 +1915,12 @@ ATTRIBUTE_GROUPS(musb);
 static void musb_irq_work(struct work_struct *data)
 {
 	struct musb *musb = container_of(data, struct musb, irq_work.work);
+	struct device *dev = musb->controller;
 	int error;
 
 	error = pm_runtime_resume_and_get(musb->controller);
+	pr_info("%s:%d after pm_get, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&dev->power.usage_count));
 	if (error < 0) {
 		dev_err(musb->controller, "Could not enable: %i\n", error);
 
@@ -1930,6 +1934,8 @@ static void musb_irq_work(struct work_struct *data)
 
 	pm_runtime_mark_last_busy(musb->controller);
 	pm_runtime_put_autosuspend(musb->controller);
+	pr_info("%s:%d after pm_put, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&dev->power.usage_count));
 }
 
 static void musb_recover_from_babble(struct musb *musb)
@@ -2150,6 +2156,7 @@ musb_init_controller(struct device *dev, int nIrq, void __iomem *ctrl)
 	int			status;
 	struct musb		*musb;
 	struct musb_hdrc_platform_data *plat = dev_get_platdata(dev);
+	struct device *mdev;
 
 	/* The driver might handle more features than the board; OK.
 	 * Fail when the board needs a feature that's not enabled.
@@ -2303,10 +2310,13 @@ musb_init_controller(struct device *dev, int nIrq, void __iomem *ctrl)
 	 * after disconnecting the cable in host mode. Let's use
 	 * 500 ms for some margin.
 	 */
+	mdev = musb->controller;
 	pm_runtime_use_autosuspend(musb->controller);
 	pm_runtime_set_autosuspend_delay(musb->controller, 50);
 	pm_runtime_enable(musb->controller);
 	pm_runtime_get_sync(musb->controller);
+	pr_info("%s:%d after pm_get, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&mdev->power.usage_count));
 
 	status = usb_phy_init(musb->xceiv);
 	if (status < 0)
@@ -2405,6 +2415,9 @@ musb_init_controller(struct device *dev, int nIrq, void __iomem *ctrl)
 	musb->is_initialized = 1;
 	pm_runtime_mark_last_busy(musb->controller);
 	pm_runtime_put_autosuspend(musb->controller);
+	pr_info("%s:%d after pm_put, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&mdev->power.usage_count));
+
 
 	return 0;
 
@@ -2421,6 +2434,8 @@ fail2_5:
 err_usb_phy_init:
 	pm_runtime_dont_use_autosuspend(musb->controller);
 	pm_runtime_put_sync(musb->controller);
+	pr_info("%s:%d after pm_put, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&mdev->power.usage_count));
 	pm_runtime_disable(musb->controller);
 
 fail2:
@@ -2468,6 +2483,7 @@ static int musb_remove(struct platform_device *pdev)
 {
 	struct device	*dev = &pdev->dev;
 	struct musb	*musb = dev_to_musb(dev);
+	struct device   *mdev = musb->controller;
 	unsigned long	flags;
 
 	/* this gets called on rmmod.
@@ -2481,6 +2497,8 @@ static int musb_remove(struct platform_device *pdev)
 	cancel_delayed_work_sync(&musb->finish_resume_work);
 	cancel_delayed_work_sync(&musb->deassert_reset_work);
 	pm_runtime_get_sync(musb->controller);
+	pr_info("%s:%d after pm_get, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&mdev->power.usage_count));
 	musb_host_cleanup(musb);
 	musb_gadget_cleanup(musb);
 
@@ -2493,6 +2511,8 @@ static int musb_remove(struct platform_device *pdev)
 
 	pm_runtime_dont_use_autosuspend(musb->controller);
 	pm_runtime_put_sync(musb->controller);
+	pr_info("%s:%d after pm_put, usage cnt:%d.\n", __func__,
+		__LINE__, atomic_read(&mdev->power.usage_count));
 	pm_runtime_disable(musb->controller);
 	musb_phy_callback = NULL;
 	if (musb->dma_controller)
@@ -2669,7 +2689,14 @@ static int musb_runtime_resume(struct device *dev)
 	struct musb *musb = dev_to_musb(dev);
 	unsigned long flags;
 	int error;
+	void __iomem *reg_base = ioremap_nocache(0x64900004, sizeof(u32));
 
+	if (reg_base) {
+		dev_info(dev, "%s, REG_AON_APB_APB_EB1 value: 0x%x\n",
+			 __func__, readl(reg_base));
+		iounmap(reg_base);
+	} else
+		dev_info(dev, "Fail to remap REG_AON_APB_APB_EB1 address:0x64900004\n");
 	/*
 	 * When pm_runtime_get_sync called for the first time in driver
 	 * init,  some of the structure is still not initialized which is

@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2011 Unisoc Co., Ltd.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Jinfeng.lin <Jinfeng.Lin1@unisoc.com>
  *
  * This program is free software; you can redistribute it and/or modify
@@ -67,6 +68,10 @@ struct sprd_battery_charge_current {
 	int fchg_cur;
 	int flash_limit;
 	int flash_cur;
+	int switch_charge_max_ibat;
+	int switch_charge_max_ibus;
+	int cp_charge_max_ibat;
+	int cp_charge_max_ibus;
 	int wl_bpp_cur;
 	int wl_bpp_limit;
 	int wl_epp_cur;

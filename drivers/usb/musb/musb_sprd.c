@@ -2,6 +2,7 @@
   * musb-sprd.c - Spreadtrum MUSB Specific Glue layer
   *
   * Copyright (c) 2018 Spreadtrum Co., Ltd.
+  * Copyright (c) 2023-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
   * http://www.spreadtrum.com
   *
   * This program is free software: you can redistribute it and/or modify
@@ -107,6 +108,9 @@ int dwc3_sprd_probe_finish(void)
 {
 	return 1;
 }
+#endif
+#ifdef CONFIG_HW_CK1
+extern int otg_vbus_power_en(int en);
 #endif
 static void musb_sprd_release_all_request(struct musb *musb);
 static bool sprd_musb_get_dpdm_from_usb(struct sprd_glue *glue);
@@ -929,6 +933,7 @@ static void sprd_musb_work(struct work_struct *work)
 {
 	struct sprd_glue *glue = container_of(work, struct sprd_glue, work);
 	struct musb *musb = platform_get_drvdata(glue->musb);
+	struct device *dev = musb->controller;
 	int current_state;
 	enum usb_dr_mode current_mode;
 	unsigned long flags;
@@ -980,8 +985,11 @@ static void sprd_musb_work(struct work_struct *work)
 			 * 1, if not, device will enter suspend  when we call
 			 * pm_runtime_put_autosuspend and 500ms pass
 			 */
-			if (glue->dr_mode == USB_DR_MODE_PERIPHERAL)
+			if (glue->dr_mode == USB_DR_MODE_PERIPHERAL) {
 				pm_runtime_get_noresume(musb->controller);
+				pr_info("%s:%d after pm_get, usage cnt:%d.\n", __func__,
+					__LINE__, atomic_read(&dev->power.usage_count));
+			}
 			goto end;
 		}
 
@@ -1054,6 +1062,7 @@ static void sprd_musb_work(struct work_struct *work)
 		}
 
 		if (glue->dr_mode == USB_DR_MODE_HOST) {
+#ifndef CONFIG_HW_CK1
 			if (!glue->vbus) {
 				glue->vbus = devm_regulator_get(glue->dev, "vbus");
 				if (IS_ERR(glue->vbus)) {
@@ -1063,8 +1072,11 @@ static void sprd_musb_work(struct work_struct *work)
 					goto end;
 				}
 			}
-
+#endif
 			if (!glue->use_pdhub_c2c) {
+#ifdef CONFIG_HW_CK1
+				otg_vbus_power_en(1);
+#else
 				if (!regulator_is_enabled(glue->vbus)) {
 					ret = regulator_enable(glue->vbus);
 					if (ret) {
@@ -1074,10 +1086,13 @@ static void sprd_musb_work(struct work_struct *work)
 						goto end;
 					}
 				}
+#endif
 			}
 		}
 
 		ret = pm_runtime_get_sync(musb->controller);
+		pr_info("%s:%d after pm_get, usage cnt:%d.\n", __func__,
+			__LINE__, atomic_read(&dev->power.usage_count));
 		if (ret) {
 			dev_err(musb->controller,
 				"musb controller pm_runtime_get_sync failed with %d.\n", ret);
@@ -1135,6 +1150,7 @@ static void sprd_musb_work(struct work_struct *work)
 		}
 
 		if (!glue->use_pdhub_c2c) {
+#ifndef CONFIG_HW_CK1
 			if (glue->dr_mode == USB_DR_MODE_HOST && glue->vbus) {
 				if (regulator_is_enabled(glue->vbus)) {
 					ret = regulator_disable(glue->vbus);
@@ -1146,6 +1162,12 @@ static void sprd_musb_work(struct work_struct *work)
 					}
 				}
 			}
+#else
+			if (glue->dr_mode == USB_DR_MODE_HOST) {
+				otg_vbus_power_en(0);
+			}
+#endif
+
 		}
 
 		musb->shutdowning = 0;
@@ -1153,6 +1175,8 @@ static void sprd_musb_work(struct work_struct *work)
 
 		pm_runtime_mark_last_busy(musb->controller);
 		ret = pm_runtime_put_autosuspend(musb->controller);
+		pr_info("%s:%d after pm_put, usage cnt:%d.\n", __func__,
+			__LINE__, atomic_read(&dev->power.usage_count));
 
 		cnt = 250;
 		while (!pm_runtime_suspended(musb->controller) && --cnt > 0)
@@ -1744,12 +1768,16 @@ static int musb_sprd_suspend(struct device *dev)
 
 	dev_info(glue->dev, "%s: enter\n", __func__);
 	if (musb->is_offload && !musb->offload_used) {
+#ifdef CONFIG_HW_CK1
+		ret = otg_vbus_power_en(0);
+#else
 		if (glue->vbus) {
 			ret = regulator_disable(glue->vbus);
 			if (ret < 0)
 				dev_err(glue->dev,
 					"Failed to disable vbus: %d\n", ret);
 		}
+#endif
 		if (glue->pmu) {
 			val = msk = glue->usb_pub_slp_poll_mask;
 			regmap_update_bits(glue->pmu,
@@ -1771,12 +1799,16 @@ static int musb_sprd_resume(struct device *dev)
 
 	dev_info(glue->dev, "%s: enter\n", __func__);
 	if (musb->is_offload && !musb->offload_used) {
+#ifdef CONFIG_HW_CK1
+		ret = otg_vbus_power_en(1);
+#else
 		if (glue->vbus) {
 			ret = regulator_enable(glue->vbus);
 			if (ret < 0)
 				dev_err(glue->dev,
 					"Failed to enable vbus: %d\n", ret);
 		}
+#endif
 		if (glue->pmu) {
 			msk = glue->usb_pub_slp_poll_mask;
 			regmap_update_bits(glue->pmu,
@@ -1813,7 +1845,9 @@ static int musb_sprd_runtime_suspend(struct device *dev)
 	glue->suspending = true;
 	spin_unlock_irqrestore(&glue->lock, flags);
 
+	dev_info(dev, "%s, unprepare clk...\n", __func__);
 	clk_disable_unprepare(glue->clk);
+	dev_info(dev, "%s, unprepare clk finished\n", __func__);
 
 	if (!musb->shutdowning)
 		usb_phy_shutdown(glue->xceiv);
@@ -1827,7 +1861,10 @@ static int musb_sprd_runtime_resume(struct device *dev)
 	struct sprd_glue *glue = dev_get_drvdata(dev);
 	struct musb *musb = platform_get_drvdata(glue->musb);
 
+	dev_info(dev, "%s, prepare clk...\n", __func__);
 	clk_prepare_enable(glue->clk);
+	dev_info(dev, "%s, prepare clk finished\n", __func__);
+
 	glue->suspending = false;
 
 	if (!musb->shutdowning)

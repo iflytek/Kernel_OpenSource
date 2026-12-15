@@ -770,8 +770,10 @@ void skb_dump(const char *level, const struct sk_buff *skb, bool full_pkt)
 	       ntohs(skb->protocol), skb->pkt_type, skb->skb_iif);
 
 	if (dev)
+#ifdef DEBUG_LOG
 		printk("%sdev name=%s feat=%pNF\n",
 		       level, dev->name, &dev->features);
+#endif
 	if (sk)
 		printk("%ssk family=%hu type=%u proto=%u\n",
 		       level, sk->sk_family, sk->sk_type, sk->sk_protocol);
@@ -781,9 +783,11 @@ void skb_dump(const char *level, const struct sk_buff *skb, bool full_pkt)
 			       16, 1, skb->head, headroom, false);
 
 	seg_len = min_t(int, skb_headlen(skb), len);
+#ifdef DEBUG_LOG
 	if (seg_len)
 		print_hex_dump(level, "skb linear:   ", DUMP_PREFIX_OFFSET,
 			       16, 1, skb->data, seg_len, false);
+#endif
 	len -= seg_len;
 
 	if (full_pkt && tailroom)

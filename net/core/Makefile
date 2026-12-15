@@ -2,7 +2,9 @@
 #
 # Makefile for the Linux networking core.
 #
-
+#log control add by lqzhang7 on 20230906 begin
+#ccflags-y += -DDEBUG_LOG
+#log control add by lqzhang7 on 20230906 end
 obj-y := sock.o request_sock.o skbuff.o datagram.o stream.o scm.o \
 	 gen_stats.o gen_estimator.o net_namespace.o secure_seq.o flow_dissector.o
 

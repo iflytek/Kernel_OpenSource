@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2011 Unisoc Co., Ltd.
+ * Copyright (C) 2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Jinfeng.Lin <Jinfeng.Lin1@unisoc.com>
  *
  * This program is free software; you can redistribute it and/or modify
@@ -70,7 +71,7 @@ static int sprd_vote_select(struct sprd_vote_client *vote_client, int vote_type,
 	int ret = 0;
 
 	if (vote_client[id].value == value && vote_client[id].enable == enable) {
-		pr_info("vote_gov:%s vote the same vote_client[%d].value = %d,"
+		pr_debug("vote_gov:%s vote the same vote_client[%d].value = %d,"
 			" value = %d; vote_client[%d].enable = %d, enable = %d\n",
 			vote_type_names[vote_type], id, vote_client[id].value,
 			value, id, vote_client[id].enable, enable);

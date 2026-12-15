@@ -3,6 +3,7 @@
  *
  * Copyright (c) 2021 Unisoc Co., Ltd.
  *		http://www.unisoc.com
+ * Copyright (c) 2023-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Author: Westbobo Zhou <westbobo.zhou@unisoc.com>
  *
@@ -393,7 +394,9 @@ static int sprd_ssphy_init(struct usb_phy *x)
 	reg = MASK_AON_APB_AON_USB2_TOP_EB | MASK_AON_APB_OTG_PHY_EB |
 						MASK_AON_APB_ANA_EB;
 	msk = reg;
+	dev_info(x->dev, "%s, set REG_AON_APB_APB_EB1 0x%x\n", __func__, reg);
 	ret |= regmap_update_bits(phy->aon_apb, REG_AON_APB_APB_EB1, msk, reg);
+	dev_info(x->dev, "%s, set REG_AON_APB_APB_EB1 finished\n", __func__);
 
 	/* utmisrp_bvalid  sys vbus valid:0x64900D14*/
 	reg = MASK_AON_APB_SYS_VBUSVALID;
@@ -444,8 +447,12 @@ static int sprd_ssphy_init(struct usb_phy *x)
 	ret |= regmap_update_bits(phy->ana_g0l,
 			REG_ANLG_PHY_G0L_ANALOG_USB20_USB20_UTMI_CTL1,	msk, reg);
 
-	regmap_write(phy->ana_g0l, REG_ANLG_PHY_G0L_ANALOG_USB20_USB20_TRIMMING,
-					phy->device_eye_pattern);
+	if (phy->is_host)
+		regmap_write(phy->ana_g0l, REG_ANLG_PHY_G0L_ANALOG_USB20_USB20_TRIMMING,
+			phy->host_eye_pattern);
+	else
+		regmap_write(phy->ana_g0l, REG_ANLG_PHY_G0L_ANALOG_USB20_USB20_TRIMMING,
+			phy->device_eye_pattern);
 
 	/* Reset PHY */
 	sprd_ssphy_reset_core(phy);
@@ -604,7 +611,9 @@ static void sprd_ssphy_shutdown(struct usb_phy *x)
 
 		/*disable analog:0x64900004*/
 		msk = MASK_AON_APB_AON_USB2_TOP_EB | MASK_AON_APB_OTG_PHY_EB;
+		dev_info(x->dev, "%s, set REG_AON_APB_APB_EB1 0x%x\n", __func__, reg);
 		regmap_update_bits(phy->aon_apb, REG_AON_APB_APB_EB1, msk, 0);
+		dev_info(x->dev, "%s, set REG_AON_APB_APB_EB1 finished\n", __func__);
 	}
 
 	/*ssphy vbus invalid */

@@ -85,4 +85,8 @@ obj-$(CONFIG_INPUT_WM831X_ON)		+= wm831x-on.o
 obj-$(CONFIG_INPUT_XEN_KBDDEV_FRONTEND)	+= xen-kbdfront.o
 obj-$(CONFIG_INPUT_YEALINK)		+= yealink.o
 obj-$(CONFIG_INPUT_IDEAPAD_SLIDEBAR)	+= ideapad_slidebar.o
+obj-$(CONFIG_SENSORS_UCS12CM0)      += ucs12cm0/
+# modified by jdchen3
+obj-$(CONFIG_MAG_AK09973)		+= ak09973/
+# modified by jdchen3 end
 

@@ -3,6 +3,7 @@
  * PCIe host controller driver for Unisoc SoCs
  *
  * Copyright (C) 2020 Unisoc Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * http://www.unisoc.com
  */
 
@@ -18,6 +19,7 @@
 #define LTSSM_STATE_L0S			0x12
 #define LTSSM_STATE_L1_IDLE		0x14
 #define LTSSM_STATE_L2_IDLE		0x15
+#define SPRD_PCI_EXP_CAP		0x70
 
 /*
  * TODO: The following register only for roc1 PCIe gen2 (pcie0),

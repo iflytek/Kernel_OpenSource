@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2018 Spreadtrum Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -341,10 +342,19 @@ static int ufs_sprd_init(struct ufs_hba *hba)
 	hba->quirks |= UFSHCD_QUIRK_BROKEN_UFS_HCI_VERSION |
 		       UFSHCD_QUIRK_DELAY_BEFORE_DME_CMDS;
 
+#ifndef CONFIG_HW_CK1
+	hba->caps |= UFSHCD_CAP_CLK_GATING |
+				UFSHCD_CAP_CRYPTO |
+				UFSHCD_CAP_HIBERN8_WITH_CLK_GATING |
+				UFSHCD_CAP_WB_EN |
+				UFSHCD_CAP_H8_ULP;
+#else
 	hba->caps |= UFSHCD_CAP_CLK_GATING |
 				UFSHCD_CAP_CRYPTO |
 				UFSHCD_CAP_HIBERN8_WITH_CLK_GATING |
 				UFSHCD_CAP_WB_EN;
+#endif
+
 #ifdef CONFIG_SCSI_UFS_HPB
 	hba->quirks |= UFSHCD_QUIRK_BROKEN_HPB_READ_CMD;
 #endif
@@ -634,6 +644,14 @@ static int ufs_sprd_phy_init(struct ufs_hba *hba)
 	ufshcd_dme_set(hba, UIC_ARG_MIB(0xd085), 0x01);
 	ufshcd_dme_set(hba, UIC_ARG_MIB(VS_MPHYDISABLE), 0x0);
 
+#ifndef CONFIG_HW_CK1
+	if (hba->caps & UFSHCD_CAP_H8_ULP)
+		/* add ultra low power H8 function */
+		ufshcd_dme_set(hba, UIC_ARG_MIB(CBUPLH8), ULP_H8_EN);
+#else
+	/* add ultra low power H8 function */
+	ufshcd_dme_set(hba, UIC_ARG_MIB(0x8130), 0x5);
+#endif
 	return ret;
 }
 
@@ -688,14 +706,184 @@ static int ufs_sprd_hce_enable_notify(struct ufs_hba *hba,
 	return err;
 }
 
+#ifndef CONFIG_HW_CK1
 static int ufs_sprd_apply_dev_quirks(struct ufs_hba *hba)
 {
+	int ret = 0;
+	u32 ulp_value;
+	u32 granularity, peer_granularity;
+	u32 pa_tactivate, peer_pa_tactivate;
+	u32 pa_tactivate_us, peer_pa_tactivate_us, max_pa_tactivate_us;
+	u8 gran_to_us_table[] = {1, 4, 8, 16, 32, 100};
+	u32 new_pa_tactivate, new_peer_pa_tactivate;
 	struct ufs_sprd_host *host = ufshcd_get_variant(hba);
 
 	host->wlun_dev_add = true;
 
-	return 0;
+	if (!(hba->caps & UFSHCD_CAP_H8_ULP))
+		return 0;
+
+	ret = ufshcd_dme_get(hba, UIC_ARG_MIB(CBUPLH8), &ulp_value);
+	if (ret)
+		goto out;
+
+	if (!(ulp_value & ULP_H8_EN)) {
+		dev_err(hba->dev, "%s: ulp value : %x\n", __func__, ulp_value);
+		return 0;
+	}
+
+	ret = ufshcd_dme_get(hba, UIC_ARG_MIB(PA_GRANULARITY),
+				  &granularity);
+	if (ret)
+		goto out;
+
+	ret = ufshcd_dme_peer_get(hba, UIC_ARG_MIB(PA_GRANULARITY),
+				  &peer_granularity);
+	if (ret)
+		goto out;
+
+	if ((granularity < PA_GRANULARITY_MIN_VAL) ||
+	    (granularity > PA_GRANULARITY_MAX_VAL)) {
+		dev_err(hba->dev, "%s: invalid host PA_GRANULARITY %d",
+			__func__, granularity);
+		return -EINVAL;
+	}
+
+	if ((peer_granularity < PA_GRANULARITY_MIN_VAL) ||
+	    (peer_granularity > PA_GRANULARITY_MAX_VAL)) {
+		dev_err(hba->dev, "%s: invalid device PA_GRANULARITY %d",
+			__func__, peer_granularity);
+		return -EINVAL;
+	}
+
+	ret = ufshcd_dme_get(hba, UIC_ARG_MIB(PA_TACTIVATE), &pa_tactivate);
+	if (ret)
+		goto out;
+
+	ret = ufshcd_dme_peer_get(hba, UIC_ARG_MIB(PA_TACTIVATE),
+				  &peer_pa_tactivate);
+	if (ret)
+		goto out;
+
+	dev_info(hba->dev, "%s pre: %d,%d,%d,%d",
+		 __func__, peer_pa_tactivate,
+		 peer_granularity, pa_tactivate, granularity);
+
+	pa_tactivate_us = pa_tactivate * gran_to_us_table[granularity - 1];
+	peer_pa_tactivate_us = peer_pa_tactivate *
+			gran_to_us_table[peer_granularity - 1];
+	max_pa_tactivate_us = (pa_tactivate_us > peer_pa_tactivate_us) ?
+			pa_tactivate_us : peer_pa_tactivate_us;
+
+	new_peer_pa_tactivate = (max_pa_tactivate_us + ULP_TACTIVATE_COMP_TIME) /
+			gran_to_us_table[peer_granularity - 1];
+
+	ret = ufshcd_dme_peer_set(hba, UIC_ARG_MIB(PA_TACTIVATE),
+				  new_peer_pa_tactivate);
+	if (ret) {
+		dev_err(hba->dev, "%s: peer_pa_tactivate set err ", __func__);
+		goto out;
+	}
+
+	new_pa_tactivate = (max_pa_tactivate_us + ULP_TACTIVATE_COMP_TIME) /
+			gran_to_us_table[granularity - 1];
+	ret = ufshcd_dme_set(hba, UIC_ARG_MIB(PA_TACTIVATE),
+			     new_pa_tactivate);
+	if (ret) {
+		dev_err(hba->dev, "%s: pa_tactivate set err ", __func__);
+		goto out;
+	}
+
+	dev_info(hba->dev, "%s post: %d,%d,%d,%d",
+		 __func__, new_peer_pa_tactivate,
+		 peer_granularity, new_pa_tactivate, granularity);
+
+out:
+	return ret;
 }
+#else
+static int ufs_sprd_apply_dev_quirks(struct ufs_hba *hba)
+{
+	int ret = 0;
+	u32 ulp_value;
+	u32 granularity, peer_granularity;
+	u32 pa_tactivate, peer_pa_tactivate;
+	u32 pa_tactivate_us, peer_pa_tactivate_us, max_pa_tactivate_us;
+	u8 gran_to_us_table[] = {1, 4, 8, 16, 32, 100};
+	u32 new_pa_tactivate, new_peer_pa_tactivate;
+	struct ufs_sprd_host *host = ufshcd_get_variant(hba);
+
+	host->wlun_dev_add = true;
+
+	ret = ufshcd_dme_get(hba, UIC_ARG_MIB(0x8130), &ulp_value);
+	if (ret)
+		goto out;
+	dev_err(hba->dev, "%s: ulp value : %x\n", __func__, ulp_value);
+	if (ulp_value != 0x5)
+		return 0;
+	ret = ufshcd_dme_get(hba, UIC_ARG_MIB(PA_GRANULARITY),
+					&granularity);
+	if (ret)
+		goto out;
+
+	ret = ufshcd_dme_peer_get(hba, UIC_ARG_MIB(PA_GRANULARITY),
+					&peer_granularity);
+	if (ret)
+		goto out;
+
+	if ((granularity < PA_GRANULARITY_MIN_VAL) ||
+				(granularity > PA_GRANULARITY_MAX_VAL)) {
+		dev_err(hba->dev, "%s: invalid host PA_GRANULARITY %d",
+							__func__, granularity);
+		return -EINVAL;
+	}
+
+	if ((peer_granularity < PA_GRANULARITY_MIN_VAL) ||
+					(peer_granularity > PA_GRANULARITY_MAX_VAL)) {
+		dev_err(hba->dev, "%s: invalid device PA_GRANULARITY %d",
+						__func__, peer_granularity);
+		return -EINVAL;
+	}
+
+	ret = ufshcd_dme_get(hba, UIC_ARG_MIB(PA_TACTIVATE), &pa_tactivate);
+	if (ret)
+		goto out;
+	ret = ufshcd_dme_peer_get(hba, UIC_ARG_MIB(PA_TACTIVATE),
+						&peer_pa_tactivate);
+	if (ret)
+		goto out;
+	pa_tactivate_us = pa_tactivate * gran_to_us_table[granularity - 1];
+	peer_pa_tactivate_us = peer_pa_tactivate *
+						gran_to_us_table[peer_granularity - 1];
+	max_pa_tactivate_us = (pa_tactivate_us > peer_pa_tactivate_us) ?
+	pa_tactivate_us : peer_pa_tactivate_us;
+
+	new_peer_pa_tactivate = (max_pa_tactivate_us + 200) /
+						gran_to_us_table[peer_granularity - 1];
+
+	ret = ufshcd_dme_peer_set(hba, UIC_ARG_MIB(PA_TACTIVATE),
+						new_peer_pa_tactivate);
+	if (ret) {
+		dev_err(hba->dev, "%s: peer_pa_tactivate set err ", __func__);
+		goto out;
+	}
+
+	new_pa_tactivate = (max_pa_tactivate_us + 200) /
+					gran_to_us_table[granularity - 1];
+	ret = ufshcd_dme_set(hba, UIC_ARG_MIB(PA_TACTIVATE),
+					new_pa_tactivate);
+	if (ret) {
+		dev_err(hba->dev, "%s: pa_tactivate set err ", __func__);
+		goto out;
+	}
+
+	dev_err(hba->dev, "%s: %d,%d,%d,%d",
+					__func__, new_peer_pa_tactivate,
+					peer_granularity, new_pa_tactivate, granularity);
+	out:
+	return ret;
+}
+#endif
 
 static int ufs_sprd_pwr_change_notify(struct ufs_hba *hba,
 				enum ufs_notify_change_status status,
@@ -754,7 +942,7 @@ static void ufs_sprd_hibern8_notify(struct ufs_hba *hba,
 		}
 
 		if (cmd == UIC_CMD_DME_HIBER_EXIT) {
-			regmap_update_bits(host->ufsdev_refclk_en.regmap,
+			/****regmap_update_bits(host->ufsdev_refclk_en.regmap,
 					   host->ufsdev_refclk_en.reg,
 					   host->ufsdev_refclk_en.mask,
 					   host->ufsdev_refclk_en.mask);
@@ -762,7 +950,7 @@ static void ufs_sprd_hibern8_notify(struct ufs_hba *hba,
 			regmap_update_bits(host->usb31pllv_ref2mphy_en.regmap,
 					   host->usb31pllv_ref2mphy_en.reg,
 					   host->usb31pllv_ref2mphy_en.mask,
-					   host->usb31pllv_ref2mphy_en.mask);
+					   host->usb31pllv_ref2mphy_en.mask);*******/
 			clk_set_parent(host->hclk, host->hclk_source);
 			ufshcd_writel(hba, 0x100, REG_HCLKDIV);
 		}
@@ -776,7 +964,7 @@ static void ufs_sprd_hibern8_notify(struct ufs_hba *hba,
 			spin_unlock_irqrestore(hba->host->host_lock, flags);
 		}
 
-		if (cmd == UIC_CMD_DME_HIBER_ENTER) {
+		/*if (cmd == UIC_CMD_DME_HIBER_ENTER) {
 			regmap_update_bits(host->ufsdev_refclk_en.regmap,
 					   host->ufsdev_refclk_en.reg,
 					   host->ufsdev_refclk_en.mask,
@@ -787,7 +975,7 @@ static void ufs_sprd_hibern8_notify(struct ufs_hba *hba,
 					   host->usb31pllv_ref2mphy_en.mask,
 					   0);
 			mdelay(2);
-		}
+		}******/
 		break;
 	default:
 		break;
@@ -834,7 +1022,7 @@ static inline int ufs_sprd_read_geometry_desc_param(struct ufs_hba *hba,
 #define SEC_PROTOCOL_CMD_SIZE 12
 #define SEC_PROTOCOL_RETRIES 3
 #define SEC_PROTOCOL_RETRIES_ON_RESET 10
-#define SEC_PROTOCOL_TIMEOUT msecs_to_jiffies(1000)
+#define SEC_PROTOCOL_TIMEOUT msecs_to_jiffies(3000)
 
 static int ufs_sprd_rpmb_security_out(struct scsi_device *sdev,
 				      struct rpmb_frame *frames, u32 cnt)
@@ -1083,6 +1271,97 @@ static int ufs_sprd_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 	return 0;
 }
 
+#ifndef CONFIG_HW_CK1
+static int ufs_sprd_setup_clocks(struct ufs_hba *hba, bool on,
+				 enum ufs_notify_change_status status)
+{
+	int err = 0;
+	struct ufs_sprd_host *host = ufshcd_get_variant(hba);
+
+	switch (status) {
+	case PRE_CHANGE:
+		if ((host == NULL) || !ufshcd_is_link_hibern8(hba))
+			return err;
+
+		/* synopsys spec requires that refclk must be opened before cfg_eb */
+		if (on == true) {
+			regmap_update_bits(host->ufsdev_refclk_en.regmap,
+					   host->ufsdev_refclk_en.reg,
+					   host->ufsdev_refclk_en.mask,
+					   host->ufsdev_refclk_en.mask);
+
+			regmap_update_bits(host->usb31pllv_ref2mphy_en.regmap,
+					   host->usb31pllv_ref2mphy_en.reg,
+					   host->usb31pllv_ref2mphy_en.mask,
+					   host->usb31pllv_ref2mphy_en.mask);
+		} else {
+			usleep_range(100, 110);
+			regmap_update_bits(host->ufsdev_refclk_en.regmap,
+					   host->ufsdev_refclk_en.reg,
+					   host->ufsdev_refclk_en.mask,
+					   0);
+
+			regmap_update_bits(host->usb31pllv_ref2mphy_en.regmap,
+					   host->usb31pllv_ref2mphy_en.reg,
+					   host->usb31pllv_ref2mphy_en.mask,
+					   0);
+			mdelay(2);
+		}
+		break;
+	case POST_CHANGE:
+		break;
+	default:
+		break;
+	}
+
+	return err;
+}
+#else
+static int ufs_sprd_setup_clocks(struct ufs_hba *hba, bool on,
+						 enum ufs_notify_change_status status)
+{
+	int err = 0;
+	struct ufs_sprd_host *host = ufshcd_get_variant(hba);
+
+	switch (status) {
+	case PRE_CHANGE:
+		/* synopsys spec requires that refclk must be opened before cfg_eb */
+		if ((host != NULL) && ufshcd_is_link_hibern8(hba) && (on == true)) {
+			regmap_update_bits(host->ufsdev_refclk_en.regmap,
+					host->ufsdev_refclk_en.reg,
+					host->ufsdev_refclk_en.mask,
+					host->ufsdev_refclk_en.mask);
+
+			regmap_update_bits(host->usb31pllv_ref2mphy_en.regmap,
+					host->usb31pllv_ref2mphy_en.reg,
+					host->usb31pllv_ref2mphy_en.mask,
+					host->usb31pllv_ref2mphy_en.mask);
+		}
+
+		if ((host != NULL) && ufshcd_is_link_hibern8(hba) && (on == false)) {
+			usleep_range(100, 110);
+			regmap_update_bits(host->ufsdev_refclk_en.regmap,
+					host->ufsdev_refclk_en.reg,
+					host->ufsdev_refclk_en.mask,
+					0);
+
+			regmap_update_bits(host->usb31pllv_ref2mphy_en.regmap,
+					host->usb31pllv_ref2mphy_en.reg,
+					host->usb31pllv_ref2mphy_en.mask,
+					0);
+			mdelay(2);
+		}
+			break;
+		case POST_CHANGE:
+			break;
+		default:
+			break;
+	}
+
+	return err;
+}
+#endif
+
 /*
  * struct ufs_hba_sprd_vops - UFS sprd specific variant operations
  *
@@ -1094,6 +1373,7 @@ static struct ufs_hba_variant_ops ufs_hba_sprd_vops = {
 	.init = ufs_sprd_init,
 	.exit = ufs_sprd_exit,
 	.get_ufs_hci_version = ufs_sprd_get_ufs_hci_version,
+	.setup_clocks = ufs_sprd_setup_clocks,
 	.hce_enable_notify = ufs_sprd_hce_enable_notify,
 	.pwr_change_notify = ufs_sprd_pwr_change_notify,
 	.phy_initialization = ufs_sprd_phy_init,

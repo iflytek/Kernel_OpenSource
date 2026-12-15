@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2020 Unisoc Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #include <drm/drm_vblank.h>
@@ -1049,7 +1050,11 @@ static const u32 primary_fmts[] = {
 static void dpu_capability(struct dpu_context *ctx,
 			struct sprd_crtc_capability *cap)
 {
+#ifdef CONFIG_LCM_REDUCE_DPU_UNDERFLOW_CONTROL
+	cap->max_layers = 3;
+#else
 	cap->max_layers = 6;
+#endif
 	cap->fmts_ptr = primary_fmts;
 	cap->fmts_cnt = ARRAY_SIZE(primary_fmts);
 }

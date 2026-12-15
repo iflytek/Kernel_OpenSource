@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2020 Spreadtrum Communications Inc.
+ * Copyright (C) 2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -279,8 +280,10 @@ static int sprd_hsphy_init(struct usb_phy *x)
 
 	/* usb enable */
 	reg = msk = MASK_AON_APB_OTG_UTMI_EB;
+	dev_info(x->dev, "%s set REG_AON_APB_APB_EB1 0x%x\n", __func__, reg);
 	regmap_update_bits(phy->hsphy_glb,
 		REG_AON_APB_APB_EB1, msk, reg);
+	dev_info(x->dev, "%s set REG_AON_APB_APB_EB1 finished\n", __func__);
 
 	reg = msk = MASK_AON_APB_CGM_OTG_REF_EN |
 		MASK_AON_APB_CGM_DPHY_REF_EN;
@@ -755,7 +758,9 @@ static int sprd_hsphy_probe(struct platform_device *pdev)
 
 	/* enable usb module */
 	reg = msk = (MASK_AON_APB_OTG_UTMI_EB | MASK_AON_APB_ANA_EB);
+	dev_info(x->dev, "%s set REG_AON_APB_APB_EB1 0x%x\n", __func__, reg);
 	regmap_update_bits(phy->hsphy_glb, REG_AON_APB_APB_EB1, msk, reg);
+	dev_info(x->dev, "%s set REG_AON_APB_APB_EB1 finished\n", __func__);
 
 	reg = msk = MASK_AON_APB_CGM_OTG_REF_EN | MASK_AON_APB_CGM_DPHY_REF_EN;
 	regmap_update_bits(phy->hsphy_glb, REG_AON_APB_CGM_REG1, msk, reg);

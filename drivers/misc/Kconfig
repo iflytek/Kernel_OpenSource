@@ -507,6 +507,11 @@ config SPRD_SOCID
 	help
 	  provoid a driver to get soc id.
 
+config STSPIN220
+    tristate "STSPIN220 support"
+    help
+      Stepping Motor driver for stspin220.
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"
@@ -523,4 +528,6 @@ source "drivers/misc/ocxl/Kconfig"
 source "drivers/misc/cardreader/Kconfig"
 source "drivers/misc/habanalabs/Kconfig"
 source "drivers/misc/vibrator/Kconfig"
+source "drivers/misc/vi5300/Kconfig"
+source "drivers/misc/nds03/Kconfig"
 endmenu

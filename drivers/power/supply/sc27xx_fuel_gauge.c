@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 // Copyright (C) 2018 Spreadtrum Communications Inc.
+// Copyright (C) 2023-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
 
 #include <linux/gpio/consumer.h>
 #include <linux/iio/consumer.h>
@@ -2526,7 +2527,9 @@ static int sc27xx_fgu_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN:
 		val->intval = data->total_mah * 1000;
 		break;
-
+	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+		val->intval = data->design_mah * 1000;
+		break;
 	case POWER_SUPPLY_PROP_CYCLE_COUNT:
 		val->intval = data->charge_cycle;
 		break;
@@ -4546,6 +4549,24 @@ disable_fgu:
 	return ret;
 }
 
+static bool is_cali_or_test_mode(void)
+{
+	struct device_node *cmdline_node;
+	const char *cmd_line;
+	int ret;
+
+	cmdline_node = of_find_node_by_path("/chosen");
+	ret = of_property_read_string(cmdline_node, "bootargs", &cmd_line);
+	if (ret)
+		return false;
+
+	if (strstr(cmd_line, "androidboot.mode=cali") ||
+	    strstr(cmd_line, "androidboot.mode=autotest"))
+		return true;
+
+	return false;
+}
+
 static int sc27xx_fgu_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -4553,10 +4574,20 @@ static int sc27xx_fgu_probe(struct platform_device *pdev)
 	struct power_supply_config fgu_cfg = { };
 	struct sc27xx_fgu_data *data;
 	int ret, irq;
+	char *dev_status = NULL;
 
 	if (!np || !dev) {
 		pr_err("%s:line%d: NULL pointer!!!\n", __func__, __LINE__);
 		return -EINVAL;
+	}
+
+	ret = device_property_read_string(dev, "status", (const char**)&dev_status);
+	if (0 == ret) {
+		/** determine whether the status is "disabled", and if so, do not probe this driver.*/
+		if (0 == strcmp(dev_status, "disabled")) {
+			dev_info(dev, "%s, dts status is disabled, just ignore\n", __func__);
+			return -EINVAL;
+		}
 	}
 
 	data = devm_kzalloc(dev, sizeof(*data), GFP_KERNEL);
@@ -4737,7 +4768,8 @@ static int sc27xx_fgu_probe(struct platform_device *pdev)
 	}
 
 	device_init_wakeup(dev, true);
-	pm_wakeup_event(data->dev, SC27XX_FGU_TRACK_WAKE_UP_MS);
+	if (!is_cali_or_test_mode())
+		pm_wakeup_event(data->dev, SC27XX_FGU_TRACK_WAKE_UP_MS);
 
 	if (!data->track.cap_tracking || !data->track.end_vol || !data->track.end_cur) {
 		dev_warn(dev, "Not support fgu track. cap_tracking = %d, end_vol = %d, end_cur = %d\n",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (C) 2011 Samsung Electronics Co., Ltd.
+ * Copyright (C) 2024-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  * MyungJoo Ham <myungjoo.ham@samsung.com>
  *
  * This driver enables to monitor battery health and control charger
@@ -32,6 +33,17 @@
 #include <linux/workqueue.h>
 #include <linux/usb/sprd_tcpm.h>
 #include <linux/usb/sprd_pd.h>
+
+/* Module parameters. */
+static int cp_log_en = 0;
+module_param_named(cp_log_en, cp_log_en, int, 0644);
+MODULE_PARM_DESC(cp_log_en, "Set to one to enable debugging messages of cp.");
+
+#define cp_dbg(fmt, arg...)	\
+	{	\
+		if (cp_log_en)	\
+			pr_info("charger-manager: cp_info, " fmt, ##arg);	\
+	}
 
 /*
  * Default temperature threshold for charging.
@@ -195,6 +207,70 @@ static void cm_update_charger_type_status(struct charger_manager *cm);
 static int cm_manager_get_jeita_status(struct charger_manager *cm, int cur_temp);
 static bool cm_charger_is_support_fchg(struct charger_manager *cm);
 static int cm_get_battery_temperature(struct charger_manager *cm, int *temp);
+static void cm_vote_property(struct charger_manager *cm, int target_val,
+                             const char **name, enum power_supply_property psp);
+static void cm_check_target_vbat(struct charger_manager *cm);
+
+static int cm_check_alt_charger_psy_ready_status(struct charger_manager *cm)
+{
+	struct charger_desc *desc = cm->desc;
+	struct power_supply *psy;
+	int i;
+
+	if (!desc->psy_charger_stat || !desc->psy_alt_charger_adpt_stat) {
+		dev_err(cm->dev, "%s, chargeIC not exit\n", __func__);
+		return 0;
+	}
+
+	psy = power_supply_get_by_name(desc->psy_charger_stat[0]);
+	if (psy) {
+		dev_info(cm->dev, "%s, find preferred chargeIC \"%s\"\n",
+			 __func__, desc->psy_charger_stat[0]);
+		goto done;
+	}
+
+	for (i = 0; desc->psy_alt_charger_adpt_stat[i]; i++) {
+		psy = power_supply_get_by_name(desc->psy_alt_charger_adpt_stat[i]);
+		if (!psy) {
+			dev_warn(cm->dev, "%s, cannot find alt chargeIC \"%s\"\n",
+				 __func__, desc->psy_alt_charger_adpt_stat[i]);
+		} else {
+			dev_info(cm->dev, "%s, find alt chargeIC \"%s\"\n",
+				 __func__, desc->psy_alt_charger_adpt_stat[i]);
+			desc->psy_charger_stat[0] = desc->psy_alt_charger_adpt_stat[i];
+			goto done;
+		}
+	}
+
+	if (i == desc->alt_charger_nums) {
+		dev_err(cm->dev, "%s, cannot find all chargeIC\n", __func__);
+		return -EPROBE_DEFER;
+	}
+
+done:
+	power_supply_put(psy);
+	return 0;
+}
+
+static int cm_check_charger_psy_ready_status(struct charger_manager *cm)
+{
+	struct charger_desc *desc = cm->desc;
+	struct power_supply *psy;
+	int i;
+
+	/* Check if charger's supplies are present at probe */
+	for (i = 0; desc->psy_charger_stat[i]; i++) {
+		psy = power_supply_get_by_name(desc->psy_charger_stat[i]);
+		if (!psy) {
+			dev_err(cm->dev, "Cannot find power supply \"%s\"\n",
+				desc->psy_charger_stat[i]);
+			return -EPROBE_DEFER;
+		}
+		power_supply_put(psy);
+	}
+
+	return 0;
+}
 
 static void cm_cap_remap_init_boundary(struct charger_desc *desc, int index, struct device *dev)
 {
@@ -1392,6 +1468,7 @@ static bool cm_primary_charger_enable(struct charger_manager *cm, bool enable)
 	union power_supply_propval val;
 	struct power_supply *psy;
 	int ret;
+	struct cm_charge_pump_status *cp = &cm->desc->cp;
 
 	if (!cm->desc->psy_charger_stat || !cm->desc->psy_charger_stat[0])
 		return false;
@@ -1412,6 +1489,7 @@ static bool cm_primary_charger_enable(struct charger_manager *cm, bool enable)
 		return false;
 	}
 
+	cp->sw_charge_status = enable;	//for dcdc + cp, sign dcdc enabled
 	return true;
 }
 
@@ -1435,6 +1513,8 @@ static bool is_full_charged(struct charger_manager *cm)
 	fuel_gauge = power_supply_get_by_name(cm->desc->psy_fuel_gauge);
 	if (!fuel_gauge)
 		return false;
+
+	mutex_lock(&cm->desc->charge_status_mtx);
 
 	if (desc->fullbatt_full_capacity > 0) {
 		val.intval = 0;
@@ -1516,6 +1596,7 @@ static bool is_full_charged(struct charger_manager *cm)
 
 out:
 	power_supply_put(fuel_gauge);
+	mutex_unlock(&cm->desc->charge_status_mtx);
 	return is_full;
 }
 
@@ -1540,6 +1621,28 @@ static bool is_polling_required(struct charger_manager *cm)
 	}
 
 	return false;
+}
+
+static void cm_check_bat_lmt(struct charger_manager *cm, int cur_jeita_status)
+{
+	struct cm_jeita_info *jeita_info = &cm->desc->jeita_info;
+	struct cm_charge_pump_status *cp = &cm->desc->cp;
+	struct charger_desc *desc = cm->desc;
+
+	if (cur_jeita_status > desc->jeita_tab_size ||
+	    jeita_info->jeita_status > desc->jeita_tab_size) {
+		dev_info(cm->dev, "current-last jeita status: %d-%d  error\n",
+			 cur_jeita_status, jeita_info->jeita_status);
+		return;
+	}
+
+	if (cp->sw_ovp_flag &&
+	    desc->jeita_tab[cur_jeita_status].term_volt >
+	    desc->jeita_tab[jeita_info->jeita_status].term_volt)
+		cp->sw_ovp_flag = false;
+
+	dev_info(cm->dev, "%s, current-last jeita status: %d-%d  sw_ovp_flag = %d\n",
+		 __func__, cur_jeita_status, jeita_info->jeita_status, cp->sw_ovp_flag);
 }
 
 static bool cm_update_current_jeita_status(struct charger_manager *cm)
@@ -1576,6 +1679,7 @@ static bool cm_update_current_jeita_status(struct charger_manager *cm)
 			dev_info(cm->dev, "current-last jeita status: %s %d-%d, temperature: %d\n",
 				 __func__, cur_jeita_status, jeita_info->jeita_status,
 				 desc->temperature);
+		cm_check_bat_lmt(cm, cur_jeita_status);
 		jeita_info->jeita_status = cur_jeita_status;
 		jeita_info->jeita_temperature = desc->temperature;
 		is_normal = cm_manager_adjust_current(cm, jeita_info->jeita_status);
@@ -1707,6 +1811,10 @@ static void cm_update_charge_info(struct charger_manager *cm, int cmd)
 		if (desc->cp.cp_running && !desc->cp.recovery) {
 			desc->charge_limit_cur = desc->cur.flash_cur;
 			desc->input_limit_cur = desc->cur.flash_limit;
+			desc->switch_charge_max_ibat = desc->cur.switch_charge_max_ibat;
+			desc->switch_charge_max_ibus = desc->cur.switch_charge_max_ibus;
+			desc->cp_charge_max_ibat = desc->cur.cp_charge_max_ibat;
+			desc->cp_charge_max_ibus = desc->cur.cp_charge_max_ibus;
 			thm_info->adapter_default_charge_vol = 11;
 			if (desc->jeita_size[SPRD_BATTERY_JEITA_FLASH]) {
 				desc->jeita_tab = desc->jeita_tab_array[SPRD_BATTERY_JEITA_FLASH];
@@ -1790,13 +1898,13 @@ static void cm_update_charge_info(struct charger_manager *cm, int cmd)
 		thm_info->thm_adjust_cur = (int)(thm_info->thm_pwr /
 			thm_info->adapter_default_charge_vol) * 1000;
 
-	dev_info(cm->dev, "%s, chgr type= %d, fchg_en= %d, cp_running= %d, cp_recovery= %d, max chg_lmt_cur= %duA, max inpt_lmt_cur= %duA, max chg_volt= %duV, chg_volt_drop= %d, adapter_chg_volt= %dmV, thm_cur= %d, chg_info_cmd= 0x%x, jeita_size= %d, jeita_changed= %d, force_jeita_status= %d\n",
+	dev_info(cm->dev, "%s, chgr type= %d, fchg_en= %d, cp_running= %d, cp_recovery= %d, max chg_lmt_cur= %duA, max inpt_lmt_cur= %duA, max chg_volt= %duV, chg_volt_drop= %d, adapter_chg_volt= %dmV, thm_cur= %d, chg_info_cmd= 0x%x, jeita_size= %d, jeita_changed= %d, force_jeita_status= %d, desc->switch_charge_max_ibat = %d\n",
 		 __func__, desc->charger_type, desc->enable_fast_charge, desc->cp.cp_running,
 		 desc->cp.recovery, desc->charge_limit_cur, desc->input_limit_cur,
 		 desc->charge_voltage_max, desc->charge_voltage_drop,
 		 thm_info->adapter_default_charge_vol * 1000, thm_info->thm_adjust_cur, cmd,
 		 desc->jeita_tab_size, desc->jeita_info.jeita_changed,
-		 desc->force_jeita_status);
+		 desc->force_jeita_status, desc->switch_charge_max_ibat);
 
 	if (!cm->cm_charge_vote || !cm->cm_charge_vote->vote) {
 		dev_err(cm->dev, "%s: cm_charge_vote is null\n", __func__);
@@ -1834,6 +1942,22 @@ static void cm_update_charge_info(struct charger_manager *cm, int cmd)
 		cm_update_current_jeita_status(cm);
 		if (cm->charging_status & (CM_CHARGE_TEMP_OVERHEAT | CM_CHARGE_TEMP_COLD))
 			mod_delayed_work(cm_wq, &cm_monitor_work, 0);
+	}
+
+	if (cm->desc->pps_with_dcdc && (cmd & CM_CHARGE_INFO_MULTI_CHG_LIMIT)) {
+		/** reset ibat, ibus, terminal charge vol of dcdc when cp is taper done*/
+		cm_vote_property(cm, desc->cp.cp_target_vbat,
+			cm->desc->psy_charger_stat, POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX);
+
+		cm->cm_charge_vote->vote(cm->cm_charge_vote, true,
+			SPRD_VOTE_TYPE_IBAT,
+			SPRD_VOTE_TYPE_IBAT_ID_MULTI_CHG,
+			SPRD_VOTE_CMD_MIN, min(desc->switch_charge_max_ibat, desc->charge_limit_cur), cm);
+
+		cm->cm_charge_vote->vote(cm->cm_charge_vote, true,
+			SPRD_VOTE_TYPE_IBUS,
+			SPRD_VOTE_TYPE_IBUS_ID_MULTI_CHG,
+			SPRD_VOTE_CMD_MIN, desc->input_limit_cur, cm);
 	}
 }
 
@@ -1894,11 +2018,20 @@ static void cm_sprd_vote_callback(struct sprd_vote *vote_gov, int vote_type,
 				 POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT);
 		break;
 	case SPRD_VOTE_TYPE_CCCV:
-		psy_charger_name = cm->desc->psy_charger_stat;
-		if (cm->desc->cp.cp_running)
+		if (cm->desc->cp.cp_running) {
 			psy_charger_name = cm->desc->psy_cp_stat;
-		cm_vote_property(cm, value, psy_charger_name,
+			cm_vote_property(cm, value, psy_charger_name,
 				 POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX);
+			if (cm->desc->pps_with_dcdc) {
+				psy_charger_name = cm->desc->psy_charger_stat;
+				cm_vote_property(cm, value, psy_charger_name,
+					POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX);
+			}
+		} else {
+			psy_charger_name = cm->desc->psy_charger_stat;
+			cm_vote_property(cm, value, psy_charger_name,
+				POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX);
+		}
 		break;
 	default:
 		dev_err(cm->dev, "vote_gov: vote_type[%d] error!!!\n", vote_type);
@@ -2030,6 +2163,7 @@ static int cm_adjust_fchg_voltage(struct charger_manager *cm, int vol)
 	return ret;
 }
 
+#define PPS_DEFAULT_ADAPTER_VOL	11
 static bool cm_is_reach_fchg_threshold(struct charger_manager *cm)
 {
 	int batt_ocv, batt_uA, fchg_ocv_threshold, thm_cur;
@@ -2064,14 +2198,48 @@ static bool cm_is_reach_fchg_threshold(struct charger_manager *cm)
 	if (cm->desc->thm_info.thm_adjust_cur > 0)
 		thm_cur = cm->desc->thm_info.thm_adjust_cur;
 
+	dev_info(cm->dev, "%s, target_cur %d, thm_cur %d, batt_uA %d, batt_ocv %d, fchg_ocv_threshold %d\n",
+		 __func__, target_cur, thm_cur, batt_uA, batt_ocv, fchg_ocv_threshold);
+
+	/**
+	 * PPS_DEFAULT_ADAPTER_VOL 值是根据cm_update_charge_info中适配器类型为
+	 * CM_CHARGER_TYPE_ADAPTIVE时直接写死了adapter_default_charge_vol为11
+	 * 来设置的，在充电泵运行时用来计算限制电流，当前充电泵未运行时为5，所
+	 * 以这里直接以充电泵运行时的值来算
+	 **/
+	if (cm->desc->thm_info.thm_pwr) {
+		if (cm->desc->fast_charger_type == CM_CHARGER_TYPE_ADAPTIVE &&
+		    ((int)cm->desc->thm_info.thm_pwr * 1000 / PPS_DEFAULT_ADAPTER_VOL) <
+		    CM_FAST_CHARGE_ENABLE_THERMAL_CURRENT) {
+			dev_info(cm->dev, "%s, thm_pwr %d is too small for pps, return false\n",
+				__func__, cm->desc->thm_info.thm_pwr);
+			return false;
+		}
+	}
+
+	if (cm->desc->fast_charger_type == CM_CHARGER_TYPE_ADAPTIVE) {
+		cm_check_target_vbat(cm);
+		if (cm->desc->pps_reach_drop >= 0 &&
+		    batt_ocv >= cm->desc->cp.cp_target_vbat - cm->desc->pps_reach_drop - 25000) {
+			dev_info(cm->dev, "%s, vbat %d is too high for pps(%d - 25000), return false\n",
+				 __func__, batt_ocv,
+				 cm->desc->cp.cp_target_vbat - cm->desc->pps_reach_drop);
+			return false;
+		}
+	}
+
 	if (target_cur >= CM_FAST_CHARGE_ENABLE_CURRENT &&
 	    thm_cur >= CM_FAST_CHARGE_ENABLE_THERMAL_CURRENT &&
 	    batt_ocv >= CM_FAST_CHARGE_START_VOLTAGE_LTHRESHOLD &&
-	    batt_ocv < fchg_ocv_threshold)
+	    batt_ocv < fchg_ocv_threshold) {
+		dev_dbg(cm->dev, "%s, is reached reason 1\n", __func__);
 		return true;
+	}
 	else if (batt_ocv >= CM_FAST_CHARGE_START_VOLTAGE_LTHRESHOLD &&
-		 batt_uA >= CM_FAST_CHARGE_ENABLE_CURRENT)
+		 batt_uA >= CM_FAST_CHARGE_ENABLE_CURRENT) {
+		dev_dbg(cm->dev, "%s, is reached reason 2\n", __func__);
 		return true;
+	}
 
 	return false;
 }
@@ -2879,6 +3047,17 @@ static void cm_check_cp_fault_status(struct charger_manager *cm)
 			cp->alm.bus_therm_alarm = !!(val.intval & CM_CHARGER_BUS_THERM_ALARM_MASK);
 			cp->alm.die_therm_alarm = !!(val.intval & CM_CHARGER_DIE_THERM_ALARM_MASK);
 			cp->alm.bat_ucp_alarm = !!(val.intval & CM_CHARGER_BAT_UCP_ALARM_MASK);
+
+			dev_info(cm->dev, "%s, cp_fault = [bat_ovp_fault: %d, bat_ocp_fault: %d, bus_ovp_fault: %d, "
+				 "bus_ocp_fault: %d, bat_therm_fault: %d, bus_therm_fault: %d, die_therm_fault: %d]\n",
+				 __func__, cp->flt.bat_ovp_fault, cp->flt.bat_ocp_fault,
+				 cp->flt.bus_ovp_fault, cp->flt.bus_ocp_fault,
+				 cp->flt.bat_therm_fault, cp->flt.bus_therm_fault, cp->flt.die_therm_fault);
+			dev_dbg(cm->dev, "%s, cp_alarm = [bat_ovp_alarm:%d, bat_ocp_alarm:%d, bus_ovp_alarm:%d, "
+				"bus_ocp_alarm:%d, bat_therm_alarm:%d, bus_therm_alarm:%d, die_therm_alarm:%d, "
+				"bat_ucp_alarm:%d]\n", __func__, cp->alm.bat_ovp_alarm, cp->alm.bat_ocp_alarm,
+				cp->alm.bus_ovp_alarm, cp->alm.bus_ocp_alarm, cp->alm.bat_therm_alarm,
+				cp->alm.bus_therm_alarm, cp->alm.die_therm_alarm, cp->alm.bat_ucp_alarm);
 		} else {
 			dev_err(cm->dev, "failed to get fault status of  %s, ret = %d\n",
 				cm->desc->psy_cp_stat[i], ret);
@@ -2889,6 +3068,7 @@ static void cm_check_cp_fault_status(struct charger_manager *cm)
 static void cm_update_cp_charger_status(struct charger_manager *cm)
 {
 	struct cm_charge_pump_status *cp = &cm->desc->cp;
+	int ret = 0;
 
 	cp->ibus_uA = 0;
 	cp->vbat_uV = 0;
@@ -2901,7 +3081,13 @@ static void cm_update_cp_charger_status(struct charger_manager *cm)
 			dev_err(cm->dev, "get ibus current error.\n");
 		}
 
-		if (get_cp_vbat_uV(cm, &cp->vbat_uV)) {
+		if (cm->desc->pps_with_dcdc) {
+			ret = get_vbat_now_uV(cm, &cp->vbat_uV);
+		} else {
+			ret = get_cp_vbat_uV(cm, &cp->vbat_uV);
+		}
+		//if (get_cp_vbat_uV(cm, &cp->vbat_uV)) {
+		if (ret) {
 			cp->vbat_uV = 0;
 			dev_err(cm->dev, "get vbatt error.\n");
 		}
@@ -2911,7 +3097,13 @@ static void cm_update_cp_charger_status(struct charger_manager *cm)
 			dev_err(cm->dev, "get vbus error.\n");
 		}
 
-		if (get_cp_ibat_uA(cm, &cp->ibat_uA)) {
+		if (cm->desc->pps_with_dcdc) {
+			ret = get_ibat_now_uA(cm, &cp->ibat_uA);
+		} else {
+			ret = get_cp_ibat_uA(cm, &cp->ibat_uA);
+		}
+		//if (get_cp_ibat_uA(cm, &cp->ibat_uA)) {
+		if (ret) {
 			cp->ibat_uA = 0;
 			dev_err(cm->dev, "get vbatt error.\n");
 		}
@@ -2940,8 +3132,8 @@ static void cm_update_cp_charger_status(struct charger_manager *cm)
 	}
 
 	dev_dbg(cm->dev, " %s,  %s, batt_uV = %duV, vbus_uV = %duV, batt_uA = %duA, ibus_uA = %duA\n",
-	       __func__, (cp->cp_running ? "charge pump" : "Primary charger"),
-	       cp->vbat_uV, cp->vbus_uV, cp->ibat_uA, cp->ibus_uA);
+		__func__, (cp->cp_running ? "charge pump" : "Primary charger"),
+		cp->vbat_uV, cp->vbus_uV, cp->ibat_uA, cp->ibus_uA);
 }
 
 static void cm_cp_check_vbus_status(struct charger_manager *cm)
@@ -2997,9 +3189,9 @@ static void cm_check_target_ibus(struct charger_manager *cm)
 
 	cp->cp_target_ibus = target_ibus;
 
-	dev_dbg(cm->dev, "%s, adp_max_ibus = %d, cp_max_ibus = %d, thm_cur = %d, target_ibus = %d\n",
-	       __func__, cp->adapter_max_ibus, cp->cp_max_ibus,
-	       cm->desc->thm_info.thm_adjust_cur, cp->cp_target_ibus);
+	cp_dbg("%s, adp_max_ibus = %d, cp_max_ibus = %d, thm_cur = %d, target_ibus = %d\n",
+		 __func__, cp->adapter_max_ibus, cp->cp_max_ibus,
+		 cm->desc->thm_info.thm_adjust_cur, cp->cp_target_ibus);
 }
 
 static void cm_check_target_vbus(struct charger_manager *cm)
@@ -3010,7 +3202,7 @@ static void cm_check_target_vbus(struct charger_manager *cm)
 		cp->cp_target_vbus = min(cp->cp_target_vbus, cp->adapter_max_vbus);
 
 	dev_dbg(cm->dev, "%s, adp_max_vbus = %d, target_vbus = %d\n",
-	       __func__, cp->adapter_max_vbus, cp->cp_target_vbus);
+		__func__, cp->adapter_max_vbus, cp->cp_target_vbus);
 }
 
 static int cm_cp_vbat_step_algo(struct charger_manager *cm)
@@ -3020,12 +3212,19 @@ static int cm_cp_vbat_step_algo(struct charger_manager *cm)
 
 	delta_vbat_uV = cp->cp_target_vbat - cp->vbat_uV;
 
+	/** if vbat > target_vbat - pps_reach_drop, try decrease it */
+	if (cm->desc->pps_reach_drop > 0 && delta_vbat_uV > 0 &&
+	    cp->vbat_uV > 0 && delta_vbat_uV < cm->desc->pps_reach_drop)
+		return -CM_CP_VSTEP;
+
 	if (cp->vbat_uV > 0 && delta_vbat_uV > CM_CP_VBAT_STEP1)
 		vbat_step = CM_CP_VSTEP * 3;
 	else if (cp->vbat_uV > 0 && delta_vbat_uV > CM_CP_VBAT_STEP2)
 		vbat_step = CM_CP_VSTEP * 2;
 	else if (cp->vbat_uV > 0 && delta_vbat_uV > CM_CP_VBAT_STEP3)
 		vbat_step = CM_CP_VSTEP;
+	else if (cp->vbat_uV > 0 && delta_vbat_uV > CM_CP_VBAT_STEP3 / 2)
+		vbat_step = CM_CP_VSTEP / 2;
 	else if (cp->vbat_uV > 0 && delta_vbat_uV < 0)
 		vbat_step = -CM_CP_VSTEP * 2;
 
@@ -3076,6 +3275,12 @@ static int cm_cp_ibus_step_algo(struct charger_manager *cm)
 	int ibus_step = 0, delta_ibus_uA;
 
 	delta_ibus_uA = cp->cp_target_ibus - cp->ibus_uA;
+	if (cm->desc->pps_with_dcdc && cp->sw_charge_status) {
+		delta_ibus_uA -= cp->sw_charge_current / 2;
+		cp_dbg("%s, pps_with_dcdc, cp_target_ibus(%d), cp_ibus(%d), switch(%d), delta_ibus(%d)\n",
+			 __func__, cp->cp_target_ibus, cp->ibus_uA,
+			 cp->sw_charge_current / 2, delta_ibus_uA);
+	}
 
 	if (cp->ibus_uA > 0 && delta_ibus_uA > CM_CP_IBUS_STEP1)
 		ibus_step = CM_CP_VSTEP * 3;
@@ -3089,6 +3294,157 @@ static int cm_cp_ibus_step_algo(struct charger_manager *cm)
 	return ibus_step;
 }
 
+static int cm_cp_sw_alarm_step_algo(struct charger_manager *cm)
+{
+	struct cm_charge_pump_status *cp = &cm->desc->cp;
+
+	if (cp->ibus_uA > cm->desc->cm_cp_bus_ocp_alarm_threshold * 1000 ||
+	    cp->ibat_uA > cm->desc->cm_cp_bat_ocp_alarm_threshold * 1000 ||
+	    cp->vbus_uV > cm->desc->cm_cp_bus_ovp_alarm_threshold * 1000 ||
+	    cp->vbat_uV > cm->desc->cm_cp_bat_ovp_alarm_threshold * 1000)
+		return  -CM_CP_VSTEP * 2;
+	else
+		return CM_CP_VSTEP * 3;
+}
+
+#define SW_FC_CURRENT_STEP		(100 * 1000)
+#define CP_MIN_CHG_CUR			(550 * 1000)
+static void cm_sw_fast_charge_algo(struct charger_manager *cm)
+{
+	struct cm_charge_pump_status *cp = &cm->desc->cp;
+	int step_otp_charge = 0;
+	/* over-current protection */
+	int step_ocp_charge = 0;
+	/* over-voltage protection */
+	int step_ovp_charge = 0;
+	int charge_voltage;
+	int charge_current;
+	int sw_fc_steps = 1;
+	int steps;
+
+	if (!cp->sw_charge_status)
+		return;
+	/** decrease switch current only when cp bus current is arrive target min value*/
+	if (cp->ibat_uA > cp->cp_target_ibat &&
+	    cp->ibus_uA <= CP_MIN_CHG_CUR)
+		step_ocp_charge = -sw_fc_steps;
+	else if (cp->sw_charge_current < cm->desc->switch_charge_max_ibat)
+		step_ocp_charge = sw_fc_steps;
+
+	if (!cp->sw_ovp_flag && cp->vbat_uV >= cm->desc->cp.jeita_vbat)
+		cp->sw_ovp_flag = true;
+
+	if (cp->sw_ovp_flag) {
+		dev_info(cm->dev, "%s, have switch ovp_flag, jeita_vbat %d\n",
+			__func__, cm->desc->cp.jeita_vbat);
+		if (cp->vbat_uV >= cm->desc->cp.jeita_vbat &&
+		    cp->ibus_uA <= CP_MIN_CHG_CUR)
+			step_ovp_charge = -sw_fc_steps;
+		else
+			step_ovp_charge = 0;
+	} else if (cp->sw_charge_current < cm->desc->switch_charge_max_ibat)
+		step_ovp_charge = sw_fc_steps;
+
+	/** limit vbat donot over the target value*/
+	if (cm->desc->pps_reach_drop > 0 &&
+	    cp->ibus_uA <= CP_MIN_CHG_CUR &&
+	    cp->vbat_uV >= cp->cp_target_vbat - cm->desc->pps_reach_drop - 20000) {
+		step_ovp_charge = -sw_fc_steps;
+		dev_dbg(cm->dev, "%s, vbat is %d, try decrease\n", __func__, cp->vbat_uV);
+	}
+
+	charge_current = min(cp->sw_charge_current, cm->desc->switch_charge_max_ibat);
+
+	/** increase dcdc charge voltage(+200mV) when cp is runing*/
+	charge_voltage = cm->desc->cp.cp_target_vbat + 200 * 1000;
+	cm_vote_property(cm, charge_voltage,
+			 cm->desc->psy_charger_stat,
+			 POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX);
+
+	steps = min(step_ocp_charge, step_ovp_charge);
+	charge_current += steps * SW_FC_CURRENT_STEP;
+	cp_dbg(">>>>>>charge_current: %d\n", charge_current);
+
+	/** Limit switch charge current on
+	 * "sw_charge_term_current + SW_FC_CURRENT_STEP ~ switch_charge_max_ibat"
+	 * to avoid the current too low to switch charger terminate.
+	 **/
+	if ((cp->sw_charge_current >= SW_FC_CURRENT_STEP) &&
+	    (charge_current <= cm->desc->switch_charge_max_ibat) &&
+	    charge_current >= cm->desc->sw_charge_term_current + SW_FC_CURRENT_STEP) {
+		cp->sw_charge_current = charge_current;
+		if (steps == 1)
+			cm_primary_charger_enable(cm, true);
+
+		cm->cm_charge_vote->vote(cm->cm_charge_vote, true,
+					 SPRD_VOTE_TYPE_IBAT,
+					 SPRD_VOTE_TYPE_IBAT_ID_MULTI_CHG,
+					 SPRD_VOTE_CMD_MIN, cp->sw_charge_current, cm);
+
+		cp_dbg(">>>>>>final sw_charge_current: %d\n", cp->sw_charge_current);
+	} else {
+		if (charge_current < SW_FC_CURRENT_STEP)
+			cm_primary_charger_enable(cm, false);
+	}
+
+	cp_dbg("\n>>>>>>>fast_charge_algo:step: %d\n"
+		 ">>>>>> step_otp_charge: %d\n"
+		 ">>>>>>>step_ocp_charge: %d\n"
+		 ">>>>>>>step_ovp_charge: %d\n"
+		 ">>>>>>>sw_charge_status: %d\n",
+		 steps,
+		 step_otp_charge,
+		 step_ocp_charge,
+		 step_ovp_charge,
+		 cp->sw_charge_status);
+}
+
+static void cm_check_target_ibat(struct charger_manager *cm)
+{
+	struct cm_charge_pump_status *cp = &cm->desc->cp;
+	int target_ibat;
+
+	target_ibat = cp->cp_max_ibat;
+
+	if (cp->jeita_ibat > 0)
+		target_ibat = min(target_ibat, cp->jeita_ibat);
+
+	//if (cp->step_chg_ibat > 0)
+	//    target_ibat = min(target_ibat, cp->step_chg_ibat);
+
+	cp->cp_target_ibat = target_ibat;
+
+	cp_dbg("%s, cp_max_ibat = %d, jeita_ibat = %d, target_ibat = %d\n",
+		 __func__, cp->cp_max_ibat, cp->jeita_ibat, cp->cp_target_ibat);
+}
+
+static void cm_check_target_vbat(struct charger_manager *cm) {
+	struct cm_charge_pump_status *cp = &cm->desc->cp;
+	int target_vbat = 0;
+
+	/** set cp_target_vbat to be minimum of cp_target_vbat and
+	 * jeita_vbat, because of the jeita_vbat may less than
+	 * constant_charge_voltage_max_uv and current cp_target_vbat
+	 * when low temperature and high temperature
+	 **/
+	if (!cm->desc->ir_comp.rc) {
+		dev_dbg(cm->dev, "%s, havenot ir_cmp.rc, target vbat default constant_charge_voltage_max_uv",
+			__func__);
+		target_vbat = cm->desc->constant_charge_voltage_max_uv;
+	} else {
+		/** if cm->desc->ir_comp.rc had defined,
+		 * cp->cp_target_vbat will be update by
+		 * cm_ir_compensation
+		 **/
+		target_vbat = cp->cp_target_vbat;
+	}
+
+	if (cp->jeita_vbat > 0)
+		target_vbat = min(target_vbat, cp->jeita_vbat);
+
+	cp->cp_target_vbat = target_vbat;
+}
+
 static bool cm_cp_tune_algo(struct charger_manager *cm)
 {
 	struct cm_charge_pump_status *cp = &cm->desc->cp;
@@ -3099,9 +3455,15 @@ static bool cm_cp_tune_algo(struct charger_manager *cm)
 	int ibus_step = 0;
 	int alarm_step = 0;
 	bool is_taper_done = false;
+	int sw_alarm_step = CM_CP_VSTEP * 3;        //default to max step 2000*3
+
+	/** check target vbat */
+	cm_check_target_vbat(cm);
 
 	/* check taper done*/
-	if (cp->vbat_uV >= cp->cp_target_vbat - 50000) {
+	if (cp->vbat_uV >= cp->cp_target_vbat - 50000 ||
+	    (cm->desc->pps_reach_drop > 0 &&
+	     cp->vbat_uV > cp->cp_target_vbat - cm->desc->pps_reach_drop - 20000)) {
 		if (cp->ibat_uA < cp->cp_taper_current) {
 			if (cp->cp_taper_trigger_cnt++ > 5) {
 				is_taper_done = true;
@@ -3113,10 +3475,32 @@ static bool cm_cp_tune_algo(struct charger_manager *cm)
 		}
 	}
 
+	if (cm->desc->pps_with_dcdc) {
+		if (cp->cp_target_ibat >= (CP_MIN_CHG_CUR + cm->desc->switch_charge_max_ibat)) {
+			if (!cp->sw_charge_status) {
+				dev_info(cm->dev, "%s, target ibat %d when pps_with_dcdc, try enable dcdc\n",
+					 __func__, cp->cp_target_ibat);
+				cm_primary_charger_enable(cm, true);
+				/** initial current of dcdc set to the 1/2 of switch_charge_max_ibat
+				 * to avoid excessive changes.*/
+				cp->sw_charge_current = cm->desc->switch_charge_max_ibat / 2;
+			}
+		} else if (cp->sw_charge_status) {
+			dev_info(cm->dev, "%s, target ibat %d is too low for pps_with_dcdc, try disable dcdc\n",
+				 __func__, cp->cp_target_ibat);
+			cm_primary_charger_enable(cm, false);
+			cp->sw_charge_current = 0;
+		}
+
+		sw_alarm_step = cm_cp_sw_alarm_step_algo(cm);
+		cm_sw_fast_charge_algo(cm);
+	}
+
 	/* check battery voltage*/
 	vbat_step = cm_cp_vbat_step_algo(cm);
 
 	/* check battery current*/
+	cm_check_target_ibat(cm);
 	ibat_step = cm_cp_ibat_step_algo(cm);
 
 	/* check bus voltage*/
@@ -3145,20 +3529,20 @@ static bool cm_cp_tune_algo(struct charger_manager *cm)
 		alarm_step = CM_CP_VSTEP * 3;
 	}
 
-	cp->cp_target_vbus += min(min(min(min(vbat_step, ibat_step),
-					  vbus_step), ibus_step), alarm_step);
+	cp->cp_target_vbus += min(min(min(min(min(vbat_step, ibat_step),
+				  vbus_step), ibus_step), alarm_step), sw_alarm_step);
+
 	cm_check_target_vbus(cm);
 
-	dev_info(cm->dev, "%s vbatt = %duV, ibatt = %duA, vbus = %duV, ibus = %duA, "
-		 "cp_target_vbat = %duV, cp_target_ibat = %duA, cp_target_vbus = %duV, "
-		 "cp_target_ibus = %duA, cp_taper_current = %duA, taper_cnt = %d, "
-		 "vbat_step = %d, ibat_step = %d, vbus_step = %d, ibus_step = %d, alarm_step = %d, "
-		 "adapter_max_vbus = %duV, adapter_max_ibus = %duA, ucp_cnt = %d\n",
-		 __func__, cp->vbat_uV, cp->ibat_uA, cp->vbus_uV, cp->ibus_uA,
-		 cp->cp_target_vbat, cp->cp_target_ibat, cp->cp_target_vbus,
-		 cp->cp_target_ibus, cp->cp_taper_current, cp->cp_taper_trigger_cnt,
-		 vbat_step, ibat_step, vbus_step, ibus_step, alarm_step,
-		 cp->adapter_max_vbus, cp->adapter_max_ibus, cp->cp_ibat_ucp_cnt);
+	cp_dbg("%s, cp = [vbus:%duV ibus:%duA vbat:%duV ibat:%duA], ucp_cnt = %d, pps_with_dcdc: %d\n",
+		 __func__, cp->vbus_uV, cp->ibus_uA, cp->vbat_uV, cp->ibat_uA,
+		 cp->cp_ibat_ucp_cnt, cm->desc->pps_with_dcdc);
+	cp_dbg("%s, cp_target = [vbus:%duV last_vbus:%duV ibus:%duA vbat:%duV ibat:%duA], jeita_status = %d\n",
+		 __func__, cp->cp_target_vbus, cp->cp_last_target_vbus,
+		 cp->cp_target_ibus, cp->cp_target_vbat,
+		 cp->cp_target_ibat, cp->jeita_status);
+	cp_dbg("%s, tune_step = [vbus:%d ibus:%d vbat:%d ibat:%d alarm:%d sw_alarm:%d]\n",
+		 __func__, vbus_step, ibus_step, vbat_step, ibat_step, alarm_step, sw_alarm_step);
 
 	return is_taper_done;
 }
@@ -3199,7 +3583,7 @@ static void cm_cp_state_recovery(struct charger_manager *cm)
 	struct cm_charge_pump_status *cp = &cm->desc->cp;
 
 	dev_info(cm->dev, "cm_cp_state_machine: state %d, %s\n",
-	       cp->cp_state, cm_cp_state_names[cp->cp_state]);
+		 cp->cp_state, cm_cp_state_names[cp->cp_state]);
 
 	if (is_ext_pwr_online(cm) && cm_is_reach_fchg_threshold(cm)) {
 		cm_cp_state_change(cm, CM_CP_STATE_ENTRY);
@@ -3215,7 +3599,7 @@ static void cm_cp_state_entry(struct charger_manager *cm)
 	static int primary_charger_dis_retry;
 
 	dev_info(cm->dev, "cm_cp_state_machine: state %d, %s\n",
-	       cp->cp_state, cm_cp_state_names[cp->cp_state]);
+		 cp->cp_state, cm_cp_state_names[cp->cp_state]);
 
 	cm->desc->cm_check_fault = false;
 	cm_fast_enable_pps(cm, false);
@@ -3295,6 +3679,28 @@ static void cm_cp_state_entry(struct charger_manager *cm)
 	cm_cp_state_change(cm, CM_CP_STATE_CHECK_VBUS);
 }
 
+static int cm_set_primary_charge_pump_type(struct charger_manager *cm)
+{
+	union power_supply_propval val;
+	struct power_supply *psy;
+	int ret = 0;
+
+	psy = power_supply_get_by_name(cm->desc->psy_charger_stat[0]);
+	if (!psy) {
+	dev_err(cm->dev, "Cannot find power supply \"%s\"\n",
+		cm->desc->psy_charger_stat[0]);
+	return false;
+	}
+
+	val.intval = CM_CHARGER_TYPE_PUMP;
+
+	dev_info(cm->dev, "set charger type = %d\n", val.intval);
+	ret = power_supply_set_property(psy, POWER_SUPPLY_PROP_TYPE, &val);
+	power_supply_put(psy);
+
+	return ret;
+}
+
 static void cm_cp_state_check_vbus(struct charger_manager *cm)
 {
 	struct cm_charge_pump_status *cp = &cm->desc->cp;
@@ -3322,8 +3728,49 @@ static void cm_cp_state_check_vbus(struct charger_manager *cm)
 				cp->cp_target_vbus);
 	} else {
 		cm_cp_charger_enable(cm, true);
-		dev_info(cm->dev, "adapter volt tune ok, retry %d times\n",
-			 cp->tune_vbus_retry);
+
+		if (cm->desc->pps_with_dcdc) {
+			cm_set_primary_charge_pump_type(cm);
+
+			cm_check_target_ibat(cm);
+#if 0
+			if (cp->cp_target_ibat >= cm->desc->charge_limit_cur) {
+			    cm_primary_charger_enable(cm, true);
+			    cp->sw_charge_current = cm->desc->switch_charge_max_ibat;
+			} else if (cp->cp_target_ibat >= cm->desc->cp_charge_max_ibat) {
+			    cm_primary_charger_enable(cm, true);
+			    cp->sw_charge_current = cp->cp_target_ibat - cm->desc->cp_charge_max_ibat;
+			} else {
+			    cp->sw_charge_current = 0;
+			}
+#else
+			if (cp->cp_target_ibat > (CP_MIN_CHG_CUR + cm->desc->switch_charge_max_ibat)) {
+				dev_info(cm->dev, "%s, target ibat %d when pps_with_dcdc, try enable dcdc\n",
+					 __func__, cp->cp_target_ibat);
+				cm_primary_charger_enable(cm, true);
+				cp->sw_charge_current = cm->desc->switch_charge_max_ibat;
+			} else {
+				cp->sw_charge_current = 0;
+			}
+#endif
+
+			dev_info(cm->dev, "volt tune ok, cp_target_ibat %d switch_charge_max_ibat %d sw_charge_status %d\n",
+				cp->cp_target_ibat, cm->desc->switch_charge_max_ibat,
+				cp->sw_charge_status);
+
+			cm->cm_charge_vote->vote(cm->cm_charge_vote, true,
+						 SPRD_VOTE_TYPE_IBAT,
+						 SPRD_VOTE_TYPE_IBAT_ID_MULTI_CHG,
+						 SPRD_VOTE_CMD_MIN, cp->sw_charge_current, cm);
+
+			cm->cm_charge_vote->vote(cm->cm_charge_vote, true,
+						 SPRD_VOTE_TYPE_IBUS,
+						 SPRD_VOTE_TYPE_IBUS_ID_MULTI_CHG,
+						 SPRD_VOTE_CMD_MIN, cm->desc->switch_charge_max_ibus, cm);
+		}
+
+		dev_info(cm->dev, "adapter volt tune ok, retry %d times, switch_charge_max_ibat:%d\n",
+			 cp->tune_vbus_retry, cm->desc->switch_charge_max_ibat);
 		cm_cp_state_change(cm, CM_CP_STATE_TUNE);
 
 		if (!cm_check_cp_charger_enabled(cm))
@@ -3381,7 +3828,7 @@ static void cm_cp_state_tune(struct charger_manager *cm)
 		dev_err(cm->dev, "cp_ibat_ucp_cnt =%d, exit cp!\n", cp->cp_ibat_ucp_cnt);
 		cm_cp_state_change(cm, CM_CP_STATE_EXIT);
 	} else {
-		dev_info(cm->dev, "cp is ok, fine tune\n");
+		cp_dbg("cp is ok, fine tune\n");
 		if (cm_cp_tune_algo(cm)) {
 			dev_info(cm->dev, "taper done, exit cp machine\n");
 			cm_cp_state_change(cm, CM_CP_STATE_EXIT);
@@ -3428,11 +3875,21 @@ static void cm_cp_state_exit(struct charger_manager *cm)
 	cm_update_charge_info(cm, (CM_CHARGE_INFO_CHARGE_LIMIT |
 				   CM_CHARGE_INFO_INPUT_LIMIT |
 				   CM_CHARGE_INFO_THERMAL_LIMIT |
-				   CM_CHARGE_INFO_JEITA_LIMIT));
+				   CM_CHARGE_INFO_JEITA_LIMIT |
+				   CM_CHARGE_INFO_MULTI_CHG_LIMIT));
 
 	if (!cm->charging_status && !cm->emergency_stop) {
+		dev_info(cm->dev, "%s, normal charging, try to enable primary charger\n", __func__);
 		cm_primary_charger_enable(cm, true);
 		cm_ir_compensation_enable(cm, true);
+	} else {
+		dev_err(cm->dev, "%s, charging_status(%d), emergency_stop(%d)\n",
+			__func__, cm->charging_status, cm->emergency_stop);
+
+		if (cm->desc->pps_with_dcdc) {
+			dev_info(cm->dev, "%s, pps_with_dcdc, stop dcdc...\n", __func__);
+			cm_primary_charger_enable(cm, false);
+		}
 	}
 
 	if (cp->recovery)
@@ -3452,7 +3909,7 @@ static int cm_cp_state_machine(struct charger_manager *cm)
 	struct cm_charge_pump_status *cp = &cm->desc->cp;
 
 	dev_dbg(cm->dev, "%s, state %d, %s\n", __func__,
-	       cp->cp_state, cm_cp_state_names[cp->cp_state]);
+		cp->cp_state, cm_cp_state_names[cp->cp_state]);
 
 	switch (cp->cp_state) {
 	case CM_CP_STATE_RECOVERY:
@@ -3999,6 +4456,9 @@ static int cm_check_thermal_status(struct charger_manager *cm)
 
 	cm->emergency_stop = ret;
 
+	dev_dbg(cm->dev, "%s:line%d: temp = %d, upper_limit = %d, lower_limit = %d\n",
+		__func__, __LINE__, temp, upper_limit, lower_limit);
+
 	return ret;
 }
 
@@ -4166,15 +4626,18 @@ static bool cm_manager_adjust_current(struct charger_manager *cm, int jeita_stat
 	cm->desc->ir_comp.us = term_volt;
 	cm->desc->ir_comp.us_lower_limit = term_volt;
 
-	if (cm->desc->cp.cp_running && !cm_check_primary_charger_enabled(cm)) {
+	if (!cm->desc->pps_with_dcdc && cm->desc->cp.cp_running && !cm_check_primary_charger_enabled(cm)) {
 		dev_info(cm->dev, "cp target terminate voltage = %d, target current = %d\n",
 			 term_volt, target_cur);
 		cm->desc->cp.cp_target_ibat = target_cur;
 		goto exit;
 	}
 
-	dev_info(cm->dev, "target terminate voltage = %d, target current = %d\n",
-		 term_volt, target_cur);
+	cm->desc->cp.jeita_status = jeita_status;
+	cm->desc->cp.jeita_ibat = target_cur;
+	cm->desc->cp.jeita_vbat = term_volt;
+	dev_info(cm->dev, "add jeita_status = %d, target target_cur = %d term_volt = %d\n",
+		jeita_status, target_cur, term_volt);
 
 	cm->cm_charge_vote->vote(cm->cm_charge_vote, true,
 				 SPRD_VOTE_TYPE_IBAT,
@@ -4727,11 +5190,21 @@ static void fast_charge_handler(struct charger_manager *cm)
 static void misc_event_handler(struct charger_manager *cm, enum cm_event_types type)
 {
 	int ret;
+	int i = 0;
 
 	if (cm_suspended)
 		device_set_wakeup_capable(cm->dev, true);
 
 	if (is_ext_pwr_online(cm)) {
+
+		//reset externally_control to restart charge when cable plugin
+		if (cm->desc->ifly_charge_control) {
+			for (i = 0; i < cm->desc->num_sysfs; i++) {
+				dev_err(cm->dev, "%s, new power online, clear external_control %d...\n", __func__, i);
+				cm->desc->sysfs[i].externally_control = 0;
+			}
+		}
+
 		cm_set_charger_present(cm, true);
 		if (is_ext_usb_pwr_online(cm) && type == CM_EVENT_WL_CHG_START_STOP) {
 			dev_warn(cm->dev, "usb charging, does not need start wl charge\n");
@@ -4806,7 +5279,12 @@ static void misc_event_handler(struct charger_manager *cm, enum cm_event_types t
 		cm->desc->fast_charger_type = 0;
 		cm->desc->charger_type = 0;
 		cm->desc->cp.cp_target_vbus = 0;
+
+		mutex_lock(&cm->desc->charge_status_mtx);
 		cm->desc->force_set_full = false;
+		cm->desc->trigger_cnt = 0;
+		mutex_unlock(&cm->desc->charge_status_mtx);
+
 		cm->emergency_stop = 0;
 		cm->charging_status = 0;
 		cm->desc->jeita_tab_size = 0;
@@ -4961,6 +5439,7 @@ static int cm_get_capacity_level(struct charger_manager *cm)
 static int cm_get_charge_full_design(struct charger_manager *cm, union power_supply_propval *val)
 {
 	struct power_supply *fuel_gauge = NULL;
+	enum power_supply_property prop;
 	int ret;
 
 	val->intval = 0;
@@ -4968,7 +5447,10 @@ static int cm_get_charge_full_design(struct charger_manager *cm, union power_sup
 	if (!fuel_gauge)
 		return -ENODEV;
 
-	ret = power_supply_get_property(fuel_gauge, POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN, val);
+	prop = cm->desc->charge_full_design_from_fgu ?
+		POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN :
+		POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN;
+	ret = power_supply_get_property(fuel_gauge, prop, val);
 	power_supply_put(fuel_gauge);
 
 	return ret;
@@ -5040,7 +5522,19 @@ static int cm_get_charge_control_limit(struct charger_manager *cm,
 
 static int cm_get_charge_full_uah(struct charger_manager *cm, union power_supply_propval *val)
 {
-	return cm_get_charge_full_design(cm, val);
+	struct power_supply *fuel_gauge = NULL;
+	int ret;
+
+	val->intval = 0;
+	fuel_gauge = power_supply_get_by_name(cm->desc->psy_fuel_gauge);
+	if (!fuel_gauge)
+		return -ENODEV;
+
+	ret = power_supply_get_property(fuel_gauge,
+					POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN, val);
+	power_supply_put(fuel_gauge);
+
+	return ret;
 }
 
 static int cm_get_time_to_full_now(struct charger_manager *cm, int *time)
@@ -6042,6 +6536,7 @@ static ssize_t charger_stop_show(struct device *dev,
 	return sprintf(buf, "%d\n", !stop_charge);
 }
 
+#define MIN_IBUS_FOR_DISABLE_CHG	0
 static ssize_t charger_stop_store(struct device *dev,
 				  struct device_attribute *attr, const char *buf,
 				  size_t count)
@@ -6078,11 +6573,25 @@ static ssize_t charger_stop_store(struct device *dev,
 			return ret;
 		}
 		mod_delayed_work(cm_wq, &cm_monitor_work, 0);
+
+		//recover limit current that decreased when stop
+		if (cm->desc->ifly_charge_control) {
+			dev_info(cm->dev, "ifly_charge_control, recover input current...\n");
+			cm_vote_property(cm, cm->desc->charge_limit_cur,
+					 cm->desc->psy_charger_stat, POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT);
+		}
 	} else {
 		ret = try_charger_enable(cm, false);
 		if (ret) {
 			dev_err(cm->dev, "failed to stop charger.\n");
 			return ret;
+		}
+
+		//decrease input current to avoid dcdc to supply vsys after stop charge
+		if (cm->desc->ifly_charge_control) {
+			dev_info(cm->dev, "ifly_charge_control, will decrease input current for aging...\n");
+			cm_vote_property(cm, MIN_IBUS_FOR_DISABLE_CHG,
+				cm->desc->psy_charger_stat, POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT);
 		}
 	}
 
@@ -6556,12 +7065,15 @@ static struct charger_desc *of_cm_parse_desc(struct device *dev)
 	u32 battery_stat = CM_NO_BATTERY;
 	int ret, i = 0, num_chgs = 0;
 	int num_cp_psys = 0;
+	int num_alt_chgs = 0;
 
 	desc = devm_kzalloc(dev, sizeof(*desc), GFP_KERNEL);
 	if (!desc)
 		return ERR_PTR(-ENOMEM);
 
 	of_property_read_string(np, "cm-name", &desc->psy_name);
+	desc->charge_full_design_from_fgu =
+		of_property_read_bool(np, "cm-charge-full-design-from-fgu");
 
 	of_property_read_u32(np, "cm-poll-mode", &poll_mode);
 	desc->polling_mode = poll_mode;
@@ -6587,6 +7099,26 @@ static struct charger_desc *of_cm_parse_desc(struct device *dev)
 
 	of_property_read_u32(np, "cm-battery-stat", &battery_stat);
 	desc->battery_present = battery_stat;
+
+	/* alternative charger power supply */
+	num_alt_chgs = of_property_count_strings(np, "cm-alt-charger-power-supplys");
+	if (num_alt_chgs > 0) {
+		desc->alt_charger_nums = num_alt_chgs;
+		dev_info(dev, "%s get alternative charger number = %d\n",
+			 __func__, desc->alt_charger_nums);
+		/* Allocate empty bin at the tail of array */
+		desc->psy_alt_charger_adpt_stat = devm_kzalloc(dev, sizeof(char *)
+							       * (desc->alt_charger_nums + 1),
+							       GFP_KERNEL);
+		if (desc->psy_alt_charger_adpt_stat) {
+			for (i = 0; i < desc->alt_charger_nums; i++)
+				of_property_read_string_index(np, "cm-alt-charger-power-supplys",
+						i, &desc->psy_alt_charger_adpt_stat[i]);
+		} else {
+			dev_err(dev, "%s, get allocate psy_alt_charger_adpt_stat fail\n", __func__);
+			return ERR_PTR(-ENOMEM);
+		}
+	}
 
 	/* chargers */
 	num_chgs = of_property_count_strings(np, "cm-chargers");
@@ -6637,7 +7169,20 @@ static struct charger_desc *of_cm_parse_desc(struct device *dev)
 		for (i = 0; i < num_chgs; i++)
 			of_property_read_string_index(np, "cm-charge-pumps", i,
 						      &desc->psy_cp_stat[i]);
+
+		of_property_read_u32(np, "cm-pps-with-dcdc", &desc->pps_with_dcdc);
+		dev_info(dev, "%s, pps_with_dcdc: %u\n", __func__, desc->pps_with_dcdc);
+
+		of_property_read_u32(np, "cm-pps-reach-drop", &desc->pps_reach_drop);
+		dev_info(dev, "%s, pps_reach_drop: %u\n", __func__, desc->pps_reach_drop);
 	}
+
+	/** iFLYTEK customized control */
+	if (of_property_read_bool(np, "cm-ifly-charge-control")) {
+		desc->ifly_charge_control= true;
+		dev_err(dev, "Set ifly_charge_control\n");
+	} else
+		desc->ifly_charge_control= false;
 
 	/* wireless chargers */
 	num_chgs = of_property_count_strings(np, "cm-wireless-chargers");
@@ -6711,6 +7256,21 @@ static struct charger_desc *of_cm_parse_desc(struct device *dev)
 	if (desc->psy_cp_stat && !desc->cp.cp_taper_current)
 		desc->cp.cp_taper_current = CM_CP_DEFAULT_TAPER_CURRENT;
 
+	of_property_read_u32(np, "cm-cp-bat-ovp-alarm-threshold",
+	            &desc->cm_cp_bat_ovp_alarm_threshold);
+
+	of_property_read_u32(np, "cm-cp-bat-ocp-alarm-threshold",
+	            &desc->cm_cp_bat_ocp_alarm_threshold);
+
+	of_property_read_u32(np, "cm-cp-bus-ovp-alarm-threshold",
+	            &desc->cm_cp_bus_ovp_alarm_threshold);
+
+	of_property_read_u32(np, "cm-cp-bus-ocp-alarm-threshold",
+	            &desc->cm_cp_bus_ocp_alarm_threshold);
+
+	of_property_read_u32(np, "cm-cp-bat-ucp-alarm-threshold",
+	            &desc->cm_cp_bat_ucp_alarm_threshold);
+
 	ret = cm_init_cap_remap_table(desc, dev);
 	if (ret)
 		dev_err(dev, "%s init cap remap table fail\n", __func__);
@@ -6761,6 +7321,10 @@ static int cm_get_bat_info(struct charger_manager *cm)
 	cm->desc->cur.fchg_cur = info.cur.fchg_cur;
 	cm->desc->cur.flash_limit = info.cur.flash_limit;
 	cm->desc->cur.flash_cur = info.cur.flash_cur;
+	cm->desc->cur.switch_charge_max_ibat = info.cur.switch_charge_max_ibat;
+	cm->desc->cur.switch_charge_max_ibus = info.cur.switch_charge_max_ibus;
+	cm->desc->cur.cp_charge_max_ibat = info.cur.cp_charge_max_ibat;
+	cm->desc->cur.cp_charge_max_ibus = info.cur.cp_charge_max_ibus;
 	cm->desc->cur.wl_bpp_limit = info.cur.wl_bpp_limit;
 	cm->desc->cur.wl_bpp_cur = info.cur.wl_bpp_cur;
 	cm->desc->cur.wl_epp_limit = info.cur.wl_epp_limit;
@@ -6768,6 +7332,7 @@ static int cm_get_bat_info(struct charger_manager *cm)
 	cm->desc->fullbatt_uV = info.fullbatt_voltage_uv;
 	cm->desc->fullbatt_uA = info.fullbatt_current_uA;
 	cm->desc->first_fullbatt_uA = info.first_fullbatt_current_uA;
+	cm->desc->sw_charge_term_current = info.charge_term_current_ua;
 
 	dev_info(cm->dev, "SPRD_BATTERY_INFO: internal_resist= %d, us= %d, constant_charge_voltage_max_uv= %d, fchg_ocv_threshold= %d, cp_target_vbat= %d, cp_max_ibat= %d, cp_target_ibat= %d, cp_max_ibus= %d, sdp_limit= %d, sdp_cur= %d, dcp_limit= %d, dcp_cur= %d, cdp_limit= %d, cdp_cur= %d unknown_limit= %d, unknown_cur= %d, fchg_limit= %d, fchg_cur= %d, flash_limit= %d, flash_cur= %d, wl_bpp_limit= %d, wl_bpp_cur= %d, wl_epp_limit= %d, wl_epp_cur= %d, fullbatt_uV= %d, fullbatt_uA= %d, cm->desc->first_fullbatt_uA= %d, us_upper_limit= %d, rc= %d, cp_upper_limit_offset= %d\n",
 		 cm->desc->internal_resist, cm->desc->ir_comp.us,
@@ -7351,16 +7916,18 @@ static int charger_manager_probe(struct platform_device *pdev)
 	}
 
 	/* Check if charger's supplies are present at probe */
-	for (i = 0; desc->psy_charger_stat[i]; i++) {
-		struct power_supply *psy;
-
-		psy = power_supply_get_by_name(desc->psy_charger_stat[i]);
-		if (!psy) {
-			dev_err(&pdev->dev, "Cannot find power supply \"%s\"\n",
-				desc->psy_charger_stat[i]);
-			return -EPROBE_DEFER;
+	if (desc->alt_charger_nums > 0) {
+		ret = cm_check_alt_charger_psy_ready_status(cm);
+		if (ret < 0) {
+			dev_err(&pdev->dev, "can't find chargeIC\n");
+			return ret;
 		}
-		power_supply_put(psy);
+	} else {
+		ret = cm_check_charger_psy_ready_status(cm);
+		if (ret < 0) {
+			dev_err(&pdev->dev, "can't find chargeIC\n");
+			return ret;
+		}
 	}
 
 	if (desc->enable_alt_cp_adapt && (desc->psy_cp_nums > 0)) {
@@ -7472,6 +8039,7 @@ static int charger_manager_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&cm->ir_compensation_work, cm_ir_compensation_works);
 
 	mutex_init(&cm->desc->charge_info_mtx);
+	mutex_init(&cm->desc->charge_status_mtx);
 
 	/* Register sysfs entry for charger */
 	ret = charger_manager_prepare_sysfs(cm);

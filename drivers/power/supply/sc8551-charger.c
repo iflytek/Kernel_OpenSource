@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0:
 // Copyright (c) 2021 unisoc.
+// Copyright (c) 2023-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
 
 /*
  * Driver for the SC Solutions sc8551 charger.
@@ -979,7 +980,7 @@ static int sc8551_check_vbus_error_status(struct sc8551 *sc)
 
 	ret = sc8551_read_byte(sc, SC8551_REG_0A, &data);
 	if (ret == 0) {
-		dev_err(sc->dev, "vbus error >>>>%02x\n", data);
+		dev_info(sc->dev, "vbus error >>>>%02x\n", data);
 		sc->bus_err_lo = !!(data & SC8551_VBUS_ERRORLO_STAT_MASK);
 		sc->bus_err_hi = !!(data & SC8551_VBUS_ERRORHI_STAT_MASK);
 		sc->vbus_error = data;
@@ -1251,6 +1252,7 @@ static int sc8551_init_protection(struct sc8551 *sc)
 
 static int sc8551_init_adc(struct sc8551 *sc)
 {
+	dev_dbg(sc->dev, "%s, enter\n", __func__);
 	sc8551_set_adc_scanrate(sc, false);
 	sc8551_set_adc_scan(sc, ADC_IBUS, true);
 	sc8551_set_adc_scan(sc, ADC_VBUS, true);
@@ -1784,7 +1786,7 @@ static int sc8551_init_irq(struct sc8551 *sc)
 
 	gpio_free(sc->irq_gpio);
 
-	dev_err(sc->dev, ">>>>>>>>>>>>%d\n", sc->irq_gpio);
+	dev_info(sc->dev, ">>>>>>>>>>>>init irq: %d\n", sc->irq_gpio);
 	ret = gpio_request(sc->irq_gpio, "sc8551");
 	if (ret < 0) {
 		dev_err(sc->dev, "fail to request GPIO(%d)   %d\n", sc->irq_gpio, ret);
@@ -1836,7 +1838,7 @@ static void sc8551_dump_reg(struct sc8551 *sc)
 	for (addr = SC8551_REG_00; addr <= SC8551_REG_31; addr++) {
 		ret = sc8551_read_byte(sc, addr, &val);
 		if (!ret)
-			dev_err(sc->dev, "Reg[%02X] = 0x%02X\n", addr, val);
+			dev_info(sc->dev, "Reg[%02X] = 0x%02X\n", addr, val);
 	}
 }
 
@@ -1849,35 +1851,55 @@ static void sc8551_check_alarm_status(struct sc8551 *sc)
 	mutex_lock(&sc->data_lock);
 
 	ret = sc8551_read_byte(sc, SC8551_REG_08, &flag);
-	if (!ret && (flag & SC8551_IBUS_UCP_FALL_FLAG_MASK))
-		dev_dbg(sc->dev, "UCP_FLAG =0x%02X\n",
-			!!(flag & SC8551_IBUS_UCP_FALL_FLAG_MASK));
+	if (!ret) {
+		dev_info(sc->dev, "%s, reg(0x%02x) = 0x%02X\n",
+			 __func__, SC8551_REG_08, flag);
+
+		if (flag & 0x50)
+			dev_err(sc->dev, "BUS_UCP = 0x%02X\n", stat);
+	}
 
 	ret = sc8551_read_byte(sc, SC8551_REG_2D, &flag);
-	if (!ret && (flag & SC8551_VDROP_OVP_FLAG_MASK))
-		dev_dbg(sc->dev, "VDROP_OVP_FLAG =0x%02X\n",
-			!!(flag & SC8551_VDROP_OVP_FLAG_MASK));
+	if (!ret) {
+		dev_info(sc->dev, "%s, reg(0x%02x) = 0x%02X\n",
+			 __func__, SC8551_REG_2D, flag);
+
+		if (flag & SC8551_VDROP_OVP_FLAG_MASK)
+			dev_info(sc->dev, "VDROP_OVP_FLAG =0x%02X\n",
+				 !!(flag & SC8551_VDROP_OVP_FLAG_MASK));
+	}
 
 	/*read to clear alarm flag*/
 	ret = sc8551_read_byte(sc, SC8551_REG_0E, &flag);
-	if (!ret && flag)
-		dev_dbg(sc->dev, "INT_FLAG =0x%02X\n", flag);
+	if (!ret) {
+		dev_info(sc->dev, "%s, reg(0x%02x) = 0x%02X\n",
+			 __func__, SC8551_REG_0E, flag);
 
-	ret = sc8551_read_byte(sc, SC8551_REG_0D, &stat);
-	if (!ret && stat != sc->prev_alarm) {
-		dev_dbg(sc->dev, "INT_STAT = 0X%02x\n", stat);
-		sc->prev_alarm = stat;
-		sc->batt_present  = !!(stat & VBAT_INSERT);
-		sc->vbus_present  = !!(stat & VBUS_INSERT);
+		if (flag)
+			dev_info(sc->dev, "INT_FLAG =0x%02X\n", flag);
 	}
 
-	ret = sc8551_read_byte(sc, SC8551_REG_08, &stat);
-	if (!ret && (stat & 0x50))
-		dev_err(sc->dev, "Reg[05]BUS_UCPOVP = 0x%02X\n", stat);
+	ret = sc8551_read_byte(sc, SC8551_REG_0D, &stat);
+	if (!ret) {
+		dev_info(sc->dev, "%s, reg(0x%02x) = 0x%02X\n",
+			 __func__, SC8551_REG_0D, stat);
+
+		if (stat != sc->prev_alarm) {
+			dev_info(sc->dev, "INT_STAT = 0X%02x\n", stat);
+			sc->prev_alarm = stat;
+			sc->batt_present  = !!(stat & VBAT_INSERT);
+			sc->vbus_present  = !!(stat & VBUS_INSERT);
+		}
+	}
 
 	ret = sc8551_read_byte(sc, SC8551_REG_0A, &stat);
-	if (!ret && (stat & 0x02))
-		dev_err(sc->dev, "Reg[0A]CONV_OCP = 0x%02X\n", stat);
+	if (!ret) {
+		dev_info(sc->dev, "%s, reg(0x%02x) = 0x%02X\n",
+			 __func__, SC8551_REG_0A, stat);
+
+		if (stat & 0x02)
+			dev_err(sc->dev, "Reg[0A]CONV_OCP = 0x%02X\n", stat);
+	}
 
 	mutex_unlock(&sc->data_lock);
 }
@@ -2044,6 +2066,25 @@ static inline bool is_device_suspended(struct sc8551 *sc)
 	return !sc->resume_completed;
 }
 
+static int sc8551_deinit_adc(struct sc8551 *sc)
+{
+	dev_dbg(sc->dev, "%s, enter\n", __func__);
+	sc8551_set_adc_scanrate(sc, true);
+	sc8551_set_adc_scan(sc, ADC_IBUS, false);
+	sc8551_set_adc_scan(sc, ADC_VBUS, false);
+	sc8551_set_adc_scan(sc, ADC_VOUT, false);
+	sc8551_set_adc_scan(sc, ADC_VBAT, false);
+	sc8551_set_adc_scan(sc, ADC_IBAT, false);
+	sc8551_set_adc_scan(sc, ADC_TBUS, false);
+	sc8551_set_adc_scan(sc, ADC_TBAT, false);
+	sc8551_set_adc_scan(sc, ADC_TDIE, false);
+	sc8551_set_adc_scan(sc, ADC_VAC, false);
+
+	sc8551_enable_adc(sc, false);
+
+	return 0;
+}
+
 static int sc8551_suspend(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
@@ -2052,6 +2093,8 @@ static int sc8551_suspend(struct device *dev)
 	mutex_lock(&sc->irq_complete);
 	sc->resume_completed = false;
 	mutex_unlock(&sc->irq_complete);
+	sc8551_deinit_adc(sc);
+	//sc8551_dump_reg(sc);	//debug
 	dev_info(dev, "Suspend successfully!");
 
 	return 0;
@@ -2085,8 +2128,10 @@ static int sc8551_resume(struct device *dev)
 		mutex_unlock(&sc->irq_complete);
 	}
 
+	//sc8551_dump_reg(sc);	//debug
+	sc8551_init_adc(sc);
 	power_supply_changed(sc->fc2_psy);
-	dev_err(dev, "Resume successfully!");
+	dev_info(dev, "Resume successfully!");
 
 	return 0;
 }

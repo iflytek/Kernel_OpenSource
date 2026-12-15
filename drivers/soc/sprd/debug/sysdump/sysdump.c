@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2013 Spreadtrum Communications Inc.
+ * Copyright (C) 2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -286,7 +287,11 @@ void sprd_debug_check_crash_key(unsigned int code, int value)
 					++loopcount, vol_pressed);
 				if (time_before(jiffies, vol_pressed + 5 * HZ)) {
 					if (loopcount == 2)
+					{
+#if defined(CONFIG_SPRD_DEBUG)
 						panic("Crash Key");
+#endif
+					}
 				} else {
 					pr_info("%s: exceed 5s(%u) between power key and volup/voldn key\n",
 						__func__, jiffies_to_msecs(jiffies - vol_pressed));

@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2015 Spreadtrum Communications Inc.
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
  * may be copied, distributed, and modified under those terms.
@@ -44,9 +45,15 @@
 #define wcn_printk_ratelimited(inter, burst, now, fmt, ...)
 #endif
 
+#ifdef DEBUG_LOG
 #define wcn_pr_daterate(inter, burst, now, fmt, ...)		\
 	wcn_printk_ratelimited(inter, burst, now,		\
 			KERN_INFO pr_fmt(fmt), ##__VA_ARGS__)
+#else
+#define wcn_pr_daterate(inter, burst, now, fmt, ...)		\
+	wcn_printk_ratelimited(inter, burst, now,		\
+			KERN_DEBUG pr_fmt(fmt), ##__VA_ARGS__)
+#endif
 
 #define MDBG_SUCCESS		0
 #define MDBG_ERR_RING_FULL	1

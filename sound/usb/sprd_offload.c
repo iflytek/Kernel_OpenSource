@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2015 Spreadtrum Communications Inc.
+ * Copyright (C) 2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -154,6 +155,35 @@ static int sprd_usb_should_suspend_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+static int sprd_usb_should_amplify_get(struct snd_kcontrol *kcontrol,
+				       struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_usb_audio *chip = snd_kcontrol_chip(kcontrol);
+
+	if (!chip) {
+		pr_err("%s chip is null\n", __func__);
+		return -EINVAL;
+	}
+
+	/**
+	 * some usb sound need not to amplify, place here
+	 **/
+	if (USB_ID_VENDOR(chip->usb_id) == 0xff01 &&
+	    USB_ID_PRODUCT(chip->usb_id) == 0x0006)
+		ucontrol->value.integer.value[0] = 0;
+	else
+		ucontrol->value.integer.value[0] = 1;
+	return 0;
+}
+
+static int sprd_usb_should_amplify_put(struct snd_kcontrol *kcontrol,
+				       struct snd_ctl_elem_value *ucontrol)
+{
+	pr_info("%s, do nothing\n", __func__);
+
+	return 0;
+}
+
 static struct snd_kcontrol_new sprd_controls[] = {
 	SOC_SINGLE_EXT("USB_AUD_OFLD_P_EN", SND_SOC_NOPM,
 		SNDRV_PCM_STREAM_PLAYBACK, 1, 0,
@@ -166,6 +196,10 @@ static struct snd_kcontrol_new sprd_controls[] = {
 	SOC_SINGLE_EXT("USB_AUD_SHOULD_SUSPEND", SND_SOC_NOPM, 0, 1, 0,
 		       sprd_usb_should_suspend_get,
 		       sprd_usb_should_suspend_put),
+	SOC_SINGLE_EXT("USB_AUD_NEED_AMP", SND_SOC_NOPM,
+		SNDRV_PCM_STREAM_PLAYBACK, 1, 0,
+		sprd_usb_should_amplify_get,
+		sprd_usb_should_amplify_put),
 	{},
 };
 

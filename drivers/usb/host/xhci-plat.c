@@ -3,6 +3,7 @@
  * xhci-plat.c - xHCI host controller driver platform Bus Glue.
  *
  * Copyright (C) 2012 Texas Instruments Incorporated - http://www.ti.com
+ * Copyright (C) 2023 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Author: Sebastian Andrzej Siewior <bigeasy@linutronix.de>
  *
  * A lot of code borrowed from the Linux xHCI driver.
@@ -19,6 +20,8 @@
 #include <linux/slab.h>
 #include <linux/acpi.h>
 #include <linux/usb/of.h>
+#include <linux/uaccess.h>
+#include <linux/debugfs.h>
 
 #include "xhci.h"
 #include "xhci-plat.h"
@@ -163,6 +166,133 @@ static const struct of_device_id usb_xhci_of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, usb_xhci_of_match);
 #endif
+
+static int xhci_testmode_open(struct inode *inode, struct file *file)
+{
+    return single_open(file, NULL, inode->i_private);
+}
+
+static int xhci_set_test_mode(struct xhci_hcd *xhci, int mode)
+{
+    u32             reg;
+    struct xhci_port    **port_array;
+    int             port_index;
+
+    /* disable all slot of device */
+    reg = readl(&xhci->op_regs->config_reg);
+    reg &= ~GENMASK(7,0);
+    writel(reg, &xhci->op_regs->config_reg);
+
+    /* port power = 0 for all ports */
+    port_index = xhci->hw_ports->rhub->num_ports;
+    port_array = xhci->hw_ports->rhub->ports;
+
+    while (port_index--) {
+        reg = readl(port_array[port_index]->addr);
+        reg &= ~(BIT(8));
+        writel(reg, port_array[port_index]->addr);
+    }
+
+    /* stop */
+    reg = readl(&xhci->op_regs->command);
+    reg &= ~BIT(0);
+    writel(reg, &xhci->op_regs->command);
+
+    /* set test mode */
+    port_index = xhci->hw_ports->rhub->num_ports;
+    while (port_index--) {
+        reg = readl(port_array[port_index]->addr + PORTPMSC);
+        reg &= ~GENMASK(31,28);
+        reg |= (mode << 28);
+        writel(reg, port_array[port_index]->addr + PORTPMSC);
+    }
+
+    /* run */
+    reg = readl(&xhci->op_regs->command);
+    reg |= BIT(0);
+    writel(reg, &xhci->op_regs->command);
+
+    return 0;
+}
+
+/* usage: echo test_j > /sys/kernel/debug/xhci-hcd.1.auto/testmode */
+static ssize_t xhci_testmode_write(struct file *file,
+                    const char __user *ubuf, size_t count, loff_t *ppos)
+{
+    struct seq_file        *s = file->private_data;
+    struct xhci_hcd        *xhci = s->private;
+    unsigned long        flags;
+    u32                    testmode = 0;
+    char                buf[32];
+    struct device         *dev = NULL;
+
+    if(IS_ERR_OR_NULL(xhci)){
+        dev_err(dev, "xhci is NULL\n");
+        return -EFAULT;
+    }
+
+    dev = xhci->main_hcd->self.controller;
+    if (IS_ERR_OR_NULL(dev)) {
+        dev_err(dev, "xhci->main_hcd->self.controller is NULL\n");
+        return -EFAULT;
+    }
+
+    /* resume usb eb on parent bus */
+    pm_runtime_get_sync(dev->parent);
+
+    if (copy_from_user(&buf, ubuf, min_t(size_t, sizeof(buf) - 1, count)))
+        return -EFAULT;
+
+    if (!strncmp(buf, "test_j", 6))
+        testmode = TEST_J;
+    else if (!strncmp(buf, "test_k", 6))
+        testmode = TEST_K;
+    else if (!strncmp(buf, "test_se0_nak", 12))
+        testmode = TEST_SE0_NAK;
+    else if (!strncmp(buf, "test_packet", 11))
+        testmode = TEST_PACKET;
+    else if (!strncmp(buf, "test_force_enable", 17))
+        testmode = TEST_FORCE_EN;
+    else
+        testmode = 0;
+
+    if( !IS_ERR_OR_NULL(xhci) ) {
+        spin_lock_irqsave(&xhci->lock, flags);
+        xhci_set_test_mode(xhci, testmode);
+        spin_unlock_irqrestore(&xhci->lock, flags);
+    }
+
+    return count;
+}
+
+static const struct file_operations xhci_testmode_fops = {
+    .open            = xhci_testmode_open,
+    .write            = xhci_testmode_write,
+    .read            = seq_read,
+    .llseek            = seq_lseek,
+    .release        = single_release,
+};
+
+static void xhci_debugfs_init(struct xhci_hcd *xhci)
+{
+    struct dentry *root;
+    struct dentry *file;
+    struct device *dev = xhci->main_hcd->self.controller;
+
+    dev_err(dev, "debubfs enter\n");
+    root = debugfs_create_dir(dev_name(dev), NULL);
+    if (IS_ERR_OR_NULL(root)) {
+        dev_err(dev, "debugfs_create_dir fail\n");
+        return;
+    }
+
+    file = debugfs_create_file("testmode", S_IRUGO | S_IWUSR, root, xhci, &xhci_testmode_fops);
+    if (IS_ERR_OR_NULL(file)) {
+        dev_err(dev, "debugfs_create_file fail\n");
+        return;
+    }
+    dev_err(dev, "debubfs create success\n");
+}
 
 static int xhci_plat_probe(struct platform_device *pdev)
 {
@@ -342,7 +472,7 @@ static int xhci_plat_probe(struct platform_device *pdev)
 	ret = usb_add_hcd(xhci->shared_hcd, irq, IRQF_SHARED);
 	if (ret)
 		goto dealloc_usb2_hcd;
-
+	xhci_debugfs_init(xhci);
 	device_enable_async_suspend(&pdev->dev);
 	pm_runtime_put_noidle(&pdev->dev);
 

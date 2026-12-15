@@ -3,6 +3,7 @@
 // Spreadtrum ddr dvfs driver
 //
 // Copyright (C) 2015~2020 Spreadtrum, Inc.
+// Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
 // Author: Mingmin Ling <mingmin.ling@unisoc.com>
 
 #include <linux/completion.h>
@@ -479,7 +480,7 @@ static int get_freq_table(unsigned int *data, unsigned int sel)
 	return err;
 }
 
-static int get_cur_freq(unsigned int *data)
+int get_cur_freq(unsigned int *data)
 {
 	int err;
 

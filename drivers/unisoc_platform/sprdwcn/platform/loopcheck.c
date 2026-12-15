@@ -13,6 +13,7 @@
 #include "wcn_misc.h"
 #include "wcn_procfs.h"
 #include "pcie.h"
+#include "wcn_types.h"
 
 #define LOOPCHECK_TIMER_INTERVAL      5
 #define WCN_LOOPCHECK_INIT	1
@@ -42,7 +43,9 @@ static int loopcheck_send_pcie(char *cmd, unsigned int len)
 	static int at_buf_flag;
 	struct wcn_pcie_info *pcie_dev;
 
+#ifdef DEBUG_LOG
 	WCN_INFO("%s enter\n", __func__);
+#endif
 	pcie_dev = get_wcn_device_info();
 	if (!pcie_dev) {
 		WCN_ERR("%s:PCIE device link error\n", __func__);
@@ -84,7 +87,9 @@ static int loopcheck_send_pcie(char *cmd, unsigned int len)
 	if (ret)
 		WCN_INFO("sprdwcn_bus_push_list error=%d\n", ret);
 
+#ifdef DEBUG_LOG
 	WCN_INFO("tx:%s in %s\n", cmd, __func__);
+#endif
 
 	return len;
 }
@@ -141,6 +146,10 @@ static int loopcheck_send(char *buf, unsigned int len)
 		} else {
 			ret = sprdwcn_bus_push_list(p_mdbg_proc_ops->channel,
 						    head, tail, num);
+			if (ret == -E_INVALIDPARA)
+				if (g_match_config && g_match_config->unisoc_wcn_sipc)
+					sprdwcn_bus_list_free(p_mdbg_proc_ops->channel,
+								head, tail, num);
 		}
 
 		if (ret != 0)
@@ -183,10 +192,20 @@ static void loopcheck_work_queue(struct work_struct *work)
 	sprdwcn_rx_cnt_b = sprdwcn_bus_get_rx_total_cnt();
 
 	if (sprdwcn_rx_cnt_a == sprdwcn_rx_cnt_b) {
+		if (sprdwcn_bus_is_suspended(false)) {
+			WCN_INFO("BUS suspended, pause loopcheck\n");
+			ret = queue_delayed_work(loopcheck.workqueue, &loopcheck.work,
+				 msecs_to_jiffies(1500));
+			return;
+		}
 		wcn_send_atcmd_lock();
 		ret = loopcheck_send(a, strlen(a));
 		if ((g_match_config && g_match_config->unisoc_wcn_pcie) && (ret == -1)) {
 			WCN_ERR("pcie is not ok, need to wait!\n");
+			wcn_send_atcmd_unlock();
+		} else if (((g_match_config && g_match_config->unisoc_wcn_sdio) && (ret == -ENODEV)) ||
+				((g_match_config && g_match_config->unisoc_wcn_sipc) && (ret == -E_INVALIDPARA))) {
+			WCN_ERR("wcn in dump or reset status!!, skip loopcheck this time\n");
 			wcn_send_atcmd_unlock();
 		} else {
 			timeleft = wait_for_completion_timeout(&loopcheck.completion, (4 * HZ));

@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2018 Spreadtrum Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
  * may be copied, distributed, and modified under those terms.
@@ -353,6 +354,68 @@ struct msg_q {
 	struct event_t event;
 };
 
+struct edma_debug_control_block {
+	int msi_irq;
+	int channel;
+	bool rx;
+	u64 cur_time;
+
+	union {
+		struct edma_debug_tx {
+			bool tx_complete;
+		} tx;
+
+		struct edma_debug_rx {
+			bool rx_push;
+		} rx;
+	} txrx_dbg;
+};
+
+struct edma_debug_mbuf {
+	int channel;
+	struct mbuf_t *head, *tail;
+	unsigned long head_phy, tail_phy;
+	int num;
+	u64 oper_time;
+};
+
+#define EDMA_MSI_DEBUG_POINT_NUM		100
+#define EDMA_MBUF_LINK_DEBUG_POINT_NUM	30
+
+enum edma_link_oper_type {
+	EDMA_TX_PUSH,
+	EDMA_TX_POP,
+	EDMA_RX_PUSH,
+	EDMA_RX_POP,
+};
+
+struct edma_two_link_debug {
+	struct edma_debug_control_block dcb[EDMA_MSI_DEBUG_POINT_NUM];
+	int cur_index;
+	spinlock_t splock;
+
+	struct edma_debug_mbuf tx_push_list[EDMA_MBUF_LINK_DEBUG_POINT_NUM];
+	int tx_push_list_idx;
+	struct edma_debug_mbuf tx_pop_list[EDMA_MBUF_LINK_DEBUG_POINT_NUM];
+	int tx_pop_list_idx;
+	struct edma_debug_mbuf rx_push_list[EDMA_MBUF_LINK_DEBUG_POINT_NUM];
+	int rx_push_list_idx;
+	struct edma_debug_mbuf rx_pop_list[EDMA_MBUF_LINK_DEBUG_POINT_NUM];
+	int rx_pop_list_idx;
+};
+
+#define edma_tx_list_push_dp(channel, head, tail, num) \
+	edma_debug_info_save_for_mbuf(EDMA_TX_PUSH, (channel), (head), (tail), (num))
+
+#define edma_tx_list_pop_dp(channel, head, tail, num) \
+	edma_debug_info_save_for_mbuf(EDMA_TX_POP, (channel), (head), (tail), (num))
+
+#define edma_rx_list_push_dp(channel, head, tail, num) \
+	edma_debug_info_save_for_mbuf(EDMA_RX_PUSH, (channel), (head), (tail), (num))
+
+#define edma_rx_list_pop_dp(channel, head, tail, num) \
+	edma_debug_info_save_for_mbuf(EDMA_RX_POP, (channel), (head), (tail), (num))
+
 struct edma_info {
 	struct edma_glb_reg *dma_glb_reg;
 	struct edma_chn_reg *dma_chn_reg;
@@ -383,6 +446,7 @@ struct edma_info {
 	unsigned long cur_chn_status;
 	struct mutex mpool_lock;
 	spinlock_t tasklet_lock;
+	struct edma_two_link_debug dbg;
 };
 
 /*EDMA_GLB_REG_BASE*/
@@ -401,7 +465,7 @@ struct edma_info {
 #define DMA_PCIE_MSIX_REG_ADDR_LO(base)	(base + 0x38)
 #define DMA_PCIE_MSIX_VALUE(base)		(base + 0x3c)
 /***********************************************************/
-#define CHN_DMA_INT(base, n)	(EDMA_CHN_REG_BASE + base + n * 0x40)
+#define CHN_DMA_INT(base, n)			(base + n * 0x40)
 
 #define RF_CHN_TX_POP_INT_EN_BIT		BIT(0)
 #define RF_CHN_TX_COMPLETE_INT_EN_BIT		BIT(1)
@@ -428,15 +492,15 @@ struct edma_info {
 #define RF_CHN_CFG_ERR_INT_CLR_BIT		BIT(28)
 
 /***********************************************************/
-#define CHN_DMA_TX_REQ(base, n)	(EDMA_CHN_REG_BASE + base + 0x4 + n * 0x40)
+#define CHN_DMA_TX_REQ(base, n)			(base + 0x4 + n * 0x40)
 
 #define RF_CHN_TX_REQ_BIT		BIT(0)
 /***********************************************************/
-#define CHN_DMA_RX_REQ(base, n)	(EDMA_CHN_REG_BASE + base + 0x8 + n * 0x40)
+#define CHN_DMA_RX_REQ(base, n)			(base + 0x8 + n * 0x40)
 
 #define RF_CHN_RX_REQ_BIT		BIT(0)
 /***********************************************************/
-#define CHN_DMA_CFG(base, n)	(EDMA_CHN_REG_BASE + base + 0xc + n * 0x40)
+#define CHN_DMA_CFG(base, n)			(base + 0xc + n * 0x40)
 
 #define RF_CHN_EB_BIT			BIT(0)
 #define RF_CHN_LIST_MODE_BIT		(BIT(4) | BIT(5))
@@ -458,7 +522,7 @@ struct edma_info {
  */
 #define RF_CHN_MSI_INT_MAP_BIT		(BIT(27) | BIT(28) | BIT(29) | BIT(30))
 /***********************************************************/
-#define CHN_TRANS_LEN(base, n)	(EDMA_CHN_REG_BASE + base + 0x10 + n * 0x40)
+#define CHN_TRANS_LEN(base, n)		(base + 0x10 + n * 0x40)
 
 #define RF_CHN_TRSC_LEN_BIT		0xFFFF
 #define RF_CHN_DONE_BIT			BIT(24)
@@ -467,17 +531,17 @@ struct edma_info {
 #define RF_CHN_RX_INTR_BIT		BIT(27)
 #define RF_CHN_EOF_BIT			BIT(28)
 /***********************************************************/
-#define CHN_PTR_HIGH(base, n)	(EDMA_CHN_REG_BASE + base + 0x14 + n * 0x40)
+#define CHN_PTR_HIGH(base, n)	(base + 0x14 + n * 0x40)
 
 #define RF_CHN_RX_NEXT_DSCR_PTR_HIGH_BIT	0xFF000000
 #define RF_CHN_TX_NEXT_DSCR_PTR_HIGH_BIT	0x00FF0000
 #define RF_CHN_DST_DATA_ADDR_HIGH_BIT		0x0000FF00
 #define RF_CHN_SRC_DATA_ADDR_HIGH_BIT		0x000000FF
 /***********************************************************/
-#define CHN_TX_NEXT_DSCR_PTR_LOW(base, n)	(EDMA_CHN_REG_BASE + base + 0x18 + n * 0x40)
-#define CHN_RX_NEXT_DSCR_PTR_LOW(base, n)	(EDMA_CHN_REG_BASE + base + 0x1c + n * 0x40)
-#define CHN_DATA_SRC_ADDR_LOW(base, n)	(EDMA_CHN_REG_BASE + base + 0x20 + n * 0x40)
-#define CHN_DATA_DEST_ADDR_LOW(base, n)	(EDMA_CHN_REG_BASE + base + 0x24 + n * 0x40)
+#define CHN_TX_NEXT_DSCR_PTR_LOW(base, n)	(base + 0x18 + n * 0x40)
+#define CHN_RX_NEXT_DSCR_PTR_LOW(base, n)	(base + 0x1c + n * 0x40)
+#define CHN_DATA_SRC_ADDR_LOW(base, n)		(base + 0x20 + n * 0x40)
+#define CHN_DATA_DEST_ADDR_LOW(base, n)		(base + 0x24 + n * 0x40)
 
 int edma_init(struct wcn_pcie_info *pcie_info);
 int edma_deinit(void);
@@ -503,12 +567,14 @@ int delete_queue(struct msg_q *q);
 int edma_hw_restore(void);
 void edma_del_tx_timer(void);
 int edma_tasklet_deinit(void);
+void edma_debug_info_show(void);
 
 #ifdef BUILD_WCN_PCIE
 struct edma_info *edma_info(void);
 int edma_dump_chn_reg(int chn);
 int edma_dump_glb_reg(void);
 int edma_hw_pause(void);
+bool edma_pending_irq_check(void);
 #else
 static inline struct edma_info *edma_info(void)
 {
@@ -528,6 +594,11 @@ static inline int edma_dump_glb_reg(void)
 static inline int edma_hw_pause(void)
 {
 	return -EINVAL;
+}
+
+static inline bool edma_pending_irq_check(void)
+{
+	return false;
 }
 #endif
 

@@ -757,6 +757,24 @@ config CHARGER_SGM41511
 	help
 	  Say Y to include support for SGM Sgm41511 Battery Charger.
 
+config CHARGER_CPS5601X
+	tristate "CPS cps5601x Charger"
+	depends on I2C || COMPILE_TEST
+	help
+	  Say Y to include support for cps5601x Battery Charger.
+
+config CHARGER_SGM415XX
+	tristate "SGM sgm415xx Charger"
+	depends on I2C || COMPILE_TEST
+	help
+	  Say Y to include support for SGM Sgm415xx Battery Charger.
+
+config FUEL_GAUGE_CW221X
+	tristate "cw221x feul gauge in battery"
+	depends on I2C || COMPILE_TEST
+	help
+	  Say Y to include support for cw221x feul gauge in battery.
+
 config FUEL_GAUGE_SC27XX
 	tristate "Spreadtrum SC27XX fuel gauge driver"
 	depends on MFD_SC27XX_PMIC || MFD_UMP96XX_PMIC || COMPILE_TEST
@@ -825,5 +843,7 @@ config WIRELESS_CHARGE_PUMPS_CONVERTER_HL1506
 	depends on I2C || COMPILE_TEST
 	help
 	  Say Y to include support for Halo hl1506 wireless charge pump converter.
+
+source "drivers/power/supply/cps8601/Kconfig"
 
 endif # POWER_SUPPLY

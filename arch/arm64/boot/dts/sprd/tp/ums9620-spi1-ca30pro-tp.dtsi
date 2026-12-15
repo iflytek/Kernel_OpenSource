@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Unisoc TP dts file
+ *
+ * Copyright (C) 2020, Unisoc Inc.
+ * Copyright (C) 2023-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
+ *
+ */
+&spi1 {
+	status = "ok";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	cs-gpios = <&ap_gpio 121 GPIO_ACTIVE_LOW>;
+
+	// add by liwang53 for ca30pro tp
+	himax_ts@0{
+		compatible = "himax,hxcommon";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+		spi-cpha;
+		//interrupt-parent = <&tlmm>;
+		himax,panel-coords = <0 1200 0 2000>;
+		himax,display-coords = <0 1200 0 2000>;
+		himax,irq-gpio = <&ap_gpio 13 GPIO_ACTIVE_LOW>;
+		himax,rst-gpio = <&ap_gpio 14 GPIO_ACTIVE_LOW>;
+		report_type = <1>;
+		status = "okay";
+	};
+	// add end
+};

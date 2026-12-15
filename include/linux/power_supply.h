@@ -5,6 +5,7 @@
  *  Copyright © 2007  Anton Vorontsov <cbou@mail.ru>
  *  Copyright © 2004  Szabolcs Gyurko
  *  Copyright © 2003  Ian Molton <spyro@f2s.com>
+ *  Copyright © 2024-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  *  Modified: 2004, Oct     Szabolcs Gyurko
  */
@@ -177,6 +178,12 @@ enum power_supply_property {
 	POWER_SUPPLY_PROP_MODEL_NAME,
 	POWER_SUPPLY_PROP_MANUFACTURER,
 	POWER_SUPPLY_PROP_SERIAL_NUMBER,
+	POWER_SUPPLY_PROP_TYPEC_MODE,
+	POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER,
+	POWER_SUPPLY_TYPEC_NONE,
+
+	/* SOH */
+	POWER_SUPPLY_PROP_SOH,
 };
 
 enum power_supply_type {

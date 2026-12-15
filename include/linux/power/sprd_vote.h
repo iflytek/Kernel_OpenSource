@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2011 Unisoc Co., Ltd.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * Jinfeng.lin <Jinfeng.Lin1@unisoc.com>
  *
  * This program is free software; you can redistribute it and/or modify
@@ -37,6 +38,7 @@ enum SPRD_VOTE_TYPE_IBAT_ID {
 	/* The ChargerIC with linear charging cannot set Ibus, only Ibat. */
 	SPRD_VOTE_TYPE_IBAT_ID_INPUT_CURRENT_LIMIT,
 	SPRD_VOTE_TYPE_IBAT_ID_CHARGE_CONTROL_LIMIT,
+	SPRD_VOTE_TYPE_IBAT_ID_MULTI_CHG,
 	SPRD_VOTE_TYPE_IBAT_ID_MAX,
 };
 
@@ -45,6 +47,7 @@ enum SPRD_VOTE_TYPE_IBUS_ID {
 	SPRD_VOTE_TYPE_IBUS_ID_CHARGE_CONTROL_LIMIT,
 	SPRD_VOTE_TYPE_IBUS_ID_CHARGER_TYPE,
 	SPRD_VOTE_TYPE_IBUS_ID_FCHG_FIXED_TRANSITION,
+	SPRD_VOTE_TYPE_IBUS_ID_MULTI_CHG,
 	SPRD_VOTE_TYPE_IBUS_ID_MAX,
 };
 

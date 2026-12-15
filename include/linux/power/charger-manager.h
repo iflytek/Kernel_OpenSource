@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (C) 2011 Samsung Electronics Co., Ltd.
+ * Copyright (C) 2024-2026 Anhui Yunshu Zhihui Technology Co., Ltd.
  * MyungJoo.Ham <myungjoo.ham@samsung.com>
  *
  * Charger Manager.
@@ -26,6 +27,7 @@ enum cm_charge_info_cmd {
 	CM_CHARGE_INFO_INPUT_LIMIT = BIT(1),
 	CM_CHARGE_INFO_THERMAL_LIMIT = BIT(2),
 	CM_CHARGE_INFO_JEITA_LIMIT = BIT(3),
+	CM_CHARGE_INFO_MULTI_CHG_LIMIT = BIT(4),
 };
 
 enum cm_charger_type_flag {
@@ -43,6 +45,7 @@ enum cm_charger_type {
 	CM_CHARGER_TYPE_ADAPTIVE,
 	CM_WIRELESS_CHARGER_TYPE_BPP,
 	CM_WIRELESS_CHARGER_TYPE_EPP,
+	CM_CHARGER_TYPE_PUMP,
 };
 
 enum power_supply_wireless_charger_type {
@@ -398,12 +401,20 @@ struct cm_charge_pump_status {
 	int cp_last_target_vbus;
 	int cp_max_ibat;
 	int cp_max_ibus;
+	int sw_charge_current;
+	bool sw_charge_status;
+	bool sw_ovp_flag;
 	int adapter_max_ibus;
 	int adapter_max_vbus;
 	int vbat_uV;
 	int ibat_uA;
 	int ibus_uA;
 	int vbus_uV;
+
+	int jeita_status;
+	int jeita_ibat;
+	int jeita_vbat;
+
 	int tune_vbus_retry;
 	int cp_taper_trigger_cnt;
 	int cp_adjust_cnt;
@@ -430,6 +441,10 @@ struct cm_charge_current {
 	int fchg_cur;
 	int flash_limit;
 	int flash_cur;
+	int switch_charge_max_ibat;
+	int switch_charge_max_ibus;
+	int cp_charge_max_ibat;
+	int cp_charge_max_ibus;
 	int wl_bpp_cur;
 	int wl_bpp_limit;
 	int wl_epp_cur;
@@ -582,6 +597,7 @@ struct cm_jeita_info {
  * @ir_comp: record the current and resistor compensation status
  * @wl_charge_en: if it is wireless charge enabled or not
  * @usb_charge_en: if it is usb charge enabled or not
+ * @charge_full_design_from_fgu: get the design capacity property from fuel gauge
  * @adapter_default_charge_vol(v): adapter charge voltage for thermal to calculate
  *     input limit current
  */
@@ -603,6 +619,7 @@ struct charger_desc {
 
 	enum data_source battery_present;
 
+	const char **psy_alt_charger_adpt_stat;
 	const char **psy_charger_stat;
 	const char **psy_alt_cp_adpt_stat;
 	const char **psy_cp_stat;
@@ -624,6 +641,11 @@ struct charger_desc {
 	int cap;
 	bool measure_battery_temp;
 	bool keep_awake;
+	int cm_cp_bat_ovp_alarm_threshold;
+	int cm_cp_bat_ocp_alarm_threshold;
+	int cm_cp_bus_ovp_alarm_threshold;
+	int cm_cp_bus_ocp_alarm_threshold;
+	int cm_cp_bat_ucp_alarm_threshold;
 
 	u32 charging_max_duration_ms;
 	u32 discharging_max_duration_ms;
@@ -666,6 +688,10 @@ struct charger_desc {
 
 	int charge_limit_cur;
 	int input_limit_cur;
+	int switch_charge_max_ibat;
+	int switch_charge_max_ibus;
+	int cp_charge_max_ibat;
+	int cp_charge_max_ibus;
 
 	int thm_adjust_cur;
 
@@ -699,6 +725,8 @@ struct charger_desc {
 	u32 psy_cp_nums;
 	bool enable_alt_cp_adapt;
 
+	u32 alt_charger_nums;
+
 	bool cm_check_int;
 	bool cm_check_fault;
 	u32 fast_charger_type;
@@ -717,12 +745,22 @@ struct charger_desc {
 
 	struct mutex charger_type_mtx;
 	struct mutex charge_info_mtx;
+	struct mutex charge_status_mtx;
 	struct mutex keep_awake_mtx;
 
 	bool xts_limit_cur;
 	int adapter_max_vbus;
 
 	u32 pd_port_partner;
+
+	u32 pps_with_dcdc;
+	u32 pps_reach_drop;
+	/* switch charger terminate current */
+	u32 sw_charge_term_current;
+
+	/* iFLYTEK customized charge control when set stop_charge*/
+	bool ifly_charge_control;
+	bool charge_full_design_from_fgu;
 };
 
 #define PSY_NAME_MAX	30

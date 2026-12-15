@@ -1492,4 +1492,30 @@ config SND_SOC_TPA6130A2
 	tristate "Texas Instruments TPA6130A2 headphone amplifier"
 	depends on I2C
 
+config SND_SMARTPA_AW883XX
+	tristate "Sprd Smart PA AW883XX"
+	depends on I2C
+	help
+	  If AW883XX smart pa is needed, set this to Y or M, else N.
+	  Note: This driver is place on modules directory
+
+config SND_SMARTPA_AW883XX_1P7P2
+	tristate "Sprd Smart PA AW883XX 1.7.2"
+	depends on I2C
+	help
+	  If AW883XX smart pa is needed, set this to Y or M to
+	  enable driver 1.7.2, else N.
+	  Note: This driver is place on modules directory
+
+config SND_SMARTPA_AW882XX
+	tristate "Sprd Smart PA AW882XX"
+	depends on I2C
+	help
+	  If AW882XX smart pa is needed, set this to Y or M, else N.
+	  Note: This driver is place on modules directory
+
+config DMIC2_AS_MAIN_MIC
+	tristate "Sprd use dmic2 as main mic"
+	help
+	  if use dmic2 as main mic on the hardware, enable it.
 endmenu

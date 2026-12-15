@@ -63,4 +63,6 @@ misc_sprd_uid-y		:= sprd_uid.o
 obj-$(CONFIG_HISI_HIKEY_USB)	+= hisi_hikey_usb.o
 obj-$(CONFIG_SPRD_SOCID)	+= sprd_soc_id.o
 obj-$(CONFIG_LEDS_SC27XX_VIBRA)	+= vibrator/
-
+obj-$(CONFIG_DTOF_VI5300)   += vi5300/
+obj-$(CONFIG_STSPIN220)		+= stspin220.o
+obj-$(CONFIG_DTOF_NDS03)	+= nds03/

@@ -2,6 +2,7 @@
  * Spreadtrum Qogirn6pro board common DTS file
  *
  * Copyright (C) 2020, Spreadtrum Communications Inc.
+ * Copyright (C) 2023, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This file is licensed under a dual GPLv2 or X11 license.
  */
@@ -216,7 +217,7 @@
 		soc_thmzone: soc-thmzone {
 			polling-delay-passive = <100>;
 			polling-delay = <1000>;
-			sustainable-power = <3000>;
+			sustainable-power = <4500>;
 			thermal-sensors = <&virtual_sensor  0>;
 			trips {
 				soc_threshold: trip-point@0 {
@@ -245,14 +246,14 @@
 				};
 				map1 {
 					trip = <&soc_target>;
-					contribution = <410>;
+					contribution = <1024>;
 					cooling-device =
 					<&CPU4 THERMAL_NO_LIMIT \
 					THERMAL_NO_LIMIT>;
 				};
 				map2 {
 					trip = <&soc_target>;
-					contribution = <410>;
+					contribution = <1024>;
 					cooling-device =
 					<&CPU7 THERMAL_NO_LIMIT \
 					THERMAL_NO_LIMIT>;
@@ -904,10 +905,16 @@
 	status = "okay";
 };
 
+&dsi1 {
+	status = "okay";
+};
+
 &dsi {
 	status = "okay";
 	#address-cells = <1>;
 	#size-cells = <0>;
+
+	sprd,dual-channel = <&dsi1>; /* dual dsi enable */
 
 	panel: panel {
 		compatible = "sprd,generic-mipi-panel";
@@ -923,7 +930,6 @@
 		};
 	};
 };
-
 
 &dpu1 {
 	status = "okay";
@@ -942,11 +948,16 @@
 };
 
 &dptx {
+	status = "disable";
+};
+
+&dphy1 {
 	status = "okay";
 };
 
 &dphy {
 	status = "okay";
+	sprd,dual-channel = <&dphy1>; /* dual dphy enable */
 };
 
 &jpg {

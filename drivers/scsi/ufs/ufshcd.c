@@ -4,6 +4,7 @@
  * This code is based on drivers/scsi/ufs/ufshcd.c
  * Copyright (C) 2011-2013 Samsung India Software Operations
  * Copyright (c) 2013-2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * Authors:
  *	Santosh Yaraganavi <santosh.sy@samsung.com>
@@ -159,8 +160,14 @@ EXPORT_SYMBOL_GPL(ufshcd_dump_regs);
 enum {
 	UFSHCD_MAX_CHANNEL	= 0,
 	UFSHCD_MAX_ID		= 1,
+#ifndef CONFIG_HW_CK1
+	UFSHCD_NUM_RESERVED	= 1,
+	UFSHCD_CMD_PER_LUN	= 32 - UFSHCD_NUM_RESERVED,
+	UFSHCD_CAN_QUEUE	= 32 - UFSHCD_NUM_RESERVED,
+#else
 	UFSHCD_CMD_PER_LUN	= 32,
 	UFSHCD_CAN_QUEUE	= 32,
+#endif
 };
 
 /* UFSHCD states */
@@ -1666,6 +1673,7 @@ out:
 	return ret;
 }
 
+#ifdef CONFIG_HW_CK1
 static bool ufshcd_is_busy(struct request *req, void *priv, bool reserved)
 {
 	int *busy = priv;
@@ -1684,6 +1692,7 @@ static bool ufshcd_any_tag_in_use(struct ufs_hba *hba)
 	blk_mq_tagset_busy_iter(q->tag_set, ufshcd_is_busy, &busy);
 	return busy;
 }
+#endif
 
 static int ufshcd_devfreq_get_dev_status(struct device *dev,
 		struct devfreq_dev_status *stat)
@@ -2042,7 +2051,11 @@ static void ufshcd_gate_work(struct work_struct *work)
 
 	if (hba->clk_gating.active_reqs
 		|| hba->ufshcd_state != UFSHCD_STATE_OPERATIONAL
+#ifndef CONFIG_HW_CK1
+		|| hba->outstanding_reqs || hba->outstanding_tasks
+#else
 		|| ufshcd_any_tag_in_use(hba) || hba->outstanding_tasks
+#endif
 		|| hba->active_uic_cmd || hba->uic_async_done)
 		goto rel_lock;
 
@@ -3115,16 +3128,23 @@ static int ufshcd_wait_for_dev_cmd(struct ufs_hba *hba,
 static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
 		enum dev_cmd_type cmd_type, int timeout)
 {
+#ifdef CONFIG_HW_CK1
 	struct request_queue *q = hba->cmd_queue;
 	struct request *req;
+	int tag;
+#endif
 	struct ufshcd_lrb *lrbp;
 	int err;
-	int tag;
 	struct completion wait;
 	unsigned long flags;
+#ifndef CONFIG_HW_CK1
+	const u32 tag = hba->nutrs - 1;
 
+	/* Protects use of hba->reserved_slot. */
+	lockdep_assert_held(&hba->dev_cmd.lock);
+#endif
 	down_read(&hba->clk_scaling_lock);
-
+#ifdef CONFIG_HW_CK1
 	/*
 	 * Get free slot, sleep if slots are unavailable.
 	 * Even though we use wait_event() which sleeps indefinitely,
@@ -3140,6 +3160,7 @@ static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
 	/* Set the timeout such that the SCSI error handler is not activated. */
 	req->timeout = msecs_to_jiffies(2 * timeout);
 	blk_mq_start_request(req);
+#endif
 
 	init_completion(&wait);
 	lrbp = &hba->lrb[tag];
@@ -3163,9 +3184,12 @@ static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
 			err ? "query_complete_err" : "query_complete");
 
 out_put_tag:
+#ifdef CONFIG_HW_CK1
 	blk_put_request(req);
 out_unlock:
+#endif
 	up_read(&hba->clk_scaling_lock);
+
 	return err;
 }
 
@@ -6878,17 +6902,24 @@ static int ufshcd_issue_devman_upiu_cmd(struct ufs_hba *hba,
 					int cmd_type,
 					enum query_opcode desc_op)
 {
+#ifdef CONFIG_HW_CK1
 	struct request_queue *q = hba->cmd_queue;
 	struct request *req;
+	int tag;
+#endif
 	struct ufshcd_lrb *lrbp;
 	int err = 0;
-	int tag;
 	struct completion wait;
 	unsigned long flags;
 	u32 upiu_flags;
+#ifndef CONFIG_HW_CK1
+	const u32 tag = hba->nutrs - 1;
 
+	/* Protects use of hba->reserved_slot. */
+	lockdep_assert_held(&hba->dev_cmd.lock);
+#endif
 	down_read(&hba->clk_scaling_lock);
-
+#ifdef CONFIG_HW_CK1
 	req = blk_get_request(q, REQ_OP_DRV_OUT, 0);
 	if (IS_ERR(req)) {
 		err = PTR_ERR(req);
@@ -6896,6 +6927,7 @@ static int ufshcd_issue_devman_upiu_cmd(struct ufs_hba *hba,
 	}
 	tag = req->tag;
 	WARN_ON_ONCE(!ufshcd_valid_tag(hba, tag));
+#endif
 
 	init_completion(&wait);
 	lrbp = &hba->lrb[tag];
@@ -6970,9 +7002,12 @@ static int ufshcd_issue_devman_upiu_cmd(struct ufs_hba *hba,
 		}
 	}
 
+#ifdef CONFIG_HW_CK1
 	blk_put_request(req);
 out_unlock:
+#endif
 	up_read(&hba->clk_scaling_lock);
+
 	return err;
 }
 
@@ -7956,7 +7991,11 @@ static int ufshcd_quirk_tune_host_pa_tactivate(struct ufs_hba *hba)
 	peer_pa_tactivate_us = peer_pa_tactivate *
 			     gran_to_us_table[peer_granularity - 1];
 
+#ifdef CONFIG_HW_CK1
 	if (pa_tactivate_us > peer_pa_tactivate_us) {
+#else
+	if (pa_tactivate_us >= peer_pa_tactivate_us) {
+#endif
 		u32 new_peer_pa_tactivate;
 
 		new_peer_pa_tactivate = pa_tactivate_us /
@@ -9836,8 +9875,13 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
 	/* Configure LRB */
 	ufshcd_host_memory_configure(hba);
 
+#ifndef CONFIG_HW_CK1
+	host->can_queue = hba->nutrs - UFSHCD_NUM_RESERVED;
+	host->cmd_per_lun = hba->nutrs - UFSHCD_NUM_RESERVED;
+#else
 	host->can_queue = hba->nutrs;
 	host->cmd_per_lun = hba->nutrs;
+#endif
 	host->max_id = UFSHCD_MAX_ID;
 	host->max_lun = UFS_MAX_LUNS;
 	host->max_channel = UFSHCD_MAX_CHANNEL;
@@ -9996,5 +10040,8 @@ EXPORT_SYMBOL_GPL(ufshcd_init);
 MODULE_AUTHOR("Santosh Yaragnavi <santosh.sy@samsung.com>");
 MODULE_AUTHOR("Vinayak Holikatti <h.vinayak@samsung.com>");
 MODULE_DESCRIPTION("Generic UFS host controller driver Core");
+#ifndef CONFIG_HW_CK1
+MODULE_SOFTDEP("pre: governor_simpleondemand");
+#endif
 MODULE_LICENSE("GPL");
 MODULE_VERSION(UFSHCD_DRIVER_VERSION);

@@ -2,6 +2,7 @@
  * UNISOC UMP9620 PMIC dts file
  *
  * Copyright (C) 2020, UNISOC Communications Inc.
+ * Copyright (C) 2023-2024, Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * SPDX-License-Identifier: (GPL-2.0+ OR MIT)
  */
@@ -131,11 +132,11 @@
 			};
 
 			typec_cc1_cal: calib@1b {
-				reg = <0x36 0x2>;
+				reg = <0x48 0x2>;
 			};
 
 			typec_cc2_cal: calib@1c {
-				reg = <0x37 0x2>;
+				reg = <0x4a 0x2>;
 			};
 
 			fgu_calib: calib@4 {

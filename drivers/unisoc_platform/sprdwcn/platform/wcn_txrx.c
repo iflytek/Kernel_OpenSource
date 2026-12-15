@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2015 Spreadtrum Communications Inc.
+ * Copyright (C) 2023-2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
  * may be copied, distributed, and modified under those terms.
@@ -37,11 +38,15 @@ static int mdbg_log_cb(int channel, struct mbuf_t *head,
 	struct mbuf_t *mbuf_node;
 	int i;
 	/* type=0x98:trace log, type=0x9D:DSP log */
+#ifdef DEBUG_LOG
 	WCN_INFO("%s:type=0x%x,seq=0x%x, num=%d\n", __func__,
 		 *(head->buf + 7), *((u32 *)(head->buf + 12)), num);
+#endif
 
 	if ((atomic_read(&ring_reg_flag)) == 0) {
+#ifdef DEBUG_LOG
 		WCN_INFO("mdbg ring has do unreg, so discard it\n");
+#endif
 		return 0;
 	}
 
@@ -57,7 +62,9 @@ static int mdbg_log_cb(int channel, struct mbuf_t *head,
 static int mdbg_log_push(int chn, struct mbuf_t **head,
 			 struct mbuf_t **tail, int *num)
 {
+#ifdef DEBUG_LOG
 	WCN_INFO("%s enter num=%d, chn=%d,mbuf used done", __func__, *num, chn);
+#endif
 	edma_dump_glb_reg();
 	edma_dump_chn_reg(chn);
 
@@ -189,6 +196,7 @@ static long int mdbg_comm_write(char *buf,
 	struct mbuf_t *head = NULL;
 	struct mbuf_t *tail = NULL;
 	int num = 1;
+	int ret;
 	size_t rsvlen;
 	struct mchn_ops_t *p_mdbg_proc_ops = get_mdbg_proc_op();
 	struct wcn_match_data *g_match_config = get_wcn_match_config();
@@ -217,15 +225,17 @@ static long int mdbg_comm_write(char *buf,
 				     SMP_HEAD_STR);
 
 	if (str) {
-		int ret;
-
 		/* for arm log to pc */
+#ifdef DEBUG_LOG
 		WCN_INFO("smp len:%lu,str:%s\n", len, str);
+#endif
 		str[sizeof(SMP_HEAD_STR)] = 0;
 		ret = kstrtol(&str[sizeof(SMP_HEAD_STR) - 1], 10,
 							&ring_dev->flag_smp);
+#ifdef DEBUG_LOG
 		WCN_INFO("smp ret:%d, flag_smp:%ld\n", ret,
 			 ring_dev->flag_smp);
+#endif
 		kfree(send_buf);
 	} else {
 		if (!sprdwcn_bus_list_alloc(
@@ -234,7 +244,11 @@ static long int mdbg_comm_write(char *buf,
 			head->buf = send_buf;
 			head->len = len;
 			head->next = NULL;
-			sprdwcn_bus_push_list(
+			ret = sprdwcn_bus_push_list(
+				p_mdbg_proc_ops[MDBG_AT_TX_OPS].channel,
+				head, tail, num);
+			if (ret != 0 && g_match_config && !g_match_config->unisoc_wcn_pcie)
+				sprdwcn_bus_list_free(
 				p_mdbg_proc_ops[MDBG_AT_TX_OPS].channel,
 				head, tail, num);
 		}
@@ -328,7 +342,9 @@ int mdbg_tx_cb(int channel, struct mbuf_t *head,
 		}
 	}
 
+#ifdef DEBUG_LOG
 	WCN_INFO("%s, chn:%d\n", __func__, channel);
+#endif
 	/* PCIe buf is witebuf[], not kmalloc, no need to free */
 	sprdwcn_bus_list_free(channel, head, tail, num);
 
@@ -389,7 +405,9 @@ void mdbg_pt_ring_reg(void)
 	struct mchn_ops_t *p_mdbg_ringc_ops = get_mdbg_ringc_ops();
 	struct wcn_match_data *g_match_config = get_wcn_match_config();
 
+#ifdef DEBUG_LOG
 	WCN_INFO("%s\n", __func__);
+#endif
 	atomic_set(&ring_reg_flag, 0x1);
 	sprdwcn_bus_chn_init(p_mdbg_ringc_ops);
 
@@ -403,7 +421,9 @@ void mdbg_pt_ring_unreg(void)
 	struct mchn_ops_t *p_mdbg_ringc_ops = get_mdbg_ringc_ops();
 	struct wcn_match_data *g_match_config = get_wcn_match_config();
 
+#ifdef DEBUG_LOG
 	WCN_INFO("%s\n", __func__);
+#endif
 	atomic_set(&ring_reg_flag, 0x0);
 	sprdwcn_bus_chn_deinit(p_mdbg_ringc_ops);
 	if (g_match_config && g_match_config->unisoc_wcn_pcie) {
@@ -446,7 +466,9 @@ int mdbg_ring_init(void)
 	ring_dev->flag_smp = 0;
 	if (g_match_config && !g_match_config->unisoc_wcn_pcie)
 		mdbg_pt_ring_reg();
+#ifdef DEBUG_LOG
 	WCN_INFO("success!");
+#endif
 
 	mdbg_dev->ring_dev = ring_dev;
 

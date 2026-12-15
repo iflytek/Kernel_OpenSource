@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2020 Spreadtrum Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -139,7 +140,8 @@
 #define LISTNODE_NUM			2048
 #define LISTNODE_MASK			(LISTNODE_NUM - 1)
 
-#define MUSB_DMA_CHANNELS		30
+/* ep0 don't use dma channel, skip it*/
+#define MUSB_DMA_CHANNELS              ((MUSB_C_NUM_EPS - 1) * 2)
 
 /* MUSB_DMA_MULT_LL_Q_CTRL_STATUS bit defines */
 #define BIT_TX_CMD_DEPTH_MASK		GENMASK(23, 20)
@@ -196,7 +198,8 @@ struct linklist_node_s {
 struct sprd_musb_dma_channel {
 	struct dma_channel	channel;
 	struct sprd_musb_dma_controller	*controller;
-#ifdef CONFIG_USB_SPRD_LINKFIFO
+#if IS_ENABLED(CONFIG_USB_SPRD_LINKFIFO)
+#define CHN_MAX_QUEUE_SIZE 8
 	struct linklist_node_s	*dma_linklist[CHN_MAX_QUEUE_SIZE];
 	dma_addr_t list_dma_addr[CHN_MAX_QUEUE_SIZE];
 #else
@@ -229,4 +232,7 @@ struct dma_controller *sprd_musb_dma_controller_create(struct musb *musb,
 							void __iomem *base);
 void sprd_musb_dma_controller_destroy(struct dma_controller *c);
 
+#if IS_ENABLED(CONFIG_USB_SPRD_LINKFIFO)
+extern void musb_linknode_clear(struct musb *musb, int is_tx, int chan);
+#endif
 #endif	/* __SPRD_MUSBHSDMA_H__ */

@@ -1774,3 +1774,82 @@ source "arch/arm64/kvm/Kconfig"
 if CRYPTO
 source "arch/arm64/crypto/Kconfig"
 endif
+config HW_CK1
+	bool "hardware-ck1"
+	help
+	  This is hardware-ck1.
+
+config HW_AUDIO_SWITCH
+	bool "hardware-se50-su30"
+	help
+	  This is hardware-se50-su30.
+
+config LCM_KTZ8866_SUSPEND_CONTROL
+	bool "hardware-se50-su30"
+	help
+	  This is hardware-se50-su30.
+
+config LCM_KTZ8866_BACKLIGHT_CURRENT_CONTROL
+	bool "lcm-se50-su30"
+	help
+	  This is lcm-se50-su30.
+
+config LCM_KTZ8866_BACKLIGHT_CHANNEL_NUMBER
+	bool "lcm-se50-su30"
+	help
+	  This is lcm-se50-su30.
+
+config LCM_REDUCE_DPU_UNDERFLOW_CONTROL
+	bool "lcm-se50"
+	help
+	  This is lcm-se50.
+
+config LCM_DPU_CRTC_STATE_CONTROL
+	bool "lcm-se50"
+	help
+	  This is lcm-se50.
+
+config LCM_PQCM_CAUSE_NO_DISPLAY
+	bool "pq-cm-cause-no-display"
+	help
+	  This is LCM_PQCM_CAUSE_NO_DISPLAY.
+
+config TP_RESUME_BY_LCD
+	bool "tp-resume-by-lcd"
+	help
+	  This is tp-resume-by-lcd.
+
+config LCD_MIPI_ROTATION_180
+	bool "mipi lcd rotation 180"
+	help
+	  This is for mipi lcd rotation 180.
+
+config LCD_HX83102_BOE_2ND_OPTION_MIPI_HD
+	bool "hx83102 2nd lcd for se50"
+	help
+	  This is for se50 hx83102 2nd mipi lcd.
+
+config LCD_HX83102_1197_BOE_OPTION_MIPI_HD
+	bool "hx83102 11.97 inch lcd for ca30pro"
+	help
+	  This is for ca30pro hx83102 11.97 inch mipi lcd.
+
+config LCD_HX83102_1197_CX_OPTION_MIPI_HD
+	bool "hx83102 11.97 inch lcd for ca30pro"
+	help
+	  This is for ca30pro hx83102 11.97 inch mipi lcd.
+
+config LCD_HX83102_1197_JT_OPTION_MIPI_HD
+	bool "hx83102 11.97 inch lcd for ca30pro"
+	help
+	  This is for ca30pro hx83102 11.97 inch junteng mipi lcd.
+
+config LCD_HX83122A_BOE_OPTION_MIPI_HD
+	bool "hx83122a 13.8 inch lcd for su30"
+	help
+	  This is for su30 hx83122a 13.8 inch mipi lcd.
+
+config IFLY_NO_PD_FAST_CHARGE
+	bool "signing the current project does not support pd fast charge"
+	help
+	  enable this to mean current project do not support pd fast charge.

@@ -3,6 +3,7 @@
 // Spreadtrum ddr dvfs driver
 //
 // Copyright (C) 2015~2020 Spreadtrum, Inc.
+// Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
 // Author: Mingmin Ling <mingmin.ling@unisoc.com>
 
 #include <linux/io.h>
@@ -69,6 +70,14 @@ static int check_and_vote(unsigned int target_freq)
 	static unsigned int last_freq;
 	struct vote_data *point;
 	int err, i;
+
+	unsigned int data;
+	err = get_cur_freq(&data);
+	if (err < 0){
+		pr_warn("sprd-freq  get cur freq fail: err = %d\n ",err);
+		return err;
+	}
+	last_freq = data;
 
 	point = g_vote_data;
 	for (i = 0; i < scene_num; i++) {

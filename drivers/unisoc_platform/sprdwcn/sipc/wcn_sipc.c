@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2019 Unisoc Communications Inc.
+ * Copyright (C) 2024 Anhui Yunshu Zhihui Technology Co., Ltd.
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
  * may be copied, distributed, and modified under those terms.
@@ -97,9 +98,9 @@ static struct sipc_chn_info g_sipc_chn[SIPC_CHN_NUM] = {
 	INIT_SIPC_CHN_SBLOCK(SIPC_WIFI_CMD_RX, WCNBUS_RX, SIPC_CHN_WIFI_CMD,
 			     4, 2048, 8, 2048, 0, 0, 0),
 	INIT_SIPC_CHN_SBLOCK(SIPC_WIFI_DATA0_TX, WCNBUS_TX, SIPC_CHN_WIFI_DATA0,
-			     64, 1664, 256, 1664, 0, 0, 0),
+			     64, 512, 896, 512, 0, 0, 0),
 	INIT_SIPC_CHN_SBLOCK(SIPC_WIFI_DATA0_RX, WCNBUS_RX, SIPC_CHN_WIFI_DATA0,
-			     64, 1664, 256, 1664, 0, 0, 0),
+			     64, 512, 896, 512, 0, 0, 0),
 	INIT_SIPC_CHN_SBLOCK(SIPC_WIFI_DATA1_TX, WCNBUS_TX, SIPC_CHN_WIFI_DATA1,
 			     64, 1664, 8, 1664, 0, 0, 0),
 	INIT_SIPC_CHN_SBLOCK(SIPC_WIFI_DATA1_RX, WCNBUS_RX, SIPC_CHN_WIFI_DATA1,
@@ -136,6 +137,16 @@ struct wcn_sipc_data_ops {
 	void (*sipc_notifer)(int event, void *data);
 	void (*sipc_push_list_dequeue)(struct sipc_chn_info *sipc_chn);
 };
+
+void wcn_sipc_chn_set_status(void *data, bool flag)
+{
+	struct sipc_chn_info *sipc_chn = (struct sipc_chn_info *)data;
+	WCN_INFO("wcn_sipc_chn_set_status chn: %d ,  flag:%d\n", sipc_chn->chn, flag);
+	if (flag)
+		sipc_chn->sipc_chn_status = true;
+	else
+		sipc_chn->sipc_chn_status = false;
+}
 
 struct wcn_sipc_data_ops  sipc_data_ops[] = {
 	{
@@ -272,6 +283,10 @@ int wcn_sipc_channel_dir(int index)
 	return g_sipc_chn[index].inout;
 }
 
+int wcn_sipc_chn_status(int index)
+{
+	return g_sipc_chn[index].sipc_chn_status;
+}
 struct sipc_chn_info *wcn_sipc_channel_get(int index)
 {
 	return &g_sipc_chn[index];
@@ -555,6 +570,13 @@ static void wcn_sipc_sbuf_notifer(int event, void *data)
 			}
 		} while (cnt == buf_len);
 		break;
+	case SBUF_NOTIFY_READY:
+		WCN_INFO("sbuf index %d dts[%d] chn[%d] read event[%d]\n",
+						sipc_chn->index, sipc_chn->dst, sipc_chn->chn, event);
+		/*only set status index[1]:ATCMD*/
+		if (sipc_chn->index == SIPC_ATCMD_RX)
+			wcn_sipc_chn_set_status(sipc_chn, true);
+		break;
 	default:
 		WCN_ERR("sbuf read event[%d] invalid\n", event);
 	}
@@ -707,17 +729,20 @@ static void wcn_sipc_sblk_recv(struct sipc_chn_info *sipc_chn)
 		  sipc_chn_tostr(sipc_chn->chn, 0), sipc_chn->index);
 
 	while (!sblock_receive(sipc_chn->dst, sipc_chn->chn, &blk, 0)) {
-		last_index = g_sipc_info.chn8_dbg_info.pt_idx;
-		g_sipc_info.chn8_dbg_info.pt_idx++;
-		g_sipc_info.chn8_dbg_info.pt_idx = g_sipc_info.chn8_dbg_info.pt_idx % DBG_PT_NUM;
-		g_sipc_info.chn8_dbg_info.dbg_pt[g_sipc_info.chn8_dbg_info.pt_idx] = \
-			div_u64(ktime_get_boot_fast_ns(), 1000);
-		cur_pt = g_sipc_info.chn8_dbg_info.dbg_pt[g_sipc_info.chn8_dbg_info.pt_idx];
-		if (loop_cnt)
-			g_sipc_info.chn8_dbg_info.dbg_pt[last_index] = cur_pt - \
-				g_sipc_info.chn8_dbg_info.dbg_pt[last_index];
-		loop_cnt++;
-
+		if (sipc_chn->chn == SIPC_CHN_WIFI_DATA0) {
+			last_index = g_sipc_info.chn8_dbg_info.pt_idx;
+			g_sipc_info.chn8_dbg_info.pt_idx++;
+			g_sipc_info.chn8_dbg_info.pt_idx = g_sipc_info.chn8_dbg_info.pt_idx \
+				% DBG_PT_NUM;
+			g_sipc_info.chn8_dbg_info.dbg_pt[g_sipc_info.chn8_dbg_info.pt_idx] = \
+				div_u64(ktime_get_boot_fast_ns(), 1000);
+			cur_pt = g_sipc_info.chn8_dbg_info.dbg_pt[g_sipc_info.chn8_dbg_info.pt_idx];
+			if (loop_cnt)
+				g_sipc_info.chn8_dbg_info.dbg_pt[last_index] = cur_pt - \
+					g_sipc_info.chn8_dbg_info.dbg_pt[last_index];
+			loop_cnt++;
+		}
+		sipc_recvseq_debug_store(sipc_chn->chn, SBLK_SEQ_INDEX1);
 		length = blk.length - SIPC_SBLOCK_HEAD_RESERV;
 		WCN_DEBUG("sblk length %d", length);
 		wcn_sipc_record_mbuf_recv_from_bus(sipc_chn->index, 1);
@@ -726,21 +751,13 @@ static void wcn_sipc_sblk_recv(struct sipc_chn_info *sipc_chn)
 				 blk.addr, length);
 		wcn_sipc_recv(sipc_chn,
 			      (u8 *)blk.addr + SIPC_SBLOCK_HEAD_RESERV, length);
+		sipc_recvseq_debug_store(sipc_chn->chn, SBLK_SEQ_INDEX2);
 		ret = sblock_release(sipc_chn->dst, sipc_chn->chn, &blk);
 		if (ret)
 			WCN_ERR("release sblock[%d] err:%d\n",
 				sipc_chn->chn, ret);
+		sipc_recvseq_debug_store(sipc_chn->chn, SBLK_SEQ_INDEX3);
 	}
-}
-
-void wcn_sipc_chn_set_status(void *data, bool flag)
-{
-	struct sipc_chn_info *sipc_chn = (struct sipc_chn_info *)data;
-	WCN_INFO("wcn_sipc_chn_set_status chn: %d ,  flag:%d\n", sipc_chn->chn, flag);
-	if (flag)
-		sipc_chn->sipc_chn_status = true;
-	else
-		sipc_chn->sipc_chn_status = false;
 }
 
 void wcn_sipc_chn_set_status_all_false(void)
@@ -1242,6 +1259,9 @@ static void sipc_debug_point_show(void)
 	u64 * dbg_pt = g_sipc_info.chn8_dbg_info.dbg_pt;
 
 	buftest = kmalloc(bufsz, GFP_KERNEL);
+	WCN_INFO("SIPC CHN8 RECV SEQ SHOW:-----------------\n");
+	sipc_recvseq_debug_show();
+	WCN_INFO("SIPC CHN8 DBG INFO SHOW:-----------------\n");
 	WCN_INFO("SIPC CHN8 DBG INFO SHOW: index is %d :\n", g_sipc_info.chn8_dbg_info.pt_idx);
 	while (i < DBG_PT_NUM) {
 		pos += scnprintf(buftest + pos, bufsz - pos, "%012lu  ", *dbg_pt++);
@@ -1256,6 +1276,26 @@ static void sipc_debug_point_show(void)
 	if (pos)
 		WCN_INFO("dbg pt[%04d -- %04d]: %s\n", i_recd+1, DBG_PT_NUM, buftest);
 	kfree(buftest);
+}
+
+int sipc_recvseq_debug_store(u8 channel, int index)
+{
+	if (index >= SBLK_SEQ_NUM)
+		return -1;
+	if (channel == SIPC_CHN_WIFI_DATA0) {
+		g_sipc_info.chn8_recvseq_info[index].cur_time = div_u64(ktime_get_boot_fast_ns(), 1000);
+		g_sipc_info.chn8_recvseq_info[index].seq_func = __builtin_return_address(0);
+	}
+	return 0;
+}
+
+void sipc_recvseq_debug_show(void)
+{
+	int i;
+
+	for (i = 0; i < SBLK_SEQ_NUM; i++)
+		WCN_INFO("RECV SEQ %d: %ps : %012lu \n", i, g_sipc_info.chn8_recvseq_info[i].seq_func, \
+			g_sipc_info.chn8_recvseq_info[i].cur_time);
 }
 
 static struct sprdwcn_bus_ops sipc_bus_ops = {

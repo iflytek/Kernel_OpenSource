@@ -205,3 +205,8 @@ config USB_TUSB_OMAP_DMA
 endif # !MUSB_PIO_ONLY
 
 endif # USB_MUSB_HDRC
+
+config USB_SPRD_LINKFIFO
+	bool "sprd usb linkfifo"
+	help
+	  Enable sprd usb linkfifo

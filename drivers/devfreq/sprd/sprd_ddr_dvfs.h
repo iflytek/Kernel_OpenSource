@@ -84,6 +84,7 @@ int send_freq_request(unsigned int freq);
 int get_request_freq(unsigned int *data);
 int send_vote_request(unsigned int freq);
 
+int get_cur_freq(unsigned int *data);
 /*EXPORT_SYMBOLs supoorted by governor for other kernel drivers*/
 int scene_dfs_request(char *scenario);
 int scene_exit(char *scenario);

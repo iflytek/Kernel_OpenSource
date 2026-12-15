@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2020 Unisoc Inc.
+ * Copyright (C) 2023-2025 Anhui Yunshu Zhihui Technology Co., Ltd.
  */
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
@@ -322,9 +323,10 @@ static int dpu_dvfs_init(struct dpu_dvfs *dpu)
 {
 	void __iomem *base = (void __iomem *)dpu->apsys->top_base;
 	char chip_type[HWFEATURE_STR_SIZE_LIMIT];
+
 	u32 temp;
 
-	pr_info("%s()\n", __func__);
+	//pr_info("%s()\n", __func__);
 
 	if (dpu_vsp_dvfs_check_clkeb()) {
 		pr_info("%s(), dpu_vsp eb is not on\n", __func__);
@@ -338,6 +340,8 @@ static int dpu_dvfs_init(struct dpu_dvfs *dpu)
 	set_dpu_freq_upd_en_byp(dpu, dpu->dvfs_coffe.freq_upd_en_byp);
 	set_dpu_work_index(dpu, dpu->dvfs_coffe.work_index_def);
 	set_dpu_idle_index(dpu, dpu->dvfs_coffe.idle_index_def);
+
+	pr_warn("mason idle_index_def = %d \n", dpu->dvfs_coffe.idle_index_def);
 
 	sprd_kproperty_get("auto/chipid", chip_type, "-1");
 
